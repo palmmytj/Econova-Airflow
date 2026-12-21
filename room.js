@@ -558,8 +558,13 @@ function glowLines(lines0, cf, rad, cx, cz, maxL) {
   const g = new THREE.Group();
   const lines = lines0.map(l => { let acc = 0, n = l.length / STR, i = 1; for (; i < n; i++) { const o = i * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]); if (acc > maxL) break; } return l.slice(0, i * STR); }).filter(l => l.length >= 4 * STR);
   const fade = (l, i) => { const n = l.length / STR, e = Math.min(i, n - 1 - i), f = Math.min(1, e / Math.max(4, n * 0.12)); return cf(l, i).map(v => v * (0.25 + 0.75 * f)); };
-  const core = tubes(lines, fade, rad, cx, cz); core.material = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false});
-  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false});
+  // แสงวิ่งตามเส้น: เฟสคำนวณจากเวลาเดินทางของอากาศ (ระยะ/ความเร็วลมจริง) แสงจึงช้าในจุดลมอับและเร็วใกล้หัวจ่าย
+  const flowMat = (gain, base) => new THREE.ShaderMaterial({vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: {time: R3.flowU.time, gain: {value: gain}, base: {value: base}},
+    vertexShader: 'attribute float tt; varying vec3 vC; varying float vT; void main(){ vC = color; vT = tt; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'uniform float time; uniform float gain; uniform float base; varying vec3 vC; varying float vT; void main(){ float ph = fract(vT * 0.16 - time * 0.2); float p = smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(0.08, 0.42, ph)); gl_FragColor = vec4(vC * (base + gain * p), 1.0); }'});
+  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.6, 0.22);
+  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(1.4, 0.12);
   g.add(halo, core); return g;
 }
 const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
@@ -571,24 +576,25 @@ const cmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.1, 0.25,
 
 function tubes(lines, cf, rad, cx, cz) {
   // ท่อเส้นลม 5 เหลี่ยม สีตามความเร็ว
-  const seg = 5, pos = [], col = [], idx = [];
+  const seg = 5, pos = [], col = [], idx = [], tt = [];
   const T = new THREE.Vector3(), N1 = new THREE.Vector3(), N2 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0);
   for (const l of lines) {
     const n = l.length / STR, stp = 2, pts = [];
     for (let i = 0; i < n; i += stp) pts.push(i); if (pts[pts.length - 1] !== n - 1) pts.push(n - 1);
     if (pts.length < 2) continue;
-    const base = pos.length / 3;
+    const base = pos.length / 3, off = Math.random() * 5; let tcur = off, prev = pts[0];
     pts.forEach((i, q) => {
+      for (let j = prev + 1; j <= i; j++) { const o = j * STR, p = o - STR; tcur += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]) / Math.max(0.03, (l[o + 3] + l[p + 3]) / 2); } prev = i;
       const a = pts[Math.max(0, q - 1)], b = pts[Math.min(pts.length - 1, q + 1)];
       T.set(l[b * STR] - l[a * STR], l[b * STR + 1] - l[a * STR + 1], l[b * STR + 2] - l[a * STR + 2]).normalize();
       N1.crossVectors(T, Math.abs(T.y) > 0.9 ? ax : up).normalize(); N2.crossVectors(T, N1);
       const c = cf(l, i);
       for (let s = 0; s < seg; s++) { const th = s / seg * Math.PI * 2, cs = Math.cos(th) * rad, sn = Math.sin(th) * rad;
-        pos.push(l[i * STR] - cx + N1.x * cs + N2.x * sn, l[i * STR + 1] + N1.y * cs + N2.y * sn, l[i * STR + 2] - cz + N1.z * cs + N2.z * sn); col.push(c[0], c[1], c[2]); }
+        pos.push(l[i * STR] - cx + N1.x * cs + N2.x * sn, l[i * STR + 1] + N1.y * cs + N2.y * sn, l[i * STR + 2] - cz + N1.z * cs + N2.z * sn); col.push(c[0], c[1], c[2]); tt.push(tcur); }
       if (q > 0) for (let s = 0; s < seg; s++) { const a0 = base + (q - 1) * seg + s, a1 = base + (q - 1) * seg + (s + 1) % seg, b0 = a0 + seg, b1 = a1 + seg; idx.push(a0, b0, a1, a1, b0, b1); }
     });
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('tt', new THREE.Float32BufferAttribute(tt, 1)); g.setIndex(idx);
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.9}));
 }
 function arrows(lines, cf, rad, cx, cz, every) {
@@ -705,9 +711,9 @@ function show3d(F, lines, keepCam) {
   if (!R3) {
     const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0xf7f8fa); box.appendChild(renderer.domElement); box.style.position = 'relative'; const lbl = document.createElement('div'); lbl.className = 'lbls'; box.appendChild(lbl);
     const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500), ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
-    R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView, lbl};
+    R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView, lbl, flowU: {time: {value: 0}}};
     const ro = new ResizeObserver(() => { const w = box.clientWidth, h = Math.round(Math.min(620, Math.max(340, w * 0.8))); renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }); ro.observe(box);
-    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (R3.parts && !reduce && !R3.paused) stepParts(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
+    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (!reduce && !R3.paused) R3.flowU.time.value = window.__flowT ?? performance.now() / 1000; if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
     loop();
   }
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
@@ -790,11 +796,19 @@ function show3d(F, lines, keepCam) {
   const sl = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), mat()); sl.rotation.x = -Math.PI / 2; sl.position.y = 1.1; sl.visible = false; sc.add(sl); R3.slice = sl;
   const vs = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.H), mat()); vs.position.set(0, F.H / 2, 0); vs.visible = false; sc.add(vs); R3.vslice = vs;
   // อนุภาค
-  const per = pres ? 3 : 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
+  const per = pres ? 1 : 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
   lines.forEach(l => { for (let q = 0; q < per; q++) st.push({l, i: Math.random() * (l.length / STR)}); });
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
   fg.add(new THREE.Points(pg, pres ? new THREE.PointsMaterial({size: rad * 16, map: glow(), color: 0xcff6ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false}) : new THREE.PointsMaterial({size: rad * 6, vertexColors: true})));
   R3.parts = {st, pp, pc, pg, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz)};
+  R3.marr = null;
+  if (pres && lines.length) {   // ลูกศรทิศทางลมที่วิ่งตามเส้น
+    const pick = lines.filter((l, i) => i % Math.max(1, Math.round(lines.length / 160)) === 0), cone = new THREE.ConeGeometry(rad * 5, rad * 14, 10); cone.translate(0, rad * 5, 0);
+    const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial({transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false}), pick.length * 2);
+    const st2 = []; pick.forEach(l => { const n = l.length / STR; for (let q = 0; q < 2; q++) st2.push({l, i: Math.random() * n * 0.7}); });
+    fg.add(mesh); R3.marr = {mesh, st: st2, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz), maxL: (F.W + F.L) * 0.7, last: null, col: (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo))};
+    stepArrows(true);
+  }
   const mk = new THREE.Mesh(new THREE.SphereGeometry(rad * 4, 16, 12), new THREE.MeshBasicMaterial({color: 0x111111})); mk.visible = false; sc.add(mk); R3.mark = mk; R3.floor = floor; R3.F = F; R3.lines = lines;
   R3.scene = sc;
   const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = (pres ? new THREE.Vector3(1, 0.42, 1.3) : new THREE.Vector3(1, 0.85, 1.15)).normalize().multiplyScalar(dist * (pres ? 0.95 : 1));
@@ -802,12 +816,28 @@ function show3d(F, lines, keepCam) {
   $('rSliceY').max = (F.H - 0.05).toFixed(2); $('rVSliceZ').max = (F.L - 0.05).toFixed(2); if (+$('rVSliceZ').value > F.L) $('rVSliceZ').value = (F.L / 2).toFixed(2);
   stepParts(true); buildLabels(F); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
 }
+function stepArrows(init) {
+  const A = R3.marr; if (!A) return; const t = R3.flowU.time.value, dt = init || A.last === null ? 0 : Math.max(0, Math.min(0.1, t - A.last)); A.last = t;
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), D = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color();
+  A.st.forEach((s, n) => {
+    const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
+    s.i += Math.max(0.08, l[i * STR + 3] * dt * 0.9 / A.ds);
+    if (!s.lim) { let acc = 0, j = 1; for (; j < cnt; j++) { const o = j * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]); if (acc > A.maxL) break; } s.lim = Math.max(3, j - 1); }
+    if (s.i >= s.lim - 2) s.i = 0; i = Math.floor(s.i);
+    const a = i * STR, b = Math.min(s.lim, i + 3) * STR;
+    D.set(l[b] - l[a], l[b + 1] - l[a + 1], l[b + 2] - l[a + 2]); if (D.lengthSq() < 1e-10) D.set(0, -1, 0); D.normalize();
+    const fadeIn = Math.min(1, s.i / 6, (s.lim - 2 - s.i) / 6); S.setScalar(Math.max(0.05, fadeIn));
+    Q.setFromUnitVectors(Y, D); P.set(l[a] - A.cx, l[a + 1], l[a + 2] - A.cz); M.compose(P, Q, S); A.mesh.setMatrixAt(n, M);
+    const c = A.col(l, i); A.mesh.setColorAt(n, C.setRGB(Math.min(1, c[0] * 1.3), Math.min(1, c[1] * 1.3), Math.min(1, c[2] * 1.3)));
+  });
+  A.mesh.instanceMatrix.needsUpdate = true; if (A.mesh.instanceColor) A.mesh.instanceColor.needsUpdate = true;
+}
 let last = performance.now();
 function stepParts(init) {
   const P = R3.parts, now = performance.now(), dt = init ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
   P.st.forEach((s, n) => {
     const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
-    s.i += Math.max(0.2, l[i * STR + 3] * dt * 2.5 / P.ds) * (init ? 0 : 1);
+    s.i += Math.max(0.2, l[i * STR + 3] * dt * (R3.pres ? 0.9 : 2.5) / P.ds) * (init ? 0 : 1);
     if (s.i >= cnt - 1) s.i = 0; i = Math.floor(s.i);
     P.pp[n * 3] = l[i * STR] - P.cx; P.pp[n * 3 + 1] = l[i * STR + 1]; P.pp[n * 3 + 2] = l[i * STR + 2] - P.cz;
     P.pc[n * 3] = P.pc[n * 3 + 1] = P.pc[n * 3 + 2] = 1;
