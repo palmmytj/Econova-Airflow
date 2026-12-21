@@ -57,6 +57,38 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 .note{font-size:13px;color:var(--mut);margin:8px 0 0}
 #msg{margin-top:12px;font-weight:600}
 </style>
+<style>
+.top-h{background:#0f172a;color:#fff;position:sticky;top:0;z-index:40}
+.top-h .in{max-width:1240px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:10px;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand .lg{background:#fff;border-radius:10px;padding:3px 6px;display:flex;flex:none}
+.brand img{height:30px;width:auto}
+.brand b{display:block;font-size:16px;line-height:1.2}.brand small{display:block;font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-h button{background:transparent;color:#fff;border-color:#475569;min-height:40px;padding:6px 12px;font-size:14px;flex:none}
+#loginView{max-width:420px;margin:28px auto;padding:0 16px}
+#loginView .pn{padding:22px}
+</style>
+<div class="top-h"><div class="in">
+  <div class="brand"><span class="lg"><img src="logo.png" alt="Econova Engineering"></span><div style="min-width:0"><b>Airflow Simulator</b><small id="hdrWho">บริษัท อีโค โนวา เอ็นจิเนียริ่ง จำกัด</small></div></div>
+  <button id="bOut" hidden>ออกจากระบบ</button>
+</div></div>
+<section id="loginView" hidden>
+  <div class="pn">
+    <div style="text-align:center"><img src="logo.png" alt="Econova Engineering" style="height:84px;width:auto"></div>
+    <h2 style="text-align:center;font-size:20px;margin:10px 0 4px">เข้าสู่ระบบ</h2>
+    <p class="note" style="text-align:center;margin:0 0 14px">ใช้ชื่อผู้ใช้และรหัสผ่านเดียวกับระบบเบิกค่าเดินทาง</p>
+    <form id="loginForm">
+      <label for="em">ชื่อผู้ใช้</label><input id="em" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      <label for="pw" style="margin-top:10px">รหัสผ่าน</label><input id="pw" type="password" autocomplete="current-password" required>
+      <label style="display:flex;gap:8px;align-items:center;margin:12px 0;font-size:14px;color:var(--ink)"><input id="rem" type="checkbox" checked style="width:20px;min-height:20px"> จดจำการเข้าสู่ระบบบนเครื่องนี้</label>
+      <p class="err" id="loginErr"></p>
+      <button class="pri" id="loginBtn" style="width:100%">เข้าสู่ระบบ</button>
+    </form>
+    <p class="note" style="text-align:center;margin-top:14px">ลืมรหัสผ่านหรือยังไม่มีบัญชี ติดต่อผู้ดูแลระบบ</p>
+  </div>
+</section>
+<p id="boot" class="note" style="text-align:center;margin-top:40px">กำลังโหลด…</p>
+<div id="app" hidden>
 <header class="wrap">
   <h1>ลมออกแต่ละหัวจ่ายกี่ CFM</h1>
   <p>ใส่พัดลม ท่อ และหัวจ่าย ระบบจะหาจุดทำงานของพัดลมและแบ่งลมไปแต่ละหัวตามความต้านทานจริงของท่อ แก้ค่าแล้วผลเปลี่ยนทันที</p>
@@ -79,7 +111,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
   <div class="pn cl">
     <div class="row"><input id="pName" maxlength="120" placeholder="ชื่อโปรเจกต์ เช่น อาคาร A ชั้น 3" aria-label="ชื่อโปรเจกต์">
       <button class="pri" id="bSave">บันทึก</button><button id="bList">เปิดโปรเจกต์</button><button id="bNew">ใหม่</button></div>
-    <div class="row"><span id="who">กำลังเชื่อมต่อ…</span><button id="bLogin" hidden>เข้าสู่ระบบ</button><button id="bOut" hidden>ออกจากระบบ</button></div>
+    <div class="row"><span id="who">กำลังเชื่อมต่อ…</span></div>
   </div>
 </section>
 <div class="mod" id="mod" hidden><div class="box" role="dialog" aria-modal="true"><div id="modB"></div><button id="modX" style="margin-top:12px;width:100%">ปิด</button></div></div>
@@ -248,6 +280,7 @@ footer{padding:28px 0 40px}
   </div>
 </section>
 <footer class="wrap note">ลมออกแต่ละหัว = √(ความดันที่จุดต่อ ÷ ความต้านทานของหัว) แก้ทั้งระบบพร้อมกับเส้นโค้งพัดลม</footer>
+</div>
 
 <script>
 {
@@ -426,13 +459,30 @@ let sb=null,ME=null,PID=null;try{PID=localStorage.getItem(PKEY)}catch(e){}
 const setPid=v=>{PID=v;try{v?localStorage.setItem(PKEY,v):localStorage.removeItem(PKEY)}catch(e){}};
 const modal=h=>{$('modB').innerHTML=h;$('mod').hidden=!h};
 const tfmt=t=>new Date(t).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});
-function whoUI(msg){$('who').textContent=msg||(ME?`เข้าสู่ระบบ: ${ME.name}${PID?' · โปรเจกต์นี้อยู่บนคลาวด์':''}`:'ยังไม่ได้เข้าสู่ระบบ (ใช้จำลองได้ แต่บันทึกได้แค่ในเครื่องนี้)');$('bLogin').hidden=!sb||!!ME;$('bOut').hidden=!ME}
-async function setUser(u){
- if(!u){ME=null;whoUI();return}
- const{data:p,error}=await sb.from('profiles').select('full_name,active').eq('id',u.id).single();
- if(error||!p||p.active===false){await sb.auth.signOut();ME=null;whoUI(p&&p.active===false?'บัญชีนี้ถูกปิดการใช้งาน':'ยังไม่มีบัญชีนี้ในระบบ ติดต่อผู้ดูแล');return}
- ME={id:u.id,name:p.full_name||u.email};whoUI();
+function whoUI(msg){$('who').textContent=msg||(ME?`เข้าสู่ระบบ: ${ME.name}${PID?' · โปรเจกต์นี้อยู่บนคลาวด์':''}`:'ยังไม่ได้เข้าสู่ระบบ (ใช้จำลองได้ แต่บันทึกได้แค่ในเครื่องนี้)');}
+let shown=false;
+function gate(msg){
+ $('boot').hidden=true;$('loginView').hidden=!!ME;$('app').hidden=!ME;$('bOut').hidden=!ME;
+ $('hdrWho').textContent=ME?`${ME.name} · Econova Engineering`:'บริษัท อีโค โนวา เอ็นจิเนียริ่ง จำกัด';
+ $('loginErr').textContent=msg||'';$('loginBtn').disabled=false;
+ if(ME&&!shown){shown=true;requestAnimationFrame(()=>{compute();window.AF.onLoad&&window.AF.onLoad()})}
+ if(!ME){shown=false;$('pw').value='';try{$('rem').checked=localStorage.getItem('ft_remember')!=='0';if(!$('em').value)$('em').value=localStorage.getItem('ft_email')||''}catch(e){}}
 }
+async function setUser(u,msg){
+ if(!u){if(ME){S=ex();setPid(null);try{localStorage.removeItem(KEY)}catch(e){}all()}ME=null;gate(msg);return}
+ const{data:p,error}=await sb.from('profiles').select('full_name,active').eq('id',u.id).single();
+ if(error||!p||p.active===false){try{await sb.auth.signOut()}catch(e){}ME=null;gate(p&&p.active===false?'บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ':'บัญชีนี้ยังไม่ได้ตั้งค่าในระบบ กรุณาติดต่อผู้ดูแล');return}
+ ME={id:u.id,name:p.full_name||u.email};whoUI();gate();
+}
+$('loginForm').addEventListener('submit',async e=>{
+ e.preventDefault();if(!sb){gate('เชื่อมต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');return}
+ $('loginBtn').disabled=true;$('loginErr').textContent='';
+ const em=$('em').value.trim().toLowerCase();
+ try{localStorage.setItem('ft_remember',$('rem').checked?'1':'0');$('rem').checked?localStorage.setItem('ft_email',em):localStorage.removeItem('ft_email')}catch(x){}
+ try{const{error}=await sb.auth.signInWithPassword({email:toEmail(em),password:$('pw').value});
+  if(error){$('loginBtn').disabled=false;$('loginErr').textContent=/invalid login/i.test(error.message)?'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง':/banned/i.test(error.message)?'บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ':'เข้าสู่ระบบไม่สำเร็จ: '+error.message}
+ }catch(x){$('loginBtn').disabled=false;$('loginErr').textContent='เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'}
+});
 function loginForm(after){
  modal(`<h3>เข้าสู่ระบบ</h3><p class="note">ใช้ชื่อผู้ใช้และรหัสผ่านเดียวกับระบบเบิกค่าเดินทาง</p><form id="lf"><label for="lu">ชื่อผู้ใช้</label><input id="lu" autocomplete="username" autocapitalize="none" required>
  <label for="lp" style="margin-top:8px">รหัสผ่าน</label><input id="lp" type="password" autocomplete="current-password" required><p class="err" id="le"></p><button class="pri" style="width:100%">เข้าสู่ระบบ</button></form>`);
@@ -470,11 +520,14 @@ $('modB').addEventListener('click',async e=>{
 $('modX').addEventListener('click',()=>modal(''));
 $('bSave').addEventListener('click',save);$('bList').addEventListener('click',list);
 $('bNew').addEventListener('click',()=>{S=ex();S.name='';setPid(null);all();whoUI()});
-$('bLogin').addEventListener('click',()=>loginForm());
-$('bOut').addEventListener('click',async()=>{await sb.auth.signOut();setPid(null);whoUI()});
+$('bOut').addEventListener('click',async()=>{try{await sb.auth.signOut()}catch(e){}setUser(null)});
 $('pName').addEventListener('input',e=>{S.name=e.target.value;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(x){}});
-try{if(typeof supabase!=='undefined'){sb=supabase.createClient(SB_URL,SB_KEY);sb.auth.onAuthStateChange((ev,ss)=>setTimeout(()=>setUser(ss?ss.user:null),0))}}catch(e){sb=null}
-if(!sb)whoUI('โหมดออฟไลน์: เชื่อมต่อฐานข้อมูลไม่ได้');
+const remOn=()=>{try{return localStorage.getItem('ft_remember')!=='0'}catch(e){return true}};
+const authStore={getItem:k=>{try{return sessionStorage.getItem(k)??localStorage.getItem(k)}catch(e){return null}},
+ setItem:(k,v)=>{try{if(remOn()){localStorage.setItem(k,v);sessionStorage.removeItem(k)}else{sessionStorage.setItem(k,v);localStorage.removeItem(k)}}catch(e){}},
+ removeItem:k=>{try{sessionStorage.removeItem(k);localStorage.removeItem(k)}catch(e){}}};
+try{if(typeof supabase!=='undefined'){sb=supabase.createClient(SB_URL,SB_KEY,{auth:{storage:authStore}});sb.auth.onAuthStateChange((ev,ss)=>setTimeout(()=>setUser(ss?ss.user:null),0))}}catch(e){sb=null}
+if(!sb)gate('เชื่อมต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>
