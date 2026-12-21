@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Airflow Simulator · จำลองลมออกหัวจ่าย (CFM)</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0d0f11">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Airflow">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<meta name="description" content="เครื่องมือจำลองระบบท่อลม HVAC ที่คำนวณว่าหัวจ่ายลมแต่ละหัวได้ลมกี่ CFM จากเส้นโค้งพัดลม ขนาดท่อ ความยาว ค่า K ของข้อต่อ และการเปิดแดมเปอร์ ผู้ใช้เพิ่มหรือแก้ท่อและหัวจ่าย แล้วดูผังท่อ กราฟจุดทำงานพัดลม และปรับสมดุลแดมเปอร์อัตโนมัติ คล้ายโปรแกรม duct design / air balancing simulator">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#1f2327);--ink:light-dark(#0d0f11,#e8ecef);--mut:light-dark(#56616a,#9aa5ae);--ln:light-dark(#bcc5cc,#363c42);--red:light-dark(#d81f14,#ff5a4f);--blue:light-dark(#1f5fbf,#78a8ff);--soft:light-dark(#eef1f3,#262b30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans Thai",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight","Noto Sans Thai",system-ui,sans-serif;line-height:1.1;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.scroll{overflow-x:auto}
+input,select,button,textarea{font:inherit;font-size:16px;color:var(--ink)}
+input,select,textarea{background:var(--soft);border:1px solid var(--ln);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+button{min-height:44px;padding:8px 16px;border-radius:6px;border:1px solid var(--ink);background:var(--pn);cursor:pointer;font-weight:600}
+button.pri{background:var(--ink);color:var(--pn)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+label{display:block;font-size:13px;color:var(--mut)}
+.pn{background:var(--pn);border-radius:10px;padding:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:22px 0 14px}
+header h1{font-size:clamp(28px,6vw,44px)}
+header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
+.top{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+#sch{width:100%;display:block}
+.big{font:700 clamp(40px,9vw,64px)/1 "Inter Tight",sans-serif}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.kv b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}
+.kv span{font-size:13px;color:var(--mut)}
+.bars{margin-top:16px;display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.2em;gap:8px;align-items:center;font-size:14px}
+.trk{position:relative;height:14px;background:var(--soft);border-radius:3px}
+.trk i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--ink)}
+.trk u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mut)}
+.lo{color:var(--red)}.hi{color:var(--blue)}
+.trk i.lo{background:var(--red)}.trk i.hi{background:var(--blue)}
+.note{font-size:13px;color:var(--mut);margin:8px 0 0}
+#msg{margin-top:12px;font-weight:600}
+</style>
+<header class="wrap">
+  <h1>ลมออกแต่ละหัวจ่ายกี่ CFM</h1>
+  <p>ใส่พัดลม ท่อ และหัวจ่าย ระบบจะหาจุดทำงานของพัดลมและแบ่งลมไปแต่ละหัวตามความต้านทานจริงของท่อ แก้ค่าแล้วผลเปลี่ยนทันที</p>
+</header>
+<style>
+.cl{display:grid;gap:10px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row input{flex:1 1 200px;width:auto}
+#who{font-size:14px;color:var(--mut);flex:1 1 auto}
+.mod{position:fixed;inset:0;background:rgb(0 0 0/.45);display:grid;place-items:center;padding:16px;z-index:50}
+.mod[hidden]{display:none}
+.box{background:var(--pn);border-radius:12px;padding:18px;width:min(460px,100%);max-height:85vh;overflow:auto}
+.box h3{font-size:20px;margin-bottom:12px}
+.pl{display:grid;gap:8px}
+.pi{display:flex;gap:8px;align-items:center;border:1px solid var(--ln);border-radius:8px;padding:8px 10px}
+.pi div{flex:1}.pi small{display:block;color:var(--mut)}
+.err{color:var(--red);font-weight:600}
+</style>
+<section class="wrap">
+  <div class="pn cl">
+    <div class="row"><input id="pName" maxlength="120" placeholder="ชื่อโปรเจกต์ เช่น อาคาร A ชั้น 3" aria-label="ชื่อโปรเจกต์">
+      <button class="pri" id="bSave">บันทึก</button><button id="bList">เปิดโปรเจกต์</button><button id="bNew">ใหม่</button></div>
+    <div class="row"><span id="who">กำลังเชื่อมต่อ…</span><button id="bLogin" hidden>เข้าสู่ระบบ</button><button id="bOut" hidden>ออกจากระบบ</button></div>
+  </div>
+</section>
+<div class="mod" id="mod" hidden><div class="box" role="dialog" aria-modal="true"><div id="modB"></div><button id="modX" style="margin-top:12px;width:100%">ปิด</button></div></div>
+<section class="wrap top">
+  <div class="pn">
+    <h2 style="font-size:20px">ผังระบบท่อ</h2>
+    <p class="note">ตัวอย่างระบบสมมติ แก้หรือลบได้ทั้งหมดด้านล่าง · ตัวเลขบนท่อ = CFM ที่ไหลผ่าน</p>
+    <svg id="sch" role="img" aria-label="ผังท่อลมและ CFM ของแต่ละหัวจ่าย"></svg>
+  </div>
+  <div class="pn">
+    <span style="font-size:13px;color:var(--mut)">ลมรวมจากพัดลม</span>
+    <div class="big"><span id="oQ"></span> <small style="font-size:20px">CFM</small></div>
+    <div class="kv">
+      <div><b id="oP"></b><span>ความดันพัดลม (total)</span></div>
+      <div><b id="oD"></b><span>ลมรวมตามแบบ</span></div>
+      <div><b id="oMin"></b><span>หัวที่ได้ลมน้อยสุด</span></div>
+      <div><b id="oOut"></b><span>หัวที่หลุด ±10%</span></div>
+    </div>
+    <div class="bars" id="bars"></div>
+    <p class="note">แถบ = % ของลมตามแบบ เส้นเทา = 100%</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+      <button class="pri" id="bBal">ปรับสมดุลแดมเปอร์อัตโนมัติ</button>
+      <button id="bOpen">เปิดแดมเปอร์ 100% ทั้งหมด</button>
+    </div>
+    <div id="msg"></div>
+  </div>
+</section>
+
+<style>
+.sec{margin-top:22px}
+.sec h2{font-size:24px;margin-bottom:10px}
+.fan{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(min-width:760px){.fan{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+#fc{width:100%;height:220px;display:block}
+</style>
+<section class="wrap sec">
+  <h2>พัดลม</h2>
+  <div class="pn fan">
+    <div class="g">
+      <div style="grid-column:1/-1"><label for="fMode">วิธีจำลอง</label>
+        <select id="fMode"><option value="curve">ใช้เส้นโค้งพัดลม (ความเร็วคงที่)</option><option value="fixed">กำหนดลมรวมคงที่ (พัดลม VSD)</option></select></div>
+      <div class="cv"><label for="fP0">ความดันที่ลม 0 (shut-off) Pa</label><input id="fP0" type="number" inputmode="decimal"></div>
+      <div class="cv"><label for="fQm">ลมสูงสุดที่ความดัน 0 CFM</label><input id="fQm" type="number" inputmode="decimal"></div>
+      <div class="fx"><label for="fQs">ลมรวมที่ต้องการ CFM</label><input id="fQs" type="number" inputmode="decimal"></div>
+      <p class="note" style="grid-column:1/-1">เส้นโค้งพัดลมประมาณเป็น P = P₀·(1 − (Q/Qmax)²) ถ้ามีค่าจากแคตตาล็อกให้เลือก 2 จุดนี้ให้ใกล้ช่วงใช้งาน</p>
+    </div>
+    <div><svg id="fc" role="img" aria-label="กราฟจุดทำงานพัดลม"></svg>
+      <p class="note">เส้นทึบ = พัดลม · เส้นประ = ระบบท่อ · จุด = จุดทำงาน</p></div>
+  </div>
+</section>
+
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.card{background:var(--pn);border-radius:10px;padding:14px;border-left:5px solid var(--ink)}
+.card.t{border-left-color:var(--mut)}
+.card h3{font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.card .g{margin-top:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.card .w{grid-column:1/-1}
+.res{margin-top:10px;font-size:14px;background:var(--soft);border-radius:6px;padding:8px 10px}
+.del{min-height:36px;padding:4px 12px;font-size:14px;font-weight:600;border-color:var(--ln)}
+.adds{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+</style>
+<section class="wrap sec">
+  <h2>ท่อและหัวจ่าย</h2>
+  <div class="adds"><button class="pri" id="bAddD">+ เพิ่มท่อ</button><button id="bAddT">+ เพิ่มหัวจ่าย</button></div>
+  <div class="cards" id="ed"></div>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--ln);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.warn{color:var(--red);font-weight:600}
+</style>
+<section class="wrap sec">
+  <h2>สรุปท่อ</h2>
+  <div class="pn scroll"><table><thead><tr><th>ท่อ</th><th>CFM</th><th>m/s</th><th>FPM</th><th>ΔP Pa</th><th>Pa/m</th></tr></thead><tbody id="tb"></tbody></table>
+  <p class="note">ความเร็วเกิน 8 m/s (ท่อแยก) หรือ Pa/m เกิน 1.5 จะแสดงเป็นสีแดง เพื่อเตือนเรื่องเสียงและความดันตก</p></div>
+</section>
+
+<style>
+details{margin-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+footer{padding:28px 0 40px}
+</style>
+<section class="wrap sec">
+  <div class="pn">
+    <details><summary>สมมติฐานในการคำนวณ</summary>
+      <ul>
+        <li>อากาศมาตรฐาน ρ = 1.2 kg/m³ ท่อเหล็กอาบสังกะสี ความหยาบ 0.09 mm</li>
+        <li>แรงเสียดทานในท่อ: Darcy–Weisbach + Swamee–Jain ท่อสี่เหลี่ยมใช้ hydraulic diameter</li>
+        <li>ข้อต่อ (ข้องอ, tee, transition) ใส่เป็นผลรวม K ต่อท่อ ΔP = K·½ρv²</li>
+        <li>หัวจ่าย: ΔP = ΔP ตามแบบ × (Q/Q ตามแบบ)² และแดมเปอร์เพิ่มความต้านทานเป็น 1/(%เปิด)² (ค่าประมาณ แดมเปอร์จริงไม่เป็นเชิงเส้น)</li>
+        <li>หัวจ่ายและท่อแยกต่อที่ปลายท่อแม่ ถ้าหัวจ่ายเรียงอยู่กลางท่อ ให้แบ่งท่อเป็นช่วงๆ ช่วงละหัว</li>
+        <li>เป็นระบบท่อแบบกิ่งไม้ (tree) จากพัดลมตัวเดียว ไม่รวมท่อวน (loop)</li>
+        <li>ผลใช้สำหรับประมาณ/ตรวจแบบ ไม่แทนการวัดจริงตอน TAB</li>
+      </ul>
+    </details>
+    <details><summary>บันทึก / โหลดข้อมูล (JSON)</summary>
+      <textarea id="js" rows="6" aria-label="ข้อมูลระบบ JSON"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button id="bCopy">คัดลอกข้อมูลปัจจุบัน</button><button id="bLoad">โหลดจากกล่องข้อความ</button><button id="bEx">กลับไปใช้ตัวอย่าง</button>
+      </div>
+      <p class="note" id="jmsg">ข้อมูลถูกจำไว้ในเบราว์เซอร์นี้อัตโนมัติ ถ้าจะย้ายเครื่องให้คัดลอก JSON เก็บไว้</p>
+    </details>
+  </div>
+</section>
+<footer class="wrap note">ลมออกแต่ละหัว = √(ความดันที่จุดต่อ ÷ ความต้านทานของหัว) แก้ทั้งระบบพร้อมกับเส้นโค้งพัดลม</footer>
+
+<script>
+{
+const RHO=1.2,MU=1.81e-5,EPS=0.00009,K2=0.000471947,KEY='ductsim.v1';
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(x,d=0)=>isFinite(x)?x.toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d}):'–';
+const ex=()=>({fan:{mode:'curve',p0:450,qmax:3600,qset:2200},items:[
+ {id:'d1',kind:'duct',name:'ท่อเมน',parent:'fan',shape:'rect',w:700,h:400,d:300,L:10,K:0.5},
+ {id:'d2',kind:'duct',name:'สาย A',parent:'d1',shape:'rect',w:500,h:300,d:300,L:12,K:0.6},
+ {id:'d3',kind:'duct',name:'สาย B',parent:'d1',shape:'rect',w:400,h:300,d:300,L:8,K:0.9},
+ {id:'d4',kind:'duct',name:'ปลายสาย A',parent:'d2',shape:'rect',w:350,h:250,d:300,L:10,K:0.3},
+ {id:'d5',kind:'duct',name:'Flex A1',parent:'d2',shape:'round',w:300,h:300,d:200,L:3,K:1.2},
+ {id:'t1',kind:'term',name:'A1',parent:'d5',q:350,dp:25,open:100},
+ {id:'t2',kind:'term',name:'A2',parent:'d2',q:350,dp:25,open:100},
+ {id:'t3',kind:'term',name:'A3',parent:'d4',q:350,dp:25,open:100},
+ {id:'t4',kind:'term',name:'A4',parent:'d4',q:350,dp:25,open:100},
+ {id:'t5',kind:'term',name:'B1',parent:'d3',q:400,dp:25,open:100},
+ {id:'t6',kind:'term',name:'B2',parent:'d3',q:400,dp:25,open:100}]});
+let S=ex(),R=null;
+
+const geom=d=>{if(d.shape==='round'){const D=d.d/1000;return{A:Math.PI*D*D/4,Dh:D}}const w=d.w/1000,h=d.h/1000;return{A:w*h,Dh:2*w*h/(w+h)}};
+const ductR=(d,q)=>{const{A,Dh}=geom(d);if(!(A>0&&Dh>0))return Infinity;const qq=Math.max(q,1),v=qq*K2/A,Re=RHO*v*Dh/MU;
+ const f=Re<2300?64/Re:0.25/Math.log10(EPS/(3.7*Dh)+5.74/Re**0.9)**2;return(f*(+d.L||0)/Dh+(+d.K||0))*RHO*v*v/2/(qq*qq)};
+const termR=t=>{const o=Math.min(100,Math.max(5,+t.open||0))/100;return(+t.q>0&&+t.dp>0)?(+t.dp)/(+t.q)**2/(o*o):Infinity};
+const kidsOf=()=>{const k={};S.items.forEach(x=>(k[x.parent]??=[]).push(x));return k};
+
+function solve(){
+ const kids=kidsOf(),Qd={};
+ const desc=id=>(kids[id]||[]).reduce((s,x)=>s+(x.kind==='term'?(+x.q||0):desc(x.id)),0);
+ S.items.forEach(x=>{if(x.kind==='duct')Qd[x.id]=desc(x.id)||100});
+ let out;
+ for(let k=0;k<60;k++){
+  const Rd={},Req={},seen=new Set();
+  const par=id=>{let s=0;(kids[id]||[]).forEach(c=>{const r=eq(c);if(isFinite(r)&&r>0)s+=1/Math.sqrt(r)});return s>0?1/(s*s):Infinity};
+  const eq=x=>{if(seen.has(x.id))return Infinity;seen.add(x.id);if(x.kind==='term')return Req[x.id]=termR(x);Rd[x.id]=ductR(x,Qd[x.id]);return Req[x.id]=Rd[x.id]+par(x.id)};
+  const Rs=par('fan'),f=S.fan;let Q,P;
+  if(!isFinite(Rs)){Q=0;P=f.mode==='curve'?+f.p0:0}
+  else if(f.mode==='curve'){Q=Math.sqrt(f.p0/(Rs+f.p0/f.qmax**2));P=Rs*Q*Q}
+  else{Q=+f.qset||0;P=Rs*Q*Q}
+  const q={},pin={},pend={},dp={};
+  const down=(id,p)=>(kids[id]||[]).forEach(c=>{const r=Req[c.id],qc=isFinite(r)&&r>0?Math.sqrt(p/r):0;q[c.id]=qc;pin[c.id]=p;
+   if(c.kind==='duct'){dp[c.id]=Rd[c.id]*qc*qc;pend[c.id]=p-dp[c.id];down(c.id,pend[c.id])}});
+  down('fan',P);
+  let ch=0;S.items.forEach(x=>{if(x.kind==='duct'){const n=q[x.id]||0;ch=Math.max(ch,Math.abs(n-Qd[x.id])/(n+1));Qd[x.id]=0.5*Qd[x.id]+0.5*n}});
+  out={q,pin,pend,dp,Q,P,Rs};if(ch<1e-5)break;
+ }
+ return out;
+}
+
+function balance(){
+ const ts=S.items.filter(x=>x.kind==='term'&&x.q>0);if(!ts.length)return;
+ ts.forEach(t=>t.open=100);
+ for(let k=0;k<300;k++){
+  const r=solve(),rat=ts.map(t=>Math.max((r.q[t.id]||0)/t.q,1e-6));
+  const g=Math.exp(rat.reduce((s,x)=>s+Math.log(x),0)/rat.length);
+  ts.forEach((t,i)=>t.open*=Math.pow(g/rat[i],0.6));
+  const m=Math.max(...ts.map(t=>t.open));ts.forEach(t=>t.open=Math.max(5,Math.min(100,t.open*100/m)));
+ }
+ ts.forEach(t=>t.open=Math.round(t.open*10)/10);
+}
+
+const cls=p=>p<90?'lo':p>110?'hi':'';
+const ducts=()=>S.items.filter(x=>x.kind==='duct');
+const descIds=id=>{const k=kidsOf(),o=new Set(),w=i=>(k[i]||[]).forEach(c=>{o.add(c.id);w(c.id)});w(id);return o};
+
+function renderEd(){
+ const ds=ducts();
+ $('ed').innerHTML=S.items.map(x=>{
+  const bad=x.kind==='duct'?descIds(x.id):new Set();
+  const opts=[['fan','พัดลม'],...ds.filter(d=>d.id!==x.id&&!bad.has(d.id)).map(d=>[d.id,d.name||d.id])]
+   .map(([v,n])=>`<option value="${esc(v)}"${v===x.parent?' selected':''}>${esc(n)}</option>`).join('');
+  const inp=(f,l,w,t='number')=>`<div${w?' class="w"':''}><label for="${x.id}-${f}">${l}</label><input id="${x.id}-${f}" data-id="${x.id}" data-f="${f}" type="${t}" ${t==='number'?'inputmode="decimal" step="any"':''} value="${esc(x[f])}"></div>`;
+  const head=`<h3><span>${x.kind==='duct'?'ท่อ':'หัวจ่าย'}</span><button class="del" data-del="${x.id}">ลบ</button></h3>`;
+  const pa=`<div><label for="${x.id}-parent">ต่อจาก</label><select id="${x.id}-parent" data-id="${x.id}" data-f="parent">${opts}</select></div>`;
+  if(x.kind==='duct'){
+   const sh=`<div><label for="${x.id}-shape">รูปทรง</label><select id="${x.id}-shape" data-id="${x.id}" data-f="shape"><option value="rect"${x.shape==='rect'?' selected':''}>สี่เหลี่ยม</option><option value="round"${x.shape==='round'?' selected':''}>กลม</option></select></div>`;
+   const size=x.shape==='round'?inp('d','Ø mm'):inp('w','กว้าง mm')+inp('h','สูง mm');
+   return `<div class="card">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${sh}${size}${inp('L','ยาว m')}${inp('K','K ข้อต่อรวม')}</div><div class="res" id="r-${x.id}"></div></div>`;
+  }
+  return `<div class="card t">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${inp('q','ลมตามแบบ CFM')}${inp('dp','ΔP ที่ลมตามแบบ Pa')}${inp('open','เปิดแดมเปอร์ %',1)}</div><div class="res" id="r-${x.id}"></div></div>`;
+ }).join('');
+}
+
+function drawSch(){
+ const svg=$('sch'),W=svg.clientWidth||340,k=kidsOf(),pos={},rowH=46,lab=Math.min(150,W*0.36);
+ let leaf=0,maxD=1;
+ const lay=(id,dep)=>{const cs=(k[id]||[]).filter(c=>c.kind==='duct'||c.kind==='term');
+  if(id!=='fan')maxD=Math.max(maxD,dep);
+  const ys=cs.map(c=>c.kind==='term'?(pos[c.id]={y:leaf++,d:-1}).y:lay(c.id,dep+1));
+  const y=ys.length?(ys[0]+ys[ys.length-1])/2:leaf++;pos[id]={y,d:dep};return y};
+ lay('fan',0);
+ const H=Math.max(leaf,1)*rowH+30,colW=(W-40-lab)/(maxD+1),X=n=>n.d<0?W-lab:24+n.d*colW,Y=n=>20+n.y*rowH+rowH/2;
+ let s='';
+ const sw=d=>{const{A}=geom(d);return Math.max(2,Math.min(12,Math.sqrt(A)*18))};
+ S.items.forEach(x=>{const p=pos[x.parent],n=pos[x.id];if(!p||!n)return;
+  const px=X(p),py=Y(p),nx=X(n),ny=Y(n);
+  if(x.kind==='duct'){s+=`<path d="M${px} ${py}V${ny}H${nx}" fill="none" stroke="var(--ink)" stroke-width="${sw(x)}" stroke-linejoin="round"/>`;
+   s+=`<text x="${px+6}" y="${ny-sw(x)/2-4}" font-size="11" fill="var(--mut)">${fmt(R.q[x.id])}</text>`}
+  else{const pc=x.q>0?(R.q[x.id]||0)/x.q*100:0,c=cls(pc)==='lo'?'var(--red)':cls(pc)==='hi'?'var(--blue)':'var(--ink)';
+   s+=`<path d="M${px} ${py}V${ny}H${nx-10}" fill="none" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+   s+=`<rect x="${nx-10}" y="${ny-7}" width="16" height="14" rx="2" fill="${c}"/><path d="M${nx-7} ${ny-3}h10M${nx-7} ${ny+3}h10" stroke="var(--pn)" stroke-width="1.5"/>`;
+   s+=`<text x="${nx+12}" y="${ny-3}" font-size="13" font-weight="600" fill="var(--ink)">${esc(x.name)}</text><text x="${nx+12}" y="${ny+13}" font-size="12" fill="${c}">${fmt(R.q[x.id])} CFM · ${fmt(pc)}%</text>`}
+ });
+ const f=pos.fan;s+=`<circle cx="${X(f)}" cy="${Y(f)}" r="13" fill="var(--ink)"/><text x="${X(f)}" y="${Y(f)+4}" font-size="10" font-weight="700" text-anchor="middle" fill="var(--pn)">FAN</text>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';svg.innerHTML=s;
+}
+
+function drawFan(){
+ const svg=$('fc'),W=svg.clientWidth||320,H=220,f=S.fan,m={l:44,r:12,t:10,b:30};
+ const qx=Math.max(f.mode==='curve'?+f.qmax:0,R.Q*1.4,100),py=Math.max(f.mode==='curve'?+f.p0:0,R.P*1.4,50)*1.05;
+ const X=q=>m.l+q/qx*(W-m.l-m.r),Y=p=>H-m.b-p/py*(H-m.t-m.b);let s='';
+ for(let i=0;i<=4;i++){const p=py*i/4,q=qx*i/4;s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--ln)"/><text x="${m.l-6}" y="${Y(p)+4}" font-size="11" text-anchor="end" fill="var(--mut)">${fmt(p)}</text><text x="${X(q)}" y="${H-10}" font-size="11" text-anchor="middle" fill="var(--mut)">${fmt(q)}</text>`}
+ const pts=(fn,n=40)=>Array.from({length:n+1},(_,i)=>{const q=qx*i/n,p=fn(q);return p>=0&&p<=py?`${X(q)},${Y(p)}`:null}).filter(Boolean).join(' ');
+ if(f.mode==='curve')s+=`<polyline points="${pts(q=>f.p0*(1-(q/f.qmax)**2))}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+ if(isFinite(R.Rs))s+=`<polyline points="${pts(q=>R.Rs*q*q)}" fill="none" stroke="var(--mut)" stroke-width="2" stroke-dasharray="6 4"/>`;
+ s+=`<circle cx="${X(R.Q)}" cy="${Y(R.P)}" r="6" fill="var(--red)"/><text x="${m.l+4}" y="${m.t+12}" font-size="11" fill="var(--mut)">Pa</text><text x="${W-m.r}" y="${H-m.b-6}" font-size="11" text-anchor="end" fill="var(--mut)">CFM</text>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=s;
+}
+
+function compute(){
+ R=solve();
+ const ts=S.items.filter(x=>x.kind==='term'),des=ts.reduce((s,t)=>s+(+t.q||0),0);
+ $('oQ').textContent=fmt(R.Q);$('oP').textContent=`${fmt(R.P)} Pa · ${fmt(R.P/249.09,2)} in.wg`;$('oD').textContent=`${fmt(des)} CFM`;
+ const pc=ts.map(t=>({t,p:t.q>0?(R.q[t.id]||0)/t.q*100:0}));
+ const mn=pc.reduce((a,b)=>!a||b.p<a.p?b:a,null);
+ $('oMin').textContent=mn?`${mn.t.name} ${fmt(mn.p)}%`:'–';$('oMin').className=mn?cls(mn.p):'';
+ const out=pc.filter(x=>cls(x.p)).length;$('oOut').textContent=`${out} จาก ${ts.length}`;$('oOut').className=out?'lo':'';
+ const mx=Math.max(130,...pc.map(x=>x.p));
+ $('bars').innerHTML=pc.map(({t,p})=>`<div class="bar"><span>${esc(t.name)}</span><div class="trk"><i class="${cls(p)}" style="width:${Math.min(100,p/mx*100)}%"></i><u style="left:${100/mx*100}%"></u></div><span class="${cls(p)}" style="text-align:right">${fmt(R.q[t.id])}</span></div>`).join('');
+ const rows=[];
+ S.items.forEach(x=>{const el=$('r-'+x.id);const q=R.q[x.id]||0;
+  if(x.kind==='duct'){const{A}=geom(x),v=q*K2/A,dp=R.dp[x.id]||0,pm=x.L>0?dp/x.L:0;
+   if(el)el.innerHTML=`<b>${fmt(q)} CFM</b> · ${fmt(v,1)} m/s · ΔP ${fmt(dp,1)} Pa`;
+   rows.push(`<tr><td>${esc(x.name)}</td><td>${fmt(q)}</td><td class="${v>8?'warn':''}">${fmt(v,1)}</td><td>${fmt(v*196.85)}</td><td>${fmt(dp,1)}</td><td class="${pm>1.5?'warn':''}">${fmt(pm,2)}</td></tr>`)}
+  else if(el){const p=x.q>0?q/x.q*100:0;el.innerHTML=`<b class="${cls(p)}">${fmt(q)} CFM (${fmt(p)}%)</b> · ความดันที่จุดต่อ ${fmt(R.pin[x.id]||0,1)} Pa`}});
+ $('tb').innerHTML=rows.join('');
+ document.querySelectorAll('.cv').forEach(e=>e.hidden=S.fan.mode!=='curve');document.querySelectorAll('.fx').forEach(e=>e.hidden=S.fan.mode==='curve');
+ drawSch();drawFan();
+ try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+}
+
+function syncFan(){$('fMode').value=S.fan.mode;$('fP0').value=S.fan.p0;$('fQm').value=S.fan.qmax;$('fQs').value=S.fan.qset}
+const nid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const lastDuct=()=>{const d=ducts();return d.length?d[d.length-1].id:'fan'};
+const all=()=>{$('pName').value=S.name||'';syncFan();renderEd();compute();$('msg').textContent=''};
+
+function start(d){
+ if(d&&d.items)S=d;else{try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.items&&v.fan)S=v}catch(e){}}
+ window.claude?.hot?.snapshot?.(()=>S);
+ all();
+ for(const id of['fMode','fP0','fQm','fQs'])$(id).addEventListener('input',e=>{const f={fMode:'mode',fP0:'p0',fQm:'qmax',fQs:'qset'}[id];S.fan[f]=id==='fMode'?e.target.value:+e.target.value;compute()});
+ $('ed').addEventListener('input',e=>{const t=e.target,x=S.items.find(i=>i.id===t.dataset.id);if(!x)return;const f=t.dataset.f;
+  x[f]=(t.type==='number')?(t.value===''?0:+t.value):t.value;
+  if(f==='shape'||f==='parent'||(f==='name'&&x.kind==='duct'&&e.type==='change'))renderEd();compute()});
+ $('ed').addEventListener('change',e=>{if(e.target.dataset.f==='name'){renderEd();compute()}});
+ $('ed').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;const x=S.items.find(i=>i.id===id);
+  S.items.forEach(i=>{if(i.parent===id)i.parent=x.parent});S.items=S.items.filter(i=>i.id!==id);renderEd();compute()});
+ $('bAddD').addEventListener('click',()=>{S.items.push({id:nid('d'),kind:'duct',name:'ท่อใหม่',parent:lastDuct(),shape:'rect',w:300,h:250,d:250,L:5,K:0.5});renderEd();compute()});
+ $('bAddT').addEventListener('click',()=>{S.items.push({id:nid('t'),kind:'term',name:'หัวใหม่',parent:lastDuct(),q:300,dp:25,open:100});renderEd();compute()});
+ $('bBal').addEventListener('click',()=>{balance();renderEd();compute();
+  const ts=S.items.filter(x=>x.kind==='term'&&x.q>0),r=ts.map(t=>(R.q[t.id]||0)/t.q),g=r.reduce((a,b)=>a+b,0)/(r.length||1);
+  $('msg').textContent=g<0.95?`ปรับแดมเปอร์แล้ว ทุกหัวได้ราว ${fmt(g*100)}% ของแบบ ลมรวมไม่พอ ต้องเพิ่มรอบพัดลมหรือลดความต้านทานท่อ`:`ปรับแดมเปอร์แล้ว ทุกหัวได้ราว ${fmt(g*100)}% ของแบบ ${g>1.05?'ลมเกิน ลดรอบพัดลมได้':''}`});
+ $('bOpen').addEventListener('click',()=>{S.items.forEach(x=>{if(x.kind==='term')x.open=100});renderEd();compute();$('msg').textContent=''});
+ $('bCopy').addEventListener('click',async()=>{const t=JSON.stringify(S);$('js').value=t;try{await navigator.clipboard.writeText(t);$('jmsg').textContent='คัดลอกแล้ว'}catch(e){$('jmsg').textContent='คัดลอกจากกล่องข้อความด้านบนได้เลย'}});
+ $('bLoad').addEventListener('click',()=>{try{const v=JSON.parse($('js').value);if(!v.items||!v.fan)throw 0;S=v;all();$('jmsg').textContent='โหลดแล้ว'}catch(e){$('jmsg').textContent='ข้อมูล JSON ไม่ถูกต้อง'}});
+ $('bEx').addEventListener('click',()=>{S=ex();all()});
+ const ro=new ResizeObserver(()=>{if(R){drawSch();drawFan()}});ro.observe($('sch'));
+}
+
+// ===== Supabase: บันทึก/เปิดโปรเจกต์ (ใช้บัญชีเดียวกับระบบเบิกค่าเดินทาง) =====
+const SB_URL='https://qpbagdjxcerrgbgcdovd.supabase.co',SB_KEY='sb_publishable_vlPefCe_DP4Xo8UEbniq-w_pXa33aIP',LOGIN_DOMAIN='trip.econovaengineer.com',PKEY='ductsim.pid';
+const toEmail=u=>{u=String(u||'').trim().toLowerCase();return u.includes('@')?u:u+'@'+LOGIN_DOMAIN};
+let sb=null,ME=null,PID=null;try{PID=localStorage.getItem(PKEY)}catch(e){}
+const setPid=v=>{PID=v;try{v?localStorage.setItem(PKEY,v):localStorage.removeItem(PKEY)}catch(e){}};
+const modal=h=>{$('modB').innerHTML=h;$('mod').hidden=!h};
+const tfmt=t=>new Date(t).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});
+function whoUI(msg){$('who').textContent=msg||(ME?`เข้าสู่ระบบ: ${ME.name}${PID?' · โปรเจกต์นี้อยู่บนคลาวด์':''}`:'ยังไม่ได้เข้าสู่ระบบ (ใช้จำลองได้ แต่บันทึกได้แค่ในเครื่องนี้)');$('bLogin').hidden=!sb||!!ME;$('bOut').hidden=!ME}
+async function setUser(u){
+ if(!u){ME=null;whoUI();return}
+ const{data:p,error}=await sb.from('profiles').select('full_name,active').eq('id',u.id).single();
+ if(error||!p||p.active===false){await sb.auth.signOut();ME=null;whoUI(p&&p.active===false?'บัญชีนี้ถูกปิดการใช้งาน':'ยังไม่มีบัญชีนี้ในระบบ ติดต่อผู้ดูแล');return}
+ ME={id:u.id,name:p.full_name||u.email};whoUI();
+}
+function loginForm(after){
+ modal(`<h3>เข้าสู่ระบบ</h3><p class="note">ใช้ชื่อผู้ใช้และรหัสผ่านเดียวกับระบบเบิกค่าเดินทาง</p><form id="lf"><label for="lu">ชื่อผู้ใช้</label><input id="lu" autocomplete="username" autocapitalize="none" required>
+ <label for="lp" style="margin-top:8px">รหัสผ่าน</label><input id="lp" type="password" autocomplete="current-password" required><p class="err" id="le"></p><button class="pri" style="width:100%">เข้าสู่ระบบ</button></form>`);
+ try{$('lu').value=localStorage.getItem('ft_email')||''}catch(e){}
+ $('lf').addEventListener('submit',async e=>{e.preventDefault();$('le').textContent='';
+  const{error}=await sb.auth.signInWithPassword({email:toEmail($('lu').value),password:$('lp').value});
+  if(error){$('le').textContent=/invalid login/i.test(error.message)?'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง':'เข้าสู่ระบบไม่สำเร็จ: '+error.message;return}
+  try{localStorage.setItem('ft_email',$('lu').value.trim().toLowerCase())}catch(e){}
+  modal('');setTimeout(()=>after&&after(),300)});
+}
+async function save(){
+ if(!sb){whoUI('เชื่อมต่อฐานข้อมูลไม่ได้ ตรวจอินเทอร์เน็ต');return}
+ if(!ME){loginForm(save);return}
+ const name=(S.name||'').trim()||'โปรเจกต์ไม่มีชื่อ';S.name=name;$('pName').value=name;
+ let r=PID?await sb.from('airflow_projects').update({name,data:S}).eq('id',PID).select('id,updated_at'):null;
+ if(!r||!r.data||!r.data.length)r=await sb.from('airflow_projects').insert({name,data:S}).select('id,updated_at');
+ if(r.error||!r.data||!r.data.length){whoUI('บันทึกไม่สำเร็จ: '+(r.error?r.error.message:'ไม่มีสิทธิ์'));return}
+ setPid(r.data[0].id);compute();whoUI(`บันทึก "${name}" แล้ว ${tfmt(r.data[0].updated_at)}`);
+}
+async function list(){
+ if(!sb){whoUI('เชื่อมต่อฐานข้อมูลไม่ได้');return}
+ if(!ME){loginForm(list);return}
+ modal('<h3>โปรเจกต์ของฉัน</h3><p class="note">กำลังโหลด…</p>');
+ const{data,error}=await sb.from('airflow_projects').select('id,name,updated_at').order('updated_at',{ascending:false}).limit(200);
+ if(error){modal(`<h3>โปรเจกต์ของฉัน</h3><p class="err">${esc(error.message)}</p>`);return}
+ modal(`<h3>โปรเจกต์ของฉัน</h3><div class="pl">${data.length?data.map(p=>`<div class="pi"><div><b>${esc(p.name)}</b><small>แก้ล่าสุด ${esc(tfmt(p.updated_at))}</small></div><button data-open="${esc(p.id)}">เปิด</button><button class="del" data-rm="${esc(p.id)}">ลบ</button></div>`).join(''):'<p class="note">ยังไม่มีโปรเจกต์ที่บันทึกไว้</p>'}</div>`);
+}
+$('modB').addEventListener('click',async e=>{
+ const o=e.target.dataset.open,rm=e.target.dataset.rm;
+ if(o){const{data,error}=await sb.from('airflow_projects').select('name,data').eq('id',o).single();if(error||!data)return;
+  S=data.data;S.name=data.name;setPid(o);modal('');all();whoUI(`เปิด "${data.name}" แล้ว`)}
+ if(rm){if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='กดอีกครั้งเพื่อลบ';return}
+  const{error}=await sb.from('airflow_projects').delete().eq('id',rm);if(!error&&rm===PID)setPid(null);list()}
+});
+$('modX').addEventListener('click',()=>modal(''));
+$('bSave').addEventListener('click',save);$('bList').addEventListener('click',list);
+$('bNew').addEventListener('click',()=>{S=ex();S.name='';setPid(null);all();whoUI()});
+$('bLogin').addEventListener('click',()=>loginForm());
+$('bOut').addEventListener('click',async()=>{await sb.auth.signOut();setPid(null);whoUI()});
+$('pName').addEventListener('input',e=>{S.name=e.target.value;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(x){}});
+try{if(typeof supabase!=='undefined'){sb=supabase.createClient(SB_URL,SB_KEY);sb.auth.onAuthStateChange((ev,ss)=>setTimeout(()=>setUser(ss?ss.user:null),0))}}catch(e){sb=null}
+if(!sb)whoUI('โหมดออฟไลน์: เชื่อมต่อฐานข้อมูลไม่ได้');
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
