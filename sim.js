@@ -160,6 +160,7 @@ function run(d, prog) {
   let load = 0;
   load += spread(occ, (+th.people || 0) * 75);
   load += spread(top, (+th.light || 0) * W * L);
+  load += spread(occ, (+th.eq || 0) * W * L);
   load += spread(wallC, +th.env || 0);
   for (const o of obs) {
     if (!(+o.q > 0)) continue; const cells = [];
