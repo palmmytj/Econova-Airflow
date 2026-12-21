@@ -2,6 +2,7 @@
 (() => {
 'use strict';
 const AF = window.AF, $ = id => document.getElementById(id);
+const VER = (() => { try { return new URL(document.currentScript.src).searchParams.get('v') || '1'; } catch (e) { return '1'; } })();
 const CFM = 0.000471947;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f1 = (x, d = 1) => isFinite(x) ? (+x).toLocaleString('en-US', {maximumFractionDigits: d, minimumFractionDigits: d}) : '–';
@@ -115,14 +116,14 @@ function draw() {
   for (let z = 1; z < r.L; z++) { ctx.moveTo(sx(0), sz(z)); ctx.lineTo(sx(r.W), sz(z)); }
   ctx.stroke(); ctx.globalAlpha = 1;
   // ผนังรอบห้อง (ลากขอบได้)
-  ctx.strokeStyle = '#3d4650'; ctx.lineWidth = 6; ctx.strokeRect(sx(0) - 3, sz(0) - 3, r.W * view.s + 6, r.L * view.s + 6);
+  ctx.strokeStyle = ink; ctx.globalAlpha = 0.85; ctx.lineWidth = 6; ctx.strokeRect(sx(0) - 3, sz(0) - 3, r.W * view.s + 6, r.L * view.s + 6); ctx.globalAlpha = 1;
   ctx.font = '12px Inter, sans-serif'; ctx.fillStyle = mut;
   ctx.fillText(`${f1(r.W)} × ${f1(r.L)} m · สูง ${f1(r.H)} m`, sx(0), sz(0) - 10);
   const order = [...r.items].sort((a, b) => ({obs: 0, wall: 1, door: 2}[a.t] ?? 3) - ({obs: 0, wall: 1, door: 2}[b.t] ?? 3));
   for (const it of order) {
     const [x0, z0, x1, z1] = rectOf(it, r), X = sx(x0), Z = sz(z0), Wd = (x1 - x0) * view.s, Dp = (z1 - z0) * view.s;
     if (it.t === 'wall') {
-      ctx.fillStyle = +it.h > 0 && +it.h < r.H ? '#7d8791' : '#3d4650'; ctx.fillRect(X, Z, Math.max(Wd, 3), Math.max(Dp, 3));
+      ctx.fillStyle = ink; ctx.globalAlpha = +it.h > 0 && +it.h < r.H ? 0.45 : 0.85; ctx.fillRect(X, Z, Math.max(Wd, 3), Math.max(Dp, 3)); ctx.globalAlpha = 1;
       if (it === sel) { ctx.strokeStyle = '#1f5fbf'; ctx.lineWidth = 2; ctx.strokeRect(X - 2, Z - 2, Wd + 4, Dp + 4); }
       const L = Math.hypot(it.x2 - it.x1, it.z2 - it.z1); ctx.fillStyle = mut; ctx.font = '11px Inter, sans-serif';
       if (view.s * L > 50) ctx.fillText(f1(L, 2) + ' m', wallHor(it) ? X + Wd / 2 - 14 : X + Wd + 4, wallHor(it) ? Z - 4 : Z + Dp / 2);
@@ -427,7 +428,7 @@ function runSim(quality) {
         blow: T.down || T.mount === 'wall' ? '' : (T.blow || T.slot ? (it.blow || 'xXzZ') : 'xXzZ'), ak: inf.ak, vf: T.vf || 1, cfm: supCfm(it), ts: supTs(it)};
     });
     if (worker) worker.terminate();
-    worker = new Worker('sim.js');
+    worker = new Worker('sim.js?v=' + VER);
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'prog') $('rMsg').textContent = `กำลังคำนวณการไหล… ${Math.round(m.p * 100)}%`;
@@ -714,4 +715,11 @@ AF.onLoad = () => { sel = null; syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
 room(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
 window.__room = {runSim, trace};
+// แจ้งเมื่อมีเวอร์ชันใหม่บนเว็บ
+const checkUpdate = async () => { try { const t = await (await fetch('index.html?t=' + Date.now(), {cache: 'no-store'})).text();
+  if (!t.includes('room.js?v=' + VER) && !document.getElementById('updBar')) { const d = document.createElement('div'); d.id = 'updBar';
+    d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:60;background:#0f172a;color:#fff;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px';
+    d.innerHTML = '<span>มีเวอร์ชันใหม่ของโปรแกรม</span><button style="background:#fff;color:#0f172a;border:0">โหลดใหม่</button>';
+    d.querySelector('button').onclick = () => location.reload(); document.body.appendChild(d); } } catch (e) {} };
+setTimeout(checkUpdate, 4000); setInterval(checkUpdate, 120000);
 })();
