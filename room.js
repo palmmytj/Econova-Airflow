@@ -266,7 +266,7 @@ cv.addEventListener('pointerdown', e => {
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'ac') {
-    const it = {id: nid('a'), t: 'ac', ak: lastAc, btu: 12000, cfm: '', ts: '', oa: 0, x: snap(p.x), z: snap(p.z), my: 2.3}; acDims(it); if (onWall(it)) { it.my = ACT[it.ak].mount === 'wall' && it.ak === 'cf' ? Math.max(1.5, r.H - 0.35) : Math.min(2.3, r.H - 0.35); snapWall(it); }
+    const it = {id: nid('a'), t: 'ac', ak: lastAc, btu: 12000, cfm: '', ts: '', oa: 0, x: snap(p.x), z: snap(p.z), tap: [snap(p.x), snap(p.z)], my: 2.3}; acDims(it); if (onWall(it)) { it.my = ACT[it.ak].mount === 'wall' && it.ak === 'cf' ? Math.max(1.5, r.H - 0.35) : Math.min(2.3, r.H - 0.35); snapWall(it); }
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'sup') {
@@ -425,7 +425,7 @@ function derive(it, changed) {
     } else if (it.size && it.size !== 'custom') { const p = parseSize(it.size); if (p) { it.w = p.w; if (T.mount === 'wall') it.hg = p.d; else it.d = p.d; it.round = p.round ? 1 : 0; } }
     if (T.blow && !it.blow) it.blow = 'xXzZ';
   } else if (it.t === 'ac') {
-    if (changed === 'ak' || changed === 'btu') { acDims(it); lastAc = it.ak; if (changed === 'ak') { if (it.ak === 'cf') it.my = Math.max(1.5, room().H - 0.35); else if (it.ak === 'wall') it.my = Math.min(2.3, room().H - 0.35); } if (onWall(it)) snapWall(it); }
+    if (changed === 'ak' || changed === 'btu') { acDims(it); lastAc = it.ak; if (changed === 'ak') { if (it.ak === 'cf') it.my = Math.max(1.5, room().H - 0.35); else if (it.ak === 'wall') it.my = Math.min(2.3, room().H - 0.35); } if (onWall(it)) snapWall(it); else { const r = room(), m = 0.3; if (changed === 'ak' && it.tap) [it.x, it.z] = it.tap; it.x = Math.min(r.W - it.w / 2 - m, Math.max(it.w / 2 + m, +it.x)); it.z = Math.min(r.L - it.d / 2 - m, Math.max(it.d / 2 + m, +it.z)); } }
   } else if (it.t === 'ret' || it.t === 'exh') {
     if (it.size && it.size !== 'custom') { const p = parseSize(it.size); if (p) { it.w = p.w; if (it.pos === 'ceil') it.d = p.d; else it.hg = p.d; } }
     if (it.pos !== 'ceil') snapWall(it);
