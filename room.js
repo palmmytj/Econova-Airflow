@@ -24,6 +24,14 @@ const RTYPES = {
   exh: [['grille', 'Exhaust grille', 0.7], ['egg', 'Egg crate (ช่องตาราง)', 0.9], ['fan', 'พัดลมดูดอากาศติดฝ้า', 0.5], ['perf', 'Perforated (รูพรุน)', 0.5]]
 };
 const rFree = it => ((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [[0, 0, 0.8]])[0])[2];
+const FURN = {
+  desk: {n: 'โต๊ะทำงาน + เก้าอี้ + จอ', s: 'โต๊ะ', w: 1.4, d: 0.7, h: 0.75, q: 120},
+  meet: {n: 'โต๊ะประชุม 6 ที่นั่ง', s: 'ประชุม', w: 2.4, d: 1.1, h: 0.75, q: 0},
+  cab: {n: 'ตู้เอกสาร', s: 'ตู้', w: 0.9, d: 0.45, h: 1.8, q: 0},
+  sofa: {n: 'โซฟา', s: 'โซฟา', w: 1.8, d: 0.8, h: 0.8, q: 0},
+  plant: {n: 'ต้นไม้กระถาง', s: 'ต้นไม้', w: 0.5, d: 0.5, h: 1.2, q: 0},
+  rack: {n: 'ตู้ Server / เครื่องจักร', s: 'Server', w: 0.6, d: 1.0, h: 2.0, q: 3000}
+};
 const RSIZES = ['300x150', '300x300', '450x300', '600x300', '600x600', '900x300', '1200x300'];
 const parseSize = s => { s = String(s || ''); if (s[0] === 'Ø') { const d = +s.slice(1) / 1000; return d > 0 ? {w: d, d, round: 1} : null; } const m = s.split('x').map(Number); return m.length === 2 && m[0] > 0 && m[1] > 0 ? {w: m[0] / 1000, d: m[1] / 1000} : null; };
 const kindOf = it => TYPES[it.kind] ? it.kind : (it.mode === 'down' ? 'hepa' : 'sq');
@@ -36,6 +44,10 @@ const exRoom = () => ({W: 8, L: 6, H: 3, th: {ts: 14, tset: 25, people: 6, light
   {id: 'r1', t: 'ret', size: '1200x300', x: 0, z: 3, w: 1.2, d: 0.3, hg: 0.3, pos: 'low', cfm: 0},
   {id: 'r2', t: 'ret', size: '600x600', x: 5, z: 3, w: 0.6, d: 0.6, hg: 0.3, pos: 'ceil', cfm: 0},
   {id: 'o1', t: 'obs', x: 4, z: 3, w: 1.6, d: 0.8, h: 0.9, q: 2500},
+  {id: 'f1', t: 'furn', fk: 'desk', x: 1.4, z: 2.9, w: 1.4, d: 0.7, h: 0.75, q: 120},
+  {id: 'f2', t: 'furn', fk: 'desk', x: 3.0, z: 4.9, w: 1.4, d: 0.7, h: 0.75, q: 120},
+  {id: 'f3', t: 'furn', fk: 'meet', x: 6.75, z: 4.2, w: 1.1, d: 2.0, h: 0.75, q: 0},
+  {id: 'f4', t: 'furn', fk: 'plant', x: 5.0, z: 5.5, w: 0.5, d: 0.5, h: 1.2, q: 0},
   {id: 'w1', t: 'wall', x1: 5.5, z1: 0, x2: 5.5, z2: 6, th: 0.12, h: 0},
   {id: 'd1', t: 'door', ax: 'z', x: 5.5, z: 4.6, w: 0.9, h: 2.1},
   {id: 'e1', t: 'exh', size: '300x300', x: 7.2, z: 0.6, w: 0.3, d: 0.3, hg: 0.3, pos: 'ceil', cfm: 200}
@@ -45,13 +57,14 @@ const save = () => AF.changed();
 
 // ---------- ผัง 2D ----------
 const cv = $('plan'), ctx = cv.getContext('2d');
-let view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null, pend = [], drag = null, pdfImg = null, scalePts = null, ghost = null;
+let lastFurn = 'desk', view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null, pend = [], drag = null, pdfImg = null, scalePts = null, ghost = null;
 const HINT = {
   sel: 'แตะเพื่อเลือก · ลากเพื่อย้าย · ลากจุดสี่เหลี่ยมเพื่อปรับขนาด · ลากขอบห้องเพื่อขยาย/หดห้อง · ลากที่ว่างเพื่อเลื่อนผัง',
   sup: 'แตะบนผังตรงตำแหน่งหัวจ่าย',
   ret: 'แตะตำแหน่งช่องลมกลับ ใกล้ผนังจะติดผนังระดับต่ำ กลางห้องจะติดฝ้า',
   exh: 'แตะตำแหน่งช่องลมดูดทิ้ง (exhaust) ใกล้ผนังจะติดผนังระดับสูง กลางห้องจะติดฝ้า',
   obs: 'แตะมุมแรก แล้วแตะมุมตรงข้ามของสิ่งกีดขวาง (โต๊ะ ตู้ เครื่องจักร)',
+  furn: 'แตะบนผังเพื่อวางเฟอร์นิเจอร์ แล้วเลือกชนิดและหมุนได้ที่ช่องด้านล่าง',
   wall: 'ลากนิ้วบนผังเพื่อสร้างผนัง (ตั้งฉากแนว X/Z ให้เอง) สร้างต่อได้เรื่อยๆ กด "เลือก / ลาก" เมื่อเสร็จ',
   door: 'แตะบนผนังภายในเพื่อใส่ประตูหรือช่องเปิด',
   room: 'แตะมุมห้องมุมแรก แล้วแตะมุมตรงข้าม (ห้องสี่เหลี่ยม)',
@@ -60,7 +73,7 @@ const HINT = {
 const toWorld = e => { const b = cv.getBoundingClientRect(); return {x: (e.clientX - b.left - view.ox) / view.s, z: (e.clientY - b.top - view.oy) / view.s}; };
 const sx = x => x * view.s + view.ox, sz = z => z * view.s + view.oy;
 const snap = v => Math.round(v * 20) / 20;
-const COL = {sup: '#1f5fbf', ret: '#d81f14', exh: '#8a3ffc', obs: '#7a848c', door: '#d98a00'};
+const COL = {sup: '#1f5fbf', ret: '#d81f14', exh: '#8a3ffc', obs: '#7a848c', door: '#d98a00', furn: '#9a6b3f'};
 
 function snapWall(it) { const r = room(), wl = nearestWall(it, r); if (wl === 'x0') it.x = 0; if (wl === 'x1') it.x = r.W; if (wl === 'z0') it.z = 0; if (wl === 'z1') it.z = r.L; }
 function nearestWall(it, r) {
@@ -124,7 +137,7 @@ function draw() {
   ctx.strokeStyle = ink; ctx.globalAlpha = 0.85; ctx.lineWidth = 6; ctx.strokeRect(sx(0) - 3, sz(0) - 3, r.W * view.s + 6, r.L * view.s + 6); ctx.globalAlpha = 1;
   ctx.font = '12px Inter, sans-serif'; ctx.fillStyle = mut;
   ctx.fillText(`${f1(r.W)} × ${f1(r.L)} m · สูง ${f1(r.H)} m`, sx(0), sz(0) - 10);
-  const order = [...r.items].sort((a, b) => ({obs: 0, wall: 1, door: 2}[a.t] ?? 3) - ({obs: 0, wall: 1, door: 2}[b.t] ?? 3));
+  const order = [...r.items].sort((a, b) => ({obs: 0, furn: 0, wall: 1, door: 2}[a.t] ?? 3) - ({obs: 0, furn: 0, wall: 1, door: 2}[b.t] ?? 3));
   for (const it of order) {
     const [x0, z0, x1, z1] = rectOf(it, r), X = sx(x0), Z = sz(z0), Wd = (x1 - x0) * view.s, Dp = (z1 - z0) * view.s;
     if (it.t === 'wall') {
@@ -143,11 +156,11 @@ function draw() {
       ctx.stroke(); continue;
     }
     const col = COL[it.t];
-    ctx.fillStyle = col; ctx.globalAlpha = it.t === 'obs' ? 0.25 : 0.35; ctx.fillRect(X, Z, Wd, Dp); ctx.globalAlpha = 1;
+    ctx.fillStyle = col; ctx.globalAlpha = it.t === 'obs' || it.t === 'furn' ? 0.25 : 0.35; ctx.fillRect(X, Z, Wd, Dp); ctx.globalAlpha = 1;
     ctx.strokeStyle = col; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
     if (it.t === 'sup' && !TYPES[kindOf(it)].down && TYPES[kindOf(it)].mount === 'ceil') { ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); }
     ctx.fillStyle = col; ctx.font = '600 11px Inter, sans-serif';
-    const lab = it.t === 'sup' ? `${f1(supCfm(it), 0)}` : it.t === 'ret' ? 'RA' : it.t === 'exh' ? `EA ${f1(+it.cfm || 0, 0)}` : `h ${f1(it.h)}${+it.q > 0 ? ' · ' + f1(+it.q, 0) + 'W' : ''}`;
+    const lab = it.t === 'furn' ? (FURN[it.fk] || FURN.desk).s : it.t === 'sup' ? `${f1(supCfm(it), 0)}` : it.t === 'ret' ? 'RA' : it.t === 'exh' ? `EA ${f1(+it.cfm || 0, 0)}` : `h ${f1(it.h)}${+it.q > 0 ? ' · ' + f1(+it.q, 0) + 'W' : ''}`;
     ctx.fillText(lab, X + 2, Z + Dp + 12);
   }
   if (ghost) { ctx.strokeStyle = '#1f5fbf'; ctx.lineWidth = Math.max(4, 0.12 * view.s); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(sx(ghost.x1), sz(ghost.z1)); ctx.lineTo(sx(ghost.x2), sz(ghost.z2)); ctx.stroke(); ctx.globalAlpha = 1;
@@ -161,7 +174,7 @@ function segDist(p, w) { const ax = w.x1, az = w.z1, bx = w.x2, bz = w.z2, L2 = 
 function hit(p) {
   const r = room(), m = 10 / view.s;
   const inR = it => { const [x0, z0, x1, z1] = rectOf(it, r); return p.x >= x0 - m && p.x <= x1 + m && p.z >= z0 - m && p.z <= z1 + m; };
-  const pr = {door: 0, sup: 1, ret: 1, exh: 1, wall: 2, obs: 3};
+  const pr = {door: 0, sup: 1, ret: 1, exh: 1, wall: 2, furn: 3, obs: 3};
   const cand = r.items.filter(it => it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : inR(it));
   cand.sort((a, b) => pr[a.t] - pr[b.t]); return cand[0] || null;
 }
@@ -197,6 +210,10 @@ cv.addEventListener('pointerdown', e => {
     const ws = r.items.filter(i => i.t === 'wall').map(w => [w, segDist(p, w)]).sort((a, b) => a[1].d - b[1].d)[0];
     if (!ws || ws[1].d > 0.5) { $('rHint').textContent = 'แตะใกล้ผนังภายในมากกว่านี้ (ประตูใส่ได้เฉพาะผนังที่สร้างในห้อง)'; return; }
     const [w, q] = ws, hor = wallHor(w), it = {id: nid('dr'), t: 'door', ax: hor ? 'x' : 'z', x: hor ? snap(q.x) : w.x1, z: hor ? w.z1 : snap(q.z), w: 0.9, h: 2.1};
+    r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
+  }
+  if (tool === 'furn') {
+    const fk = lastFurn, c = FURN[fk], it = {id: nid('f'), t: 'furn', fk, x: snap(p.x), z: snap(p.z), w: c.w, d: c.d, h: c.h, q: c.q};
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'sup') {
@@ -256,7 +273,7 @@ cv.addEventListener('pointermove', e => {
       const [x0, z0, x1, z1] = rectOf(it, r), fx = k[1] === 'w' ? x1 : x0, fz = k[0] === 'n' ? z1 : z0;
       const nx = k[1] === 'w' ? Math.min(q.x, fx - 0.1) : Math.max(q.x, fx + 0.1), nz = k[0] === 'n' ? Math.min(q.z, fz - 0.1) : Math.max(q.z, fz + 0.1);
       it.w = snap(Math.abs(nx - fx)); it.d = snap(Math.abs(nz - fz)); it.x = (nx + fx) / 2; it.z = (nz + fz) / 2;
-      if (it.t !== 'obs') { it.size = 'custom'; it.round = 0; }
+      if (it.t !== 'obs' && it.t !== 'furn') { it.size = 'custom'; it.round = 0; }
     } else {
       const alongZ = it.t === 'door' ? it.ax === 'z' : onWall(it) ? ['x0', 'x1'].includes(nearestWall(it, r)) : it.ax === 'z';
       const c = alongZ ? it.z : it.x, half = (it.t === 'sup' && TYPES[kindOf(it)].slot ? +it.len : it.w) / 2;
@@ -365,8 +382,11 @@ function props(onlyVals) {
       ${ex || +sel.cfm > 0 ? `<p class="note" style="font-size:14px">ความเร็วผ่านหน้ากาก ≈ ${f1(fv, 1)} m/s${fv > 2.5 ? ' · <b class="lo">สูงไป อาจมีเสียง ลองเพิ่มขนาด</b>' : ''}</p>` : ''}`;
   } else if (sel.t === 'wall') {
     const L = Math.hypot(sel.x2 - sel.x1, sel.z2 - sel.z1);
-    h = `<h3>ผนังภายใน · ยาว ${f1(L, 2)} m</h3><div class="g">${inp('th', 'ความหนา m')}${inp('h', 'ความสูง m (0 = ชนฝ้า)')}${inp('x1', 'ปลาย 1 X')}${inp('z1', 'ปลาย 1 Z')}${inp('x2', 'ปลาย 2 X')}${inp('z2', 'ปลาย 2 Z')}</div>
+    h = `<h3>ผนังภายใน · ยาว ${f1(L, 2)} m</h3><div class="g">${selF('mat', 'วัสดุ', [['solid', 'ผนังทึบ'], ['glass', 'กระจก']], sel.mat || 'solid')}${inp('th', 'ความหนา m')}${inp('h', 'ความสูง m (0 = ชนฝ้า)')}${inp('x1', 'ปลาย 1 X')}${inp('z1', 'ปลาย 1 Z')}${inp('x2', 'ปลาย 2 X')}${inp('z2', 'ปลาย 2 Z')}</div>
       <p class="note">ผนังเตี้ยกว่าฝ้า (เช่น partition) ลมจะลอดข้ามด้านบนได้ ลากจุดสี่เหลี่ยมที่ปลายเพื่อยืด/หดผนัง</p>`;
+  } else if (sel.t === 'furn') {
+    h = `<h3>เฟอร์นิเจอร์</h3><div class="g">${selF('fk', 'ชนิด', Object.entries(FURN).map(([v, f]) => [v, f.n]), sel.fk)}${inp('h', 'สูง m')}${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('q', 'ความร้อน W')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
+      <button id="rRot" style="margin-top:8px">หมุน 90°</button><p class="note">ลมจะไหลอ้อมเฟอร์นิเจอร์ด้วย · ความร้อนใส่เพิ่มได้ เช่น คอมพิวเตอร์ 100–150 W ต่อโต๊ะ</p>`;
   } else if (sel.t === 'door') {
     h = `<h3>ประตู / ช่องเปิด</h3><div class="g">${inp('w', 'กว้าง m')}${inp('h', 'สูง m')}</div><p class="note">ลากเพื่อเลื่อนตามแนวผนัง ลากปลายเพื่อปรับความกว้าง</p>`;
   } else {
@@ -381,11 +401,12 @@ $('rProps').addEventListener('input', e => {
   const isSel = e.target.tagName === 'SELECT';
   sel[k] = isSel ? (['ns'].includes(k) ? +e.target.value : e.target.value) : (k === 'ts' && e.target.value === '' ? '' : +e.target.value);
   if (sel.t === 'wall') { if (wallHor(sel)) { if (k === 'z1') sel.z2 = sel.z1; if (k === 'z2') sel.z1 = sel.z2; } else { if (k === 'x1') sel.x2 = sel.x1; if (k === 'x2') sel.x1 = sel.x2; } }
+  if (sel.t === 'furn' && k === 'fk') { const c = FURN[sel.fk]; Object.assign(sel, {w: c.w, d: c.d, h: c.h, q: c.q}); lastFurn = sel.fk; }
   if (isSel || ['len', 'w', 'd', 'hg', 'cfm'].includes(k)) derive(sel, k);
   if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
   save(); draw();
 });
-$('rProps').addEventListener('click', e => { if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
+$('rProps').addEventListener('click', e => { if (e.target.id === 'rRot' && sel) { [sel.w, sel.d] = [sel.d, sel.w]; sel.rot = sel.rot ? 0 : 1; save(); draw(); props(); return; } if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
 
 // ---------- PDF ----------
 let pdfDoc = null;
@@ -427,6 +448,7 @@ function runSim(quality) {
   return new Promise((ok, no) => {
     const r = room();
     const items = r.items.map(it => {
+      if (it.t === 'furn') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: +it.h, q: +it.q || 0};
       if (it.t !== 'sup') return Object.assign({}, it);
       const T = TYPES[kindOf(it)], inf = supInfo(it);
       return {t: 'sup', x: +it.x, z: +it.z, w: +it.w, d: +it.d || +it.w, hg: +it.hg || 0.2, my: +it.my || Math.max(0.5, r.H - 0.4), mount: T.mount, down: !!T.down,
@@ -503,7 +525,43 @@ function trace(F, all, dens = 1) {
 }
 
 // ---------- 3D ----------
-let R3 = null, lastF = null, pendingView = 'flow';
+let R3 = null, lastF = null, pendingView = 'flow', presMode = false;
+const pmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.12, 0.42, 1.0]], [0.28, [0.08, 0.80, 1.0]], [0.52, [0.25, 0.92, 0.42]], [0.76, [0.98, 0.84, 0.22]], [1, [1.0, 0.45, 0.10]]];
+  for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
+let glowTex = null;
+const glow = () => { if (glowTex) return glowTex; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return glowTex = new THREE.CanvasTexture(c); };
+// เฟอร์นิเจอร์แบบโมเดลเรียบ
+function furnMesh(it, P, pres) {
+  const grp = new THREE.Group(), k = it.fk || 'desk', w = +it.w, d = +it.d, h = +it.h, along = w >= d;   // along: ด้านยาวตามแกน X
+  const M = c => new THREE.MeshLambertMaterial({color: c}), wood = M(pres ? 0xd9d6cf : 0xe9e5dc), dark = M(0x3b4149), grey = M(0x9aa1a8), green = M(0x4f9a52), white = M(0xf4f3ef);
+  const box = (bw, bh, bd, x, y, z, m) => { const g = new THREE.BoxGeometry(bw, bh, bd), o = new THREE.Mesh(g, m); o.position.set(x, y, z); grp.add(o); return o; };
+  const chair = (x, z, face) => { box(0.46, 0.06, 0.46, x, 0.45, z, dark); const bx = face === 'z' ? 0 : 0.2 * Math.sign(x), bz = face === 'z' ? 0.2 * Math.sign(z || 1) : 0;
+    box(face === 'z' ? 0.46 : 0.06, 0.45, face === 'z' ? 0.06 : 0.46, x + bx, 0.72, z + bz, dark); box(0.05, 0.42, 0.05, x, 0.21, z, grey); };
+  if (k === 'desk') {
+    box(w, 0.04, d, 0, h - 0.02, 0, white); for (const sx of [-1, 1]) box(along ? 0.04 : w - 0.1, h - 0.04, along ? d - 0.1 : 0.04, along ? sx * (w / 2 - 0.05) : 0, (h - 0.04) / 2, along ? 0 : sx * (d / 2 - 0.05), grey);
+    const mw = Math.min(0.6, (along ? w : d) * 0.45); box(along ? mw : 0.03, 0.36, along ? 0.03 : mw, along ? 0 : -d / 2 + 0.12, h + 0.25, along ? -d / 2 + 0.12 : 0, dark);
+    if (along) chair(0, d / 2 + 0.3, 'z'); else chair(w / 2 + 0.3, 0, 'x');
+  } else if (k === 'meet') {
+    box(w, 0.05, d, 0, h - 0.025, 0, white); box(Math.min(w, d) * 0.4, h - 0.05, Math.min(w, d) * 0.4, 0, (h - 0.05) / 2, 0, grey);
+    const L = along ? w : d, n = Math.max(1, Math.floor(L / 0.8));
+    for (let i = 0; i < n; i++) { const t = -L / 2 + L * (i + 0.5) / n; for (const sg of [-1, 1]) along ? chair(t, sg * (d / 2 + 0.3), 'z') : chair(sg * (w / 2 + 0.3), t, 'x'); }
+  } else if (k === 'cab') { box(w, h, d, 0, h / 2, 0, white); for (let y = 0.4; y < h; y += 0.45) box(along ? w * 0.9 : 0.01, 0.01, along ? 0.01 : d * 0.9, 0, y, 0, grey);
+  } else if (k === 'sofa') { box(w, 0.42, d, 0, 0.21, 0, M(0x6f7f95)); box(along ? w : 0.18, 0.4, along ? 0.18 : d, along ? 0 : -w / 2 + 0.09, 0.6, along ? -d / 2 + 0.09 : 0, M(0x63728a));
+  } else if (k === 'plant') { const pot = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.35, w * 0.28, 0.4, 16), M(0xcfcac2)); pot.position.y = 0.2; grp.add(pot);
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(w * 0.55, 16, 12), green); leaf.scale.y = Math.max(1, (h - 0.4) / (w * 1.1)); leaf.position.y = 0.4 + (h - 0.4) / 2; grp.add(leaf);
+  } else { box(w, h, d, 0, h / 2, 0, dark); for (let y = 0.2; y < h; y += 0.18) box(along ? w * 0.9 : 0.01, 0.02, along ? 0.01 : d * 0.9, 0, y, along ? d / 2 + 0.005 : 0, M(0x4fd1ff)); }
+  grp.position.copy(P(+it.x, 0, +it.z)); return grp;
+}
+// เส้นลมเรืองแสง (โหมดนำเสนอ)
+function glowLines(lines0, cf, rad, cx, cz, maxL) {
+  const g = new THREE.Group();
+  const lines = lines0.map(l => { let acc = 0, n = l.length / STR, i = 1; for (; i < n; i++) { const o = i * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]); if (acc > maxL) break; } return l.slice(0, i * STR); }).filter(l => l.length >= 4 * STR);
+  const fade = (l, i) => { const n = l.length / STR, e = Math.min(i, n - 1 - i), f = Math.min(1, e / Math.max(4, n * 0.12)); return cf(l, i).map(v => v * (0.25 + 0.75 * f)); };
+  const core = tubes(lines, fade, rad, cx, cz); core.material = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false});
+  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false});
+  g.add(halo, core); return g;
+}
 const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
   for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
 const hmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.10, 0.75, 0.45]], [0.3, [0.45, 0.86, 0.30]], [0.55, [0.98, 0.92, 0.25]], [0.78, [0.99, 0.62, 0.20]], [1, [0.93, 0.20, 0.15]]];
@@ -570,7 +628,7 @@ function updateSlice() {
   if (!R3 || !R3.slice || !lastF) return;
   const F = lastF, y = +$('rSliceY').value, zp = +$('rVSliceZ').value;
   $('rSliceV').textContent = f1(y, 2) + ' ม.'; $('rVSliceV').textContent = 'Z ' + f1(zp, 2) + ' ม.';
-  for (const [m, on, vert, p] of [[R3.slice, $('rSlice').checked, false, y], [R3.vslice, $('rVSlice').checked, true, zp]]) {
+  for (const [m, on, vert, p] of [[R3.slice, $('rSlice').checked && !R3.pres, false, y], [R3.vslice, $('rVSlice').checked && !R3.pres, true, zp]]) {
     m.visible = on; if (!on) continue;
     if (m.material.map) m.material.map.dispose();
     m.material.map = sliceTex(F, vert, p); m.material.needsUpdate = true;
@@ -580,6 +638,7 @@ function updateSlice() {
 }
 function legend() {
   const F = R3.F, rows = [];
+  if (R3.pres) { $('rLeg').innerHTML = `<div class="lg"><b>อุณหภูมิลม</b><span>${f1(R3.plo, 1)} °C</span><i class="pg"></i><span>${f1(R3.phi, 1)} °C</span></div><p class="note" style="margin:0">โหมดนำเสนอ: สีเส้นลมตามอุณหภูมิ ฟ้า = ลมเย็นจากหัวจ่าย ส้ม = ลมที่อุ่นขึ้น</p>`; return; }
   if (R3.mode !== 'temp') rows.push(`<div class="lg"><b>ความเร็วลม</b><span>0</span><i></i><span>${f1(R3.vref, 2)} m/s</span></div>`);
   if (R3.mode !== 'flow') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">แผนที่สีบนพื้น = อุณหภูมิที่ความสูง ${f1(+$('rSliceY').value, 2)} ม. · ป้ายในแต่ละห้อง = อุณหภูมิเฉลี่ยโซนคน</p>`);
   else if ($('rSlice').checked || $('rVSlice').checked) {}
@@ -589,8 +648,9 @@ function setView(mode, init) {
   if (!R3) return; R3.mode = mode;
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === mode));
   if (!init) { $('rSlice').checked = mode !== 'flow'; $('rVSlice').checked = false; }
-  if (R3.flowG) R3.flowG.visible = mode !== 'temp';
-  if (R3.lbl) R3.lbl.hidden = mode === 'flow';
+  if (R3.flowG) R3.flowG.visible = R3.pres || mode !== 'temp';
+  if (R3.lbl) R3.lbl.hidden = R3.pres || mode === 'flow';
+  document.querySelector('.seg').style.display = R3.pres ? 'none' : '';
   updateSlice();
 }
 // แบ่งห้องตามผนัง แล้วหาอุณหภูมิเฉลี่ยโซนคนของแต่ละห้อง
@@ -632,6 +692,7 @@ function buildLabels(F) {
 function frameUpdate() {
   if (!R3.outer || !R3.cam) return;
   const c = R3.cam.position;
+  if (R3.ceil) { const e = c.y / Math.hypot(c.x, c.y, c.z); R3.ceil.material.opacity = Math.max(0.08, Math.min(1, (0.62 - e) / 0.25)); R3.ceil.visible = R3.ceil.material.opacity > 0.09; }
   for (const w of R3.outer) { const toward = w.ax === 'z' ? c.z * w.sg > 0 : c.x * w.sg > 0; w.m.scale.y = toward ? 0.35 : R3.H; }
   if (!R3.tags || R3.lbl.hidden) return;
   const W = R3.renderer.domElement.clientWidth, H = R3.renderer.domElement.clientHeight, v = new THREE.Vector3();
@@ -651,25 +712,39 @@ function show3d(F, lines, keepCam) {
   }
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
   if (R3.scene) R3.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
-  const sc = new THREE.Scene(), cx = F.W / 2, cz = F.L / 2, D = Math.max(F.W, F.L, F.H);
+  const sc = new THREE.Scene(), cx = F.W / 2, cz = F.L / 2, D = Math.max(F.W, F.L, F.H), pres = R3.pres = presMode;
+  R3.renderer.setClearColor(pres ? 0x0a1a3a : 0xf7f8fa); $('v3').classList.toggle('pres', pres);
   const P = (x, y, z) => new THREE.Vector3(x - cx, y, z - cz);
   sc.add(new THREE.HemisphereLight(0xffffff, 0x99a3ad, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.55); dl.position.set(D, D * 2, D * 1.5); sc.add(dl);
   // พื้นและผนังด้านหลังโปร่งแสง
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: 0xeef0f2})); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
-  const grid = new THREE.GridHelper(Math.max(F.W, F.L) + 4, Math.round(Math.max(F.W, F.L)) + 4, 0xdde2e6, 0xe8ecef); grid.position.y = -0.01; sc.add(grid);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: pres ? 0x5f6871 : 0xeef0f2})); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
+  if (!pres) { const grid = new THREE.GridHelper(Math.max(F.W, F.L) + 4, Math.round(Math.max(F.W, F.L)) + 4, 0xdde2e6, 0xe8ecef); grid.position.y = -0.01; sc.add(grid); }
   // ผนังรอบห้องสีขาวทึบ ด้านที่หันเข้ากล้องจะเตี้ยลงอัตโนมัติ (มุมมองตัดผนังแบบ The Sims)
+  R3.ceil = null;
+  if (pres) {   // แผ่นพื้น/ฝ้าหนา + ผนังกระจกรอบห้อง
+    const SL = 0.22, slabM = new THREE.MeshLambertMaterial({color: 0x8e979f}), fr = new THREE.LineBasicMaterial({color: 0x5d6873});
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), slabM); fl.position.y = -SL / 2 - 0.004; sc.add(fl);
+    const cl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), new THREE.MeshLambertMaterial({color: 0x8a939b, transparent: true, opacity: 1})); cl.position.y = F.H + SL / 2; cl.renderOrder = 10; sc.add(cl); R3.ceil = cl;
+    const glass = new THREE.MeshLambertMaterial({color: 0x9fc6e0, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false});
+    for (const [a, rotY, x, z] of [[F.W, 0, 0, -F.L / 2], [F.W, 0, 0, F.L / 2], [F.L, Math.PI / 2, -F.W / 2, 0], [F.L, Math.PI / 2, F.W / 2, 0]]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(a, F.H), glass); m.rotation.y = rotY; m.position.set(x, F.H / 2, z); sc.add(m);
+      const pts = []; for (let t = 0; t <= a + 1e-6; t += Math.max(1.2, a / Math.round(a / 1.5))) { const u = t - a / 2; pts.push(new THREE.Vector3(u, 0, 0), new THREE.Vector3(u, F.H, 0)); }
+      pts.push(new THREE.Vector3(-a / 2, 0.05, 0), new THREE.Vector3(a / 2, 0.05, 0), new THREE.Vector3(-a / 2, F.H - 0.02, 0), new THREE.Vector3(a / 2, F.H - 0.02, 0));
+      const mul = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), fr); mul.rotation.y = rotY; mul.position.set(x, 0, z); sc.add(mul); }
+  }
   const OW = 0.15, owM = new THREE.MeshLambertMaterial({color: 0xf6f5f1}), owE = new THREE.LineBasicMaterial({color: 0xc9c5bc});
-  R3.outer = [['x0', F.W + 2 * OW, OW, -F.L / 2 - OW / 2, 'z'], ['x1', F.W + 2 * OW, OW, F.L / 2 + OW / 2, 'z'], ['z0', OW, F.L, -F.W / 2 - OW / 2, 'x'], ['z1', OW, F.L, F.W / 2 + OW / 2, 'x']].map(([k, a, b, pos, ax]) => {
+  R3.outer = pres ? [] : [['x0', F.W + 2 * OW, OW, -F.L / 2 - OW / 2, 'z'], ['x1', F.W + 2 * OW, OW, F.L / 2 + OW / 2, 'z'], ['z0', OW, F.L, -F.W / 2 - OW / 2, 'x'], ['z1', OW, F.L, F.W / 2 + OW / 2, 'x']].map(([k, a, b, pos, ax]) => {
     const g = new THREE.BoxGeometry(a, 1, b); g.translate(0, 0.5, 0); const m = new THREE.Mesh(g, owM); const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), owE); m.add(e);
     if (ax === 'z') m.position.set(0, 0, pos); else m.position.set(pos, 0, 0); m.scale.y = F.H; sc.add(m); return {m, ax, sg: Math.sign(pos)}; });
   R3.H = F.H;
-  const panel = (x, y, z, a, b, col, orient) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(a, b), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false}));
+  const panel = (x, y, z, a, b, col, orient) => { if (pres) col = col === 0x1f5fbf ? 0x7fe3ff : col === 0xd81f14 ? 0xff8a50 : 0xc9a2ff; const m = new THREE.Mesh(new THREE.PlaneGeometry(a, b), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: pres ? 0.95 : 0.55, side: THREE.DoubleSide, depthWrite: false}));
     if (orient === 'h') m.rotation.x = -Math.PI / 2; if (orient === 'x') m.rotation.y = Math.PI / 2; m.position.copy(P(x, y, z)); sc.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: col})); e.rotation.copy(m.rotation); e.position.copy(m.position); sc.add(e); return m; };
   for (const it of F.r.items) {
     if (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall') { const wl = nearestWall(it, F.r), hg = +it.hg || 0.2, y = +it.my || F.H - 0.4;
       if (wl === 'x0' || wl === 'x1') panel(wl === 'x0' ? 0.004 : F.W - 0.004, y, it.z, it.w, hg, 0x1f5fbf, 'x'); else panel(it.x, y, wl === 'z0' ? 0.004 : F.L - 0.004, it.w, hg, 0x1f5fbf, 'z'); }
     else if (it.t === 'sup') { panel(it.x, F.H - 0.004, it.z, it.w, it.d, 0x1f5fbf, 'h');
+      if (pres) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: glow(), color: 0x5fd8ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false})); const s0 = Math.max(it.w, it.d) * 2.2; sp.scale.set(s0, s0 * 0.6, 1); sp.position.copy(P(it.x, F.H - 0.15, it.z)); sc.add(sp); }
       if (!TYPES[kindOf(it)].down) { const g = new THREE.BufferGeometry().setFromPoints([P(it.x - it.w / 2, F.H - 0.006, it.z - it.d / 2), P(it.x + it.w / 2, F.H - 0.006, it.z + it.d / 2), P(it.x + it.w / 2, F.H - 0.006, it.z - it.d / 2), P(it.x - it.w / 2, F.H - 0.006, it.z + it.d / 2)]); sc.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({color: 0x0d3a80}))); } }
     else if (it.t === 'ret' || it.t === 'exh') { const col = it.t === 'ret' ? 0xd81f14 : 0x8a3ffc;
       if (it.pos === 'ceil') panel(it.x, F.H - 0.004, it.z, it.w, it.d, col, 'h');
@@ -683,12 +758,13 @@ function show3d(F, lines, keepCam) {
       const pieces = []; let cur = a;
       for (const [d0, d1, dh] of ds) { if (d0 > cur) pieces.push([cur, d0, 0, top]); if (dh < top) pieces.push([d0, d1, dh, top]); cur = Math.max(cur, d1); }
       if (cur < b) pieces.push([cur, b, 0, top]);
-      const wm = new THREE.MeshLambertMaterial({color: 0xf6f5f1}), em = new THREE.LineBasicMaterial({color: 0xc9c5bc});
+      const gl = it.mat === 'glass', wm = gl ? new THREE.MeshLambertMaterial({color: 0x9fc6e0, transparent: true, opacity: pres ? 0.16 : 0.3, depthWrite: false}) : new THREE.MeshLambertMaterial({color: pres ? 0xd6dade : 0xf6f5f1}), em = new THREE.LineBasicMaterial({color: gl ? 0x5d6873 : 0xc9c5bc});
       for (const [p0, p1, y0, y1] of pieces) { if (p1 - p0 < 0.01 || y1 - y0 < 0.01) continue;
         const g = new THREE.BoxGeometry(hor ? p1 - p0 : th, y1 - y0, hor ? th : p1 - p0), m = new THREE.Mesh(g, wm);
         m.position.copy(hor ? P((p0 + p1) / 2, (y0 + y1) / 2, c) : P(c, (y0 + y1) / 2, (p0 + p1) / 2)); sc.add(m);
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), em); e.position.copy(m.position); sc.add(e); }
     } else if (it.t === 'door') { /* วาดเป็นช่องว่างในผนังแล้ว */
+    } else if (it.t === 'furn') { sc.add(furnMesh(it, P, pres));
     } else {
       const g = new THREE.BoxGeometry(it.w, it.h, it.d), mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xe9e7e2}));
       mesh.position.copy(P(it.x, it.h / 2, it.z)); sc.add(mesh);
@@ -705,21 +781,23 @@ function show3d(F, lines, keepCam) {
   R3.valT = t => hmap((t - lo) / (hi - lo));
   const cf = (l, i) => R3.valV(l[i * STR + 3]);
   const rad = D * 0.0016, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
-  fg.add(tubes(lines, cf, rad, cx, cz));
-  fg.add(arrows(lines, cf, rad * 1.3, cx, cz, Math.max(1.5, D * 0.3)));
+  const plo = Math.min(mt.tsup, mt.tmin), phi = Math.max(plo + 1, mt.tmax, mt.tret);
+  if (pres) fg.add(glowLines(lines, (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo)), rad * 0.8, cx, cz, (F.W + F.L) * 0.7));
+  else { fg.add(tubes(lines, cf, rad, cx, cz)); fg.add(arrows(lines, cf, rad * 1.3, cx, cz, Math.max(1.5, D * 0.3))); }
+  R3.plo = plo; R3.phi = phi;
   // ระนาบสี แนวนอน/แนวตั้ง
   const mat = () => new THREE.MeshBasicMaterial({transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false});
   const sl = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), mat()); sl.rotation.x = -Math.PI / 2; sl.position.y = 1.1; sl.visible = false; sc.add(sl); R3.slice = sl;
   const vs = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.H), mat()); vs.position.set(0, F.H / 2, 0); vs.visible = false; sc.add(vs); R3.vslice = vs;
   // อนุภาค
-  const per = 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
+  const per = pres ? 3 : 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
   lines.forEach(l => { for (let q = 0; q < per; q++) st.push({l, i: Math.random() * (l.length / STR)}); });
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
-  fg.add(new THREE.Points(pg, new THREE.PointsMaterial({size: rad * 6, vertexColors: true})));
+  fg.add(new THREE.Points(pg, pres ? new THREE.PointsMaterial({size: rad * 16, map: glow(), color: 0xcff6ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false}) : new THREE.PointsMaterial({size: rad * 6, vertexColors: true})));
   R3.parts = {st, pp, pc, pg, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz)};
   const mk = new THREE.Mesh(new THREE.SphereGeometry(rad * 4, 16, 12), new THREE.MeshBasicMaterial({color: 0x111111})); mk.visible = false; sc.add(mk); R3.mark = mk; R3.floor = floor; R3.F = F; R3.lines = lines;
   R3.scene = sc;
-  const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = new THREE.Vector3(1, 0.85, 1.15).normalize().multiplyScalar(dist);
+  const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = (pres ? new THREE.Vector3(1, 0.42, 1.3) : new THREE.Vector3(1, 0.85, 1.15)).normalize().multiplyScalar(dist * (pres ? 0.95 : 1));
   if (!keepCam) { R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update(); }
   $('rSliceY').max = (F.H - 0.05).toFixed(2); $('rVSliceZ').max = (F.L - 0.05).toFixed(2); if (+$('rVSliceZ').value > F.L) $('rVSliceZ').value = (F.L / 2).toFixed(2);
   stepParts(true); buildLabels(F); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
@@ -764,6 +842,7 @@ $('rRun').addEventListener('click', async () => {
 });
 $('rSlice').addEventListener('change', updateSlice);
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (R3 && R3.F) setView(b.dataset.view); else { document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (R3) R3.mode = b.dataset.view; else pendingView = b.dataset.view; } }));
+$('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });
 $('rVSlice').addEventListener('change', updateSlice); $('rVSliceZ').addEventListener('input', updateSlice);
 if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
   $('v3').addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
