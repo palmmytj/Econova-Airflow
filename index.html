@@ -263,7 +263,14 @@ td.warn{color:var(--red);font-weight:600}
     <div id="rPdfAdj" hidden class="pn" style="background:var(--soft);padding:10px;margin-bottom:8px">
       <div class="row"><label for="rRatio" style="flex:none;margin:0;color:var(--ink);font-size:14px">มาตราส่วนแบบ 1 :</label><select id="rRatioSel" style="flex:1 1 110px" aria-label="เลือกมาตราส่วน"><option value="">เลือก…</option><option value="20">1:20</option><option value="25">1:25</option><option value="50">1:50</option><option value="75">1:75</option><option value="100">1:100</option><option value="125">1:125</option><option value="150">1:150</option><option value="200">1:200</option><option value="250">1:250</option><option value="300">1:300</option><option value="400">1:400</option><option value="500">1:500</option><option value="1000">1:1000</option><option value="custom">กำหนดเอง</option></select><input id="rRatio" type="number" inputmode="numeric" step="1" style="flex:1 1 80px" aria-label="มาตราส่วนแบบ (ตัวเลขหลัง 1:)"><button class="pri" id="rRatioGo" style="flex:none">ใช้</button></div>
       <div class="row" style="margin-top:8px"><button data-tool="pdf" style="flex:none">ย้าย PDF</button><button id="rPdfS5" aria-label="ย่อแบบ 10%">ย่อ −−</button><button id="rPdfS" aria-label="ย่อแบบ 2%">ย่อ −</button><button id="rPdfL" aria-label="ขยายแบบ 2%">ขยาย +</button><button id="rPdfL5" aria-label="ขยายแบบ 10%">ขยาย ++</button></div>
-      <p class="note" style="margin:6px 0 0">ปรับแบบ PDF ให้ตรงกับห้อง: ใส่มาตราส่วนที่เขียนในแบบ (เช่น 1:100) หรือกด "ตั้งสเกล" แล้วแตะเส้นบอกระยะ หรือปรับเองด้วยปุ่มย่อ/ขยายและลากด้วย "ย้าย PDF"</p>
+      <div class="row" style="margin-top:8px"><button class="pri" id="rDetect" style="flex:none">อ่านแบบอัตโนมัติ</button><span id="rDetMsg" style="font-size:14px;flex:1 1 200px"></span></div>
+      <div id="rDetOpts" hidden style="margin-top:6px"><div class="row" style="font-size:14px">
+        <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="rDet_sup" checked style="width:20px;min-height:20px">หัวจ่าย</label>
+        <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="rDet_ret" checked style="width:20px;min-height:20px">ลมกลับ</label>
+        <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="rDet_exh" checked style="width:20px;min-height:20px">ลมดูดทิ้ง</label>
+        <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="rDet_wall" style="width:20px;min-height:20px">ผนัง (อาจปนกับท่อลม)</label></div>
+        <div class="row" style="margin-top:6px"><button class="pri" id="rDetAdd">เพิ่มลงผัง</button><button id="rDetCancel">ยกเลิก</button></div></div>
+      <p class="note" style="margin:6px 0 0">อ่านแบบอัตโนมัติ: ตั้งมาตราส่วนและวาดห้องให้ตรงแบบก่อน ระบบจะหาสัญลักษณ์หัวจ่าย (สี่เหลี่ยมมีกากบาท) ป้าย SA/RA/EA และ CFM ภายในกรอบห้อง · ปรับแบบ PDF ให้ตรงกับห้อง: ใส่มาตราส่วนที่เขียนในแบบ (เช่น 1:100) หรือกด "ตั้งสเกล" แล้วแตะเส้นบอกระยะ หรือปรับเองด้วยปุ่มย่อ/ขยายและลากด้วย "ย้าย PDF"</p>
     </div>
     <div id="rScale" hidden class="row" style="margin-bottom:8px"><input id="rDist" type="number" inputmode="decimal" step="any" placeholder="ระยะจริงของเส้นที่แตะ (m)" aria-label="ระยะจริง เมตร"><button class="pri" id="rApplyScale">ใช้สเกลนี้</button></div>
     <canvas id="plan" aria-label="ผังห้อง มุมมองจากด้านบน"></canvas>
@@ -658,6 +665,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612212335"></script>
+<script src="room.js?v=202612212340"></script>
 </body>
 </html>

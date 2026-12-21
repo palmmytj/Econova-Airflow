@@ -170,6 +170,10 @@ function draw() {
   }
   if (ghost) { ctx.strokeStyle = '#1f5fbf'; ctx.lineWidth = Math.max(4, 0.12 * view.s); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(sx(ghost.x1), sz(ghost.z1)); ctx.lineTo(sx(ghost.x2), sz(ghost.z2)); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = '#1f5fbf'; ctx.font = '600 12px Inter, sans-serif'; ctx.fillText(f1(Math.hypot(ghost.x2 - ghost.x1, ghost.z2 - ghost.z1), 2) + ' m', sx(ghost.x2) + 8, sz(ghost.z2) - 8); }
+  if (detected) { ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
+    for (const o of detected.items) { ctx.strokeStyle = COL[o.type]; ctx.strokeRect(sx(o.x - o.w / 2), sz(o.z - o.d / 2), o.w * view.s, o.d * view.s); if (o.cfm) { ctx.fillStyle = COL[o.type]; ctx.font = '600 10px Inter, sans-serif'; ctx.fillText(o.cfm, sx(o.x + o.w / 2) + 2, sz(o.z)); } }
+    ctx.strokeStyle = '#d98a00'; for (const w of detected.walls) { ctx.beginPath(); ctx.moveTo(sx(w.x1), sz(w.z1)); ctx.lineTo(sx(w.x2), sz(w.z2)); ctx.stroke(); }
+    ctx.setLineDash([]); }
   if (sel && tool === 'sel') for (const hd of handles(sel)) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1f5fbf'; ctx.lineWidth = 2; ctx.fillRect(sx(hd.x) - 6, sz(hd.z) - 6, 12, 12); ctx.strokeRect(sx(hd.x) - 6, sz(hd.z) - 6, 12, 12); }
   for (const p of pend) { ctx.fillStyle = '#d81f14'; ctx.beginPath(); ctx.arc(sx(p.x), sz(p.z), 5, 0, 7); ctx.fill(); }
   if (scalePts) { ctx.strokeStyle = '#d81f14'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx(scalePts[0].x), sz(scalePts[0].z)); ctx.lineTo(sx(scalePts[1].x), sz(scalePts[1].z)); ctx.stroke(); }
@@ -489,6 +493,100 @@ $('rPdf').addEventListener('change', async e => {
   } catch (err) { $('rHint').textContent = 'เปิด PDF ไม่ได้: ' + (err && err.message || err); }
 });
 $('rPage').addEventListener('change', e => renderPage(+e.target.value));
+// ---------- อ่านแบบ PDF อัตโนมัติ (เฉพาะ PDF แบบเวกเตอร์จาก CAD) ----------
+let detected = null, curPage = 1;
+async function detectFromPdf() {
+  const r = room(), p = r.pdf;
+  if (!pdfDoc || !p) { $('rHint').textContent = 'อัปโหลด PDF ก่อน'; return; }
+  if (!p.cal) { $('rHint').textContent = 'ตั้งมาตราส่วนก่อน (เลือก 1:N หรือกด "ตั้งสเกล") เพื่อให้ขนาดที่อ่านได้ถูกต้อง'; return; }
+  $('rDetMsg').textContent = 'กำลังอ่านเส้นและตัวอักษรในแบบ…';
+  const page = await pdfDoc.getPage(+$('rPage').value || 1), vp = page.getViewport({scale: p.rs}), OPS = pdfjsLib.OPS, U = pdfjsLib.Util;
+  const ol = await page.getOperatorList(), tc = await page.getTextContent();
+  const toW = (x, y) => { const q = U.applyTransform([x, y], vp.transform); return [(q[0] - p.ox) / p.sc, (q[1] - p.oy) / p.sc]; };
+  // 1) เก็บเส้นตรงทั้งหมด (พิกัดเมตร)
+  const segs = [], rects = []; let ctm = [1, 0, 0, 1, 0, 0]; const stack = [];
+  const T = (x, y) => toW(...U.applyTransform([x, y], ctm));
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const fn = ol.fnArray[i], a = ol.argsArray[i];
+    if (fn === OPS.save) stack.push(ctm.slice()); else if (fn === OPS.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === OPS.transform) ctm = U.transform(ctm, a);
+    else if (fn === OPS.paintFormXObjectBegin) { stack.push(ctm.slice()); if (a && a[0]) ctm = U.transform(ctm, a[0]); }
+    else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+    else if (fn === OPS.constructPath) {
+      const ops = a[0], co = a[1]; let k = 0, cur = null, start = null, poly = [];
+      const flush = () => { const q2 = []; for (const q of poly) if (!q2.length || Math.hypot(q[0] - q2[q2.length - 1][0], q[1] - q2[q2.length - 1][1]) > 1e-3) q2.push(q); if (q2.length > 1 && Math.hypot(q2[0][0] - q2[q2.length - 1][0], q2[0][1] - q2[q2.length - 1][1]) < 1e-3) q2.pop(); poly = q2;
+        if (poly.length === 4) { const xs = poly.map(q => q[0]), zs = poly.map(q => q[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+          if (poly.every(q => (Math.abs(q[0] - x0) < 0.02 || Math.abs(q[0] - x1) < 0.02) && (Math.abs(q[1] - z0) < 0.02 || Math.abs(q[1] - z1) < 0.02))) rects.push([x0, z0, x1, z1]); } poly = []; };
+      for (const op of ops) {
+        if (op === OPS.moveTo) { flush(); cur = T(co[k], co[k + 1]); start = cur; poly = [cur]; k += 2; }
+        else if (op === OPS.lineTo) { const n = T(co[k], co[k + 1]); if (cur) segs.push([cur[0], cur[1], n[0], n[1]]); cur = n; poly.push(n); k += 2; }
+        else if (op === OPS.curveTo) { const n = T(co[k + 4], co[k + 5]); cur = n; poly = []; k += 6; }
+        else if (op === OPS.curveTo2 || op === OPS.curveTo3) { const n = T(co[k + 2], co[k + 3]); cur = n; poly = []; k += 4; }
+        else if (op === OPS.closePath) { if (cur && start) { segs.push([cur[0], cur[1], start[0], start[1]]); poly.push(start); } flush(); cur = start; }
+        else if (op === OPS.rectangle) { const x = co[k], y = co[k + 1], w = co[k + 2], h = co[k + 3], c1 = T(x, y), c2 = T(x + w, y), c3 = T(x + w, y + h), c4 = T(x, y + h);
+          segs.push([...c1, ...c2], [...c2, ...c3], [...c3, ...c4], [...c4, ...c1]); rects.push([Math.min(c1[0], c3[0]), Math.min(c1[1], c3[1]), Math.max(c1[0], c3[0]), Math.max(c1[1], c3[1])]); k += 4; }
+      }
+      flush();
+    }
+  }
+  // 2) ตัวอักษร
+  const texts = tc.items.filter(t => t.str && t.str.trim()).map(t => { const q = toW(t.transform[4], t.transform[5]); return {s: t.str.trim(), x: q[0], z: q[1]}; });
+  if (segs.length < 20) { $('rDetMsg').textContent = 'แบบนี้ไม่มีเส้นแบบเวกเตอร์ (อาจเป็นไฟล์สแกน) ระบบอ่านอัตโนมัติไม่ได้ ใช้การแตะวางเองแทน'; return; }
+  const inRoom = (x, z, m = 0.05) => x > -m && z > -m && x < r.W + m && z < r.L + m;
+  // 3) หาสี่เหลี่ยมขนาดหน้ากาก + นับเส้นทแยง
+  const near = (a, b, t) => Math.hypot(a[0] - b[0], a[1] - b[1]) < t;
+  const cand = [];
+  for (const [x0, z0, x1, z1] of rects) {
+    const w = x1 - x0, d = z1 - z0; if (w < 0.12 || d < 0.12 || w > 1.9 || d > 1.9 || Math.max(w, d) / Math.min(w, d) > 2.2) continue;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (!inRoom(cx, cz)) continue;
+    const tol = Math.max(0.03, 0.08 * Math.min(w, d)); let dg = 0;
+    for (const [diagA, diagB] of [[[x0, z0], [x1, z1]], [[x1, z0], [x0, z1]]]) if (segs.some(sg => (near([sg[0], sg[1]], diagA, tol) && near([sg[2], sg[3]], diagB, tol)) || (near([sg[2], sg[3]], diagA, tol) && near([sg[0], sg[1]], diagB, tol)))) dg++;
+    cand.push({x: cx, z: cz, w, d, dg});
+  }
+  cand.sort((a, b) => b.w * b.d - a.w * a.d);
+  const shapes = []; for (const c of cand) if (!shapes.some(s => Math.hypot(s.x - c.x, s.z - c.z) < Math.max(0.1, Math.min(s.w, s.d) * 0.4))) shapes.push(c);
+  // 4) จัดประเภทจากป้ายข้างสัญลักษณ์ + อ่าน CFM
+  const RX = {sup: /(^|[^A-Z])(SA|SAD|SAG|SUPPLY|S\.A\.?)([^A-Z]|$)/i, ret: /(^|[^A-Z])(RA|RAG|RAD|RETURN|R\.A\.?)([^A-Z]|$)/i, exh: /(^|[^A-Z])(EA|EAG|EAD|EXH|EXHAUST|E\.A\.?)([^A-Z]|$)/i};
+  const out = [];
+  for (const s of shapes) {
+    const lim = Math.max(1.0, Math.max(s.w, s.d) * 2.5), nearT = texts.map(t => ({t, dd: Math.hypot(t.x - s.x, t.z - s.z)})).filter(o => o.dd < lim).sort((a, b) => a.dd - b.dd);
+    let type = null; for (const {t} of nearT) { for (const k of ['exh', 'ret', 'sup']) if (RX[k].test(t.s)) { type = k; break; } if (type) break; }
+    if (!type) type = s.dg === 2 ? 'sup' : s.dg === 1 ? 'ret' : null;
+    if (!type) continue;
+    let cfm = 0; for (const {t} of nearT) { const m1 = t.s.match(/(\d{2,5})\s*(CFM)/i), m2 = t.s.match(/(\d{2,4})\s*(L\/S|LPS)/i); if (m1) { cfm = +m1[1]; break; } if (m2) { cfm = Math.round(+m2[1] * 2.119); break; } }
+    if (!cfm) for (const {t} of nearT) { if (/^\d{2,4}$/.test(t.s) && +t.s >= 30 && +t.s <= 3000) { cfm = +t.s; break; } }
+    out.push({type, x: s.x, z: s.z, w: s.w, d: s.d, cfm});
+  }
+  // 5) ผนัง: เส้นคู่ขนานแนวแกน ห่างกัน 8–30 ซม. ยาว ≥ 0.8 ม. (ตัวเลือก)
+  const walls = [];
+  const ax = segs.map(sg => { const hz = Math.abs(sg[1] - sg[3]) < 0.02, vt = Math.abs(sg[0] - sg[2]) < 0.02; if (!hz && !vt) return null; const L = hz ? Math.abs(sg[2] - sg[0]) : Math.abs(sg[3] - sg[1]); if (L < 0.8) return null;
+    return hz ? {h: 1, c: (sg[1] + sg[3]) / 2, a: Math.min(sg[0], sg[2]), b: Math.max(sg[0], sg[2])} : {h: 0, c: (sg[0] + sg[2]) / 2, a: Math.min(sg[1], sg[3]), b: Math.max(sg[1], sg[3])}; }).filter(Boolean);
+  for (let i = 0; i < ax.length; i++) for (let j = i + 1; j < ax.length; j++) { const A = ax[i], B = ax[j]; if (A.h !== B.h) continue; const g = Math.abs(A.c - B.c); if (g < 0.08 || g > 0.3) continue;
+    const a = Math.max(A.a, B.a), b = Math.min(A.b, B.b); if (b - a < 0.8) continue; const c = (A.c + B.c) / 2;
+    const w = A.h ? {x1: a, z1: c, x2: b, z2: c, th: g} : {x1: c, z1: a, x2: c, z2: b, th: g};
+    const mx = (w.x1 + w.x2) / 2, mz = (w.z1 + w.z2) / 2; if (!inRoom(mx, mz, -0.25)) continue;
+    if (!walls.some(o => o.h === A.h && Math.abs((A.h ? o.z1 : o.x1) - (A.h ? w.z1 : w.x1)) < 0.15 && Math.min(A.h ? o.x2 : o.z2, b) - Math.max(A.h ? o.x1 : o.z1, a) > -0.1)) walls.push(Object.assign(w, {h: A.h})); }
+  detected = {items: out, walls};
+  const n = k => out.filter(o => o.type === k).length;
+  $('rDetMsg').innerHTML = `พบ: หัวจ่าย <b>${n('sup')}</b> · ลมกลับ <b>${n('ret')}</b> · ลมดูดทิ้ง <b>${n('exh')}</b> · ผนัง <b>${walls.length}</b> (กรอบเส้นประบนผัง) · มี CFM ในแบบ ${out.filter(o => o.cfm).length} จุด`;
+  $('rDetOpts').hidden = !(out.length || walls.length); draw();
+}
+function applyDetected() {
+  if (!detected) return; const r = room(), want = k => $('rDet_' + k).checked; let n = 0;
+  const near = (x, z, t) => r.items.some(i => i.t === t && Math.hypot(i.x - x, i.z - z) < 0.2);
+  for (const o of detected.items) { if (!want(o.type) || near(o.x, o.z, o.type)) continue; n++;
+    if (o.type === 'sup') { const it = {id: nid('s'), t: 'sup', kind: 'sq', size: 'custom', x: snap(o.x), z: snap(o.z), w: snap(o.w) || 0.6, d: snap(o.d) || 0.6, cfm: o.cfm || 300, blow: 'xXzZ', term: '', ts: ''};
+      const mt = TYPES.sq.sizes.find(z => { const p = parseSize(z); return Math.abs(p.w - o.w) < 0.06 && Math.abs(p.d - o.d) < 0.06; }); if (mt) { it.size = mt; derive(it, 'size'); } r.items.push(it); }
+    else r.items.push({id: nid(o.type[0]), t: o.type, rt: o.type === 'ret' ? 'egg' : 'grille', size: 'custom', x: snap(o.x), z: snap(o.z), w: snap(o.w) || 0.6, d: snap(o.d) || 0.6, hg: 0.3, pos: 'ceil', cfm: o.type === 'exh' ? (o.cfm || 200) : (o.cfm || 0)});
+  }
+  if (want('wall')) for (const w of detected.walls) { n++; r.items.push({id: nid('w'), t: 'wall', x1: snap(w.x1), z1: snap(w.z1), x2: snap(w.x2), z2: snap(w.z2), th: Math.max(0.08, Math.min(0.3, snap(w.th))), h: 0}); }
+  detected = null; $('rDetOpts').hidden = true; save(); draw();
+  $('rDetMsg').textContent = `เพิ่มลงผัง ${n} รายการแล้ว ตรวจและแก้ที่ผิดได้ (แตะเลือกแล้วแก้ หรือกด ↶ ย้อน เพื่อยกเลิกทั้งหมด)`;
+}
+$('rDetect').addEventListener('click', () => detectFromPdf().catch(e => { $('rDetMsg').textContent = 'อ่านแบบไม่สำเร็จ: ' + (e.message || e); }));
+$('rDetAdd').addEventListener('click', applyDetected);
+$('rDetCancel').addEventListener('click', () => { detected = null; $('rDetOpts').hidden = true; $('rDetMsg').textContent = ''; draw(); });
+
 
 // ---------- ตัวคำนวณ (Web Worker) ----------
 let worker = null;
