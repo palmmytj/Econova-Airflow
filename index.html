@@ -27,6 +27,7 @@ input,select,button,textarea{font:inherit;font-size:16px;color:var(--ink)}
 input,select,textarea{background:var(--soft);border:1px solid var(--ln);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
 button{min-height:44px;padding:8px 16px;border-radius:6px;border:1px solid var(--ink);background:var(--pn);cursor:pointer;font-weight:600}
 button.pri{background:var(--ink);color:var(--pn)}
+[hidden]{display:none!important}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 label{display:block;font-size:13px;color:var(--mut)}
 .pn{background:var(--pn);border-radius:10px;padding:16px}
@@ -159,6 +160,64 @@ td.warn{color:var(--red);font-weight:600}
   <h2>สรุปท่อ</h2>
   <div class="pn scroll"><table><thead><tr><th>ท่อ</th><th>CFM</th><th>m/s</th><th>FPM</th><th>ΔP Pa</th><th>Pa/m</th></tr></thead><tbody id="tb"></tbody></table>
   <p class="note">ความเร็วเกิน 8 m/s (ท่อแยก) หรือ Pa/m เกิน 1.5 จะแสดงเป็นสีแดง เพื่อเตือนเรื่องเสียงและความดันตก</p></div>
+</section>
+
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.tools button{min-height:40px;padding:6px 12px;font-size:14px}
+.tools button[aria-pressed=true]{background:var(--ink);color:var(--pn)}
+.file{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border:1px solid var(--ink);border-radius:6px;font-weight:600;font-size:14px;cursor:pointer;color:var(--ink);background:var(--pn)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+#plan{width:100%;display:block;touch-action:none;background:var(--soft);border-radius:8px}
+#rHint{font-size:14px;margin:6px 0 0}
+.r2{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:12px}
+@media(min-width:900px){.r2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+#rProps h3{font-size:16px;margin-bottom:6px}
+#rProps .g{grid-template-columns:repeat(2,minmax(0,1fr))}
+#v3{width:100%;min-height:320px;background:#fff;border-radius:8px;overflow:hidden}
+#v3 canvas{display:block;touch-action:none}
+#rLeg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin-top:8px}
+#rLeg i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#1a40e6,#00bfe6,#1acc40,#fad91a,#e61a14)}
+#rMet{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px}
+#rMet b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}#rMet span{font-size:13px;color:var(--mut)}
+</style>
+<section class="wrap sec" id="room3d">
+  <h2>จำลองลมในห้อง 3D</h2>
+  <p class="note" style="margin-top:-4px">วาดผังห้องเอง หรืออัปโหลดแบบ PDF เป็นพื้นหลังแล้ววางหัวจ่ายทับตามแบบ จากนั้นกด "จำลอง 3D" · ผังตัวอย่างเป็นห้องสมมติ</p>
+  <div class="pn">
+    <div class="g" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div><label for="rW">กว้าง (X) m</label><input id="rW" type="number" inputmode="decimal" step="any"></div>
+      <div><label for="rL">ยาว (Z) m</label><input id="rL" type="number" inputmode="decimal" step="any"></div>
+      <div><label for="rH">สูงฝ้า m</label><input id="rH" type="number" inputmode="decimal" step="any"></div>
+    </div>
+    <div class="tools">
+      <label class="file">อัปโหลด PDF<input id="rPdf" type="file" accept="application/pdf"></label>
+      <select id="rPage" hidden style="width:auto;min-height:40px" aria-label="หน้าของ PDF"></select>
+      <button data-tool="scale">ตั้งสเกล</button><button data-tool="room">วาดห้อง</button>
+    </div>
+    <div class="tools">
+      <button data-tool="sel">เลือก / ลาก</button><button data-tool="sup">+ หัวจ่าย</button><button data-tool="ret">+ ลมกลับ</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
+      <button id="rZo" aria-label="ซูมออก">−</button><button id="rZi" aria-label="ซูมเข้า">+</button><button id="rFit">พอดีจอ</button>
+    </div>
+    <div id="rScale" hidden class="row" style="margin-bottom:8px"><input id="rDist" type="number" inputmode="decimal" step="any" placeholder="ระยะจริงของเส้นที่แตะ (m)" aria-label="ระยะจริง เมตร"><button class="pri" id="rApplyScale">ใช้สเกลนี้</button></div>
+    <canvas id="plan" aria-label="ผังห้อง มุมมองจากด้านบน"></canvas>
+    <p id="rHint"></p>
+    <div class="r2">
+      <div id="rProps"></div>
+      <div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
+        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
+        <p class="note">ไฟล์ PDF ไม่ถูกบันทึกขึ้นระบบ สเกลและตำแหน่งจำไว้ให้ ถ้าเปิดโปรเจกต์ใหม่ให้อัปโหลดแบบไฟล์เดิมอีกครั้ง</p>
+      </div>
+    </div>
+  </div>
+  <div class="pn" style="margin-top:12px">
+    <div id="v3"></div>
+    <div id="rLeg"></div>
+    <div class="row" style="margin-top:8px"><button id="rPause">หยุดอนุภาค</button><span id="rMsg" style="font-size:14px;color:var(--mut)">กด "จำลอง 3D" เพื่อดูเส้นลม</span></div>
+    <div id="rMet"></div>
+    <p class="note">ผล 3D เป็นการจำลองแบบประมาณ (สนามความเร็วที่อนุรักษ์มวล + แบบจำลองเจ็ตของหัวจ่าย) ไม่รวมความร้อน ความปั่นป่วน และแรงลอยตัว ใช้ดูทิศทางลมและจุดอับลมเบื้องต้น ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
+  </div>
 </section>
 
 <style>
@@ -334,7 +393,8 @@ function compute(){
 function syncFan(){$('fMode').value=S.fan.mode;$('fP0').value=S.fan.p0;$('fQm').value=S.fan.qmax;$('fQs').value=S.fan.qset}
 const nid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const lastDuct=()=>{const d=ducts();return d.length?d[d.length-1].id:'fan'};
-const all=()=>{$('pName').value=S.name||'';syncFan();renderEd();compute();$('msg').textContent=''};
+const all=()=>{$('pName').value=S.name||'';syncFan();renderEd();compute();$('msg').textContent='';window.AF.onLoad&&window.AF.onLoad()};
+window.AF={get S(){return S},get R(){return R},changed:()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},onLoad:null};
 
 function start(d){
  if(d&&d.items)S=d;else{try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.items&&v.fan)S=v}catch(e){}}
@@ -418,5 +478,8 @@ if(!sb)whoUI('โหมดออฟไลน์: เชื่อมต่อฐ�
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="room.js"></script>
 </body>
 </html>
