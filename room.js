@@ -36,7 +36,7 @@ const RSIZES = ['300x150', '300x300', '450x300', '600x300', '600x600', '900x300'
 const parseSize = s => { s = String(s || ''); if (s[0] === 'Ø') { const d = +s.slice(1) / 1000; return d > 0 ? {w: d, d, round: 1} : null; } const m = s.split('x').map(Number); return m.length === 2 && m[0] > 0 && m[1] > 0 ? {w: m[0] / 1000, d: m[1] / 1000} : null; };
 const kindOf = it => TYPES[it.kind] ? it.kind : (it.mode === 'down' ? 'hepa' : 'sq');
 const onWall = it => ((it.t === 'ret' || it.t === 'exh') && (it.pos === 'low' || it.pos === 'high')) || (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall');
-const exRoom = () => ({W: 8, L: 6, H: 3, th: {ts: 14, tset: 25, people: 6, light: 12, env: 4000}, items: [
+const exRoom = () => ({W: 8, L: 6, H: 3, th: {ts: 16, tset: 25, people: 6, light: 12, env: 4000, met: 1.1, clo: 0.5, rh: 50}, items: [
   {id: 's1', t: 'sup', kind: 'hepa', size: '1200x600', x: 2, z: 1.6, w: 1.2, d: 0.6, cfm: 450, term: '', ts: ''},
   {id: 's2', t: 'sup', kind: 'hepa', size: '1200x600', x: 6.8, z: 2.2, w: 1.2, d: 0.6, cfm: 450, term: '', ts: ''},
   {id: 's3', t: 'sup', kind: 'sq', size: '600x600', x: 2, z: 4.4, w: 0.6, d: 0.6, cfm: 450, blow: 'xXzZ', term: '', ts: ''},
@@ -52,8 +52,12 @@ const exRoom = () => ({W: 8, L: 6, H: 3, th: {ts: 14, tset: 25, people: 6, light
   {id: 'd1', t: 'door', ax: 'z', x: 5.5, z: 4.6, w: 0.9, h: 2.1},
   {id: 'e1', t: 'exh', size: '300x300', x: 7.2, z: 0.6, w: 0.3, d: 0.3, hg: 0.3, pos: 'ceil', cfm: 200}
 ]});
-const room = () => { const s = AF.S; if (!s.room || !Array.isArray(s.room.items)) s.room = exRoom(); if (!s.room.th) s.room.th = {ts: 14, tset: 25, people: 0, light: 10, env: 0}; return s.room; };
-const save = () => AF.changed();
+const room = () => { const s = AF.S; if (!s.room || !Array.isArray(s.room.items)) s.room = exRoom(); if (!s.room.th) s.room.th = {ts: 14, tset: 25, people: 0, light: 10, env: 0}; for (const [k, v] of [['met', 1.1], ['clo', 0.5], ['rh', 50]]) if (s.room.th[k] == null || s.room.th[k] === 0) s.room.th[k] = v; return s.room; };
+let hist = [], fut = [], lastSnap = null;
+const snapNow = () => JSON.stringify(room());
+const undoUI = () => { const u = document.getElementById('rUndo'), r = document.getElementById('rRedo'); if (u) u.disabled = !hist.length; if (r) r.disabled = !fut.length; };
+const save = () => { const cur = snapNow(); if (lastSnap !== null && cur !== lastSnap) { hist.push(lastSnap); if (hist.length > 80) hist.shift(); fut = []; } lastSnap = cur; AF.changed(); undoUI(); };
+function restoreRoom(js) { AF.S.room = JSON.parse(js); lastSnap = js; sel = null; syncRoom(); props(); AF.changed(); draw(); undoUI(); }
 
 // ---------- ผัง 2D ----------
 const cv = $('plan'), ctx = cv.getContext('2d');
@@ -196,7 +200,11 @@ function delSel() {
   r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw();
 }
 
+const ptrs = new Map();
 cv.addEventListener('pointerdown', e => {
+  ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = {mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2}; ghost = null; pend = []; try { cv.setPointerCapture(e.pointerId); } catch (x) {} draw(); return; }
+  if (ptrs.size > 2) return;
   const p = toWorld(e), r = room(); cv.setPointerCapture(e.pointerId);
   if (tool === 'sel') {
     if (sel) { const hd = handles(sel).find(hd => Math.hypot(sx(hd.x) - sx(p.x), sz(hd.z) - sz(p.z)) < 14); if (hd) { drag = {mode: 'handle', it: sel, k: hd.k}; return; } }
@@ -246,7 +254,10 @@ cv.addEventListener('pointerdown', e => {
   }
 });
 cv.addEventListener('pointermove', e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (!drag) return;
+  if (drag.mode === 'pinch') { if (ptrs.size < 2) return; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, bb = cv.getBoundingClientRect();
+    view.ox += mx - drag.mx; view.oy += my - drag.my; zoomAt(d / drag.d, mx - bb.left, my - bb.top); drag.d = d; drag.mx = mx; drag.my = my; return; }
   const p = toWorld(e), r = room();
   if (drag.mode === 'pan') { view.ox = drag.ox + e.clientX - drag.cx; view.oy = drag.oy + e.clientY - drag.cy; draw(); return; }
   if (drag.mode === 'pdf') { const pd = r.pdf; pd.ox -= (p.x - drag.lx) * pd.sc; pd.oy -= (p.z - drag.lz) * pd.sc; drag.lx = p.x; drag.lz = p.z; draw(); return; }
@@ -288,7 +299,9 @@ cv.addEventListener('pointermove', e => {
     draw(); props(); return;
   }
 });
-const endDrag = () => {
+const endDrag = e => {
+  if (e && e.pointerId != null) ptrs.delete(e.pointerId);
+  if (drag && drag.mode === 'pinch') { if (ptrs.size < 2) drag = null; return; }
   if (drag && drag.mode === 'wallnew' && ghost) {
     const L = Math.hypot(ghost.x2 - ghost.x1, ghost.z2 - ghost.z1);
     if (L >= 0.2) { const w = {id: nid('w'), t: 'wall', x1: ghost.x1, z1: ghost.z1, x2: ghost.x2, z2: ghost.z2, th: 0.12, h: 0}; room().items.push(w); save(); }
@@ -300,6 +313,14 @@ cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', 
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.offsetX, e.offsetY); }, {passive: false});
 function zoomAt(k, px, py) { view.ox = px - (px - view.ox) * k; view.oy = py - (py - view.oy) * k; view.s *= k; draw(); }
 $('rDelBtn').addEventListener('click', delSel);
+$('rFromNet').addEventListener('click', () => {
+  const r = room(), used = new Set(r.items.filter(i => i.t === 'sup' && i.term).map(i => i.term)), list = terms().filter(t => !used.has(t.id));
+  if (!list.length) { $('rHint').textContent = terms().length ? 'หัวจ่ายทุกหัวในระบบท่อถูกวางในห้องแล้ว' : 'ยังไม่มีหัวจ่ายในระบบท่อด้านบน'; return; }
+  const n = list.length, cols = Math.max(1, Math.round(Math.sqrt(n * r.W / r.L))), rows = Math.ceil(n / cols);
+  list.forEach((t, q) => { const it = {id: nid('s'), t: 'sup', kind: 'sq', size: '600x600', x: snap(r.W * ((q % cols) + .5) / cols), z: snap(r.L * (Math.floor(q / cols) + .5) / rows), w: 0.6, d: 0.6, cfm: +t.q || 300, blow: 'xXzZ', term: t.id, ts: ''};
+    const sg = suggestSize(it); if (sg) { it.size = sg; derive(it, 'size'); } r.items.push(it); });
+  save(); draw(); $('rHint').textContent = `วางหัวจ่าย ${n} หัวจากระบบท่อแล้ว (CFM ผูกกับผลระบบท่อ) ลากย้ายให้ตรงตำแหน่งจริงได้เลย`;
+});
 document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) { e.preventDefault(); delSel(); } });
 
 $('rApplyScale').addEventListener('click', () => {
@@ -316,7 +337,7 @@ $('rApplyScale').addEventListener('click', () => {
 // ---------- ช่องกรอกค่า ----------
 const terms = () => (AF.S.items || []).filter(x => x.kind === 'term');
 function supCfm(it) { if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
-const THK = {rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEnv: 'env'};
+const THK = {rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEnv: 'env', rMet: 'met', rClo: 'clo', rRh: 'rh'};
 const r2 = v => Math.round(+v * 100) / 100;
 function syncRoom() { const r = room(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
 for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
@@ -336,6 +357,12 @@ function supInfo(it) {   // พื้นที่ลมผ่านจริง 
   const nb = T.down || T.mount === 'wall' ? 1 : (T.blow || T.slot) ? Math.max(1, (it.blow || '').length) : 4;
   const v0 = Q / ak * (T.vf || 1), thr = vt => T.K * (Q / nb) / (vt * Math.sqrt(ak / nb));
   return {ak, v0, t50: thr(0.5), t25: thr(0.25), warn: v0 > (k === 'nozzle' ? 12 : T.mount === 'wall' ? 5 : 4)};
+}
+function suggestSize(it) {   // ขนาดเล็กสุดในแคตตาล็อกที่ลมไม่แรงเกินเกณฑ์เสียง (เผื่อ 15%)
+  const k = kindOf(it), T = TYPES[k]; if (!T.sizes) return null;
+  for (const z of T.sizes) { const p = parseSize(z), tmp = Object.assign({}, it, {size: z, w: p.w, d: p.d, hg: p.d, round: p.round ? 1 : 0}); const inf = supInfo(tmp);
+    if (inf.v0 <= (k === 'nozzle' ? 12 : T.mount === 'wall' ? 5 : 4) * 0.85) return z; }
+  return T.sizes[T.sizes.length - 1];
 }
 function derive(it, changed) {
   if (it.t === 'sup') {
@@ -375,6 +402,7 @@ function props(onlyVals) {
       ${sel.term ? `<div><label>CFM (จากระบบท่อ)</label><input disabled value="${f1(supCfm(sel), 0)}"></div>` : inp('cfm', 'CFM')}
       ${inp('ts', 'อุณหภูมิลมจ่าย °C', 'ใช้ค่าห้อง ' + f1(room().th.ts, 1))}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
       ${sides ? `<label style="margin-top:8px">ทิศทางพ่นลม</label><div class="row">${sides.map(([c, n]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink);min-height:40px"><input type="checkbox" data-blow="${c}" ${(sel.blow || '').includes(c) ? 'checked' : ''} style="width:20px;min-height:20px">${n}</label>`).join('')}</div>` : ''}
+      ${(() => { const sg = suggestSize(sel); return sg && sg !== sel.size ? `<p class="note" style="font-size:14px">ขนาดแนะนำสำหรับ ${f1(supCfm(sel), 0)} CFM: <b>${esc(sg)}</b> <button id="rUseSize" data-size="${esc(sg)}" style="min-height:34px;padding:2px 10px;font-size:13px">ใช้ขนาดนี้</button></p>` : ''; })()}
       <p class="note" style="font-size:14px">พื้นที่ลมผ่านจริง ${f1(inf.ak, 3)} m² · ความเร็วที่หน้ากาก <b class="${inf.warn ? 'lo' : ''}">${f1(inf.v0, 1)} m/s</b> · ระยะพุ่งถึง 0.5 m/s ≈ ${f1(inf.t50, 1)} m · ถึง 0.25 m/s ≈ ${f1(inf.t25, 1)} m${inf.warn ? ' · <b class="lo">ลมแรง อาจมีเสียงดัง ลองเพิ่มขนาด</b>' : ''}</p>`;
   } else if (sel.t === 'ret' || sel.t === 'exh') {
     const wall = sel.pos !== 'ceil', ex = sel.t === 'exh';
@@ -410,7 +438,8 @@ $('rProps').addEventListener('input', e => {
   if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
   save(); draw();
 });
-$('rProps').addEventListener('click', e => { if (e.target.id === 'rRot' && sel) { [sel.w, sel.d] = [sel.d, sel.w]; sel.rot = sel.rot ? 0 : 1; save(); draw(); props(); return; } if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
+$('rProps').addEventListener('click', e => { if (e.target.id === 'rUseSize' && sel) { sel.size = e.target.dataset.size; derive(sel, 'size'); save(); draw(); props(); return; }
+  if (e.target.id === 'rRot' && sel) { [sel.w, sel.d] = [sel.d, sel.w]; sel.rot = sel.rot ? 0 : 1; save(); draw(); props(); return; } if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
 
 // ---------- PDF ----------
 let pdfDoc = null, pdfRS = 0;
@@ -486,7 +515,7 @@ function runSim(quality) {
   });
 }
 function wrap(m, r) {
-  const {nx, ny, nz, hx, hy, hz, U, V: Vv, Wf: Wv, T: Tt, solid} = m, W = m.RW, L = m.RL, H = m.RH;
+  const {nx, ny, nz, hx, hy, hz, U, V: Vv, Wf: Wv, T: Tt, Age, solid} = m, W = m.RW, L = m.RL, H = m.RH;
   const cl = (v, a, b) => v < a ? a : v > b ? b : v;
   function tri(A, ni, nj, nk, fi, fj, fk) {
     fi = cl(fi, 0, ni - 1); fj = cl(fj, 0, nj - 1); fk = cl(fk, 0, nk - 1);
@@ -502,7 +531,8 @@ function wrap(m, r) {
   };
   const inSolid = (x, y, z) => { const i = Math.floor(x / hx), j = Math.floor(y / hy), k = Math.floor(z / hz); return i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && solid[i + nx * (j + ny * k)] === 1; };
   const temp = (x, y, z) => tri(Tt, nx, ny, nz, x / hx - .5, y / hy - .5, z / hz - .5);
-  return {r, W, L, H, hx, hy, hz, nx, ny, nz, vel, temp, inSolid, sups: m.sups, Qs: m.Qs, met: m.met, time: m.time};
+  const age = (x, y, z) => tri(Age, nx, ny, nz, x / hx - .5, y / hy - .5, z / hz - .5);
+  return {r, W, L, H, hx, hy, hz, nx, ny, nz, vel, temp, age, inSolid, sups: m.sups, Qs: m.Qs, met: m.met, cmf: m.comfort, time: m.time};
 }
 
 const STR = 5;   // x,y,z,speed,temp
@@ -879,6 +909,17 @@ $('rRun').addEventListener('click', async () => {
       [f1(m.load, 0) + ' W', 'ความร้อนรวมในห้อง'], [f1(m.cap, 0) + ' W', `ทำความเย็นได้ (sensible) ที่ห้อง ${f1(m.tset, 0)} °C`]
     ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('') +
       `<p style="grid-column:1/-1;margin:0;font-weight:600" class="${ok ? '' : 'lo'}">${ok ? `ลมพอสำหรับความร้อนนี้ ห้องเฉลี่ยราว ${f1(m.tmix, 1)} °C ตามสมดุลพลังงาน` : `ลมไม่พอ ห้องจะอุ่นกว่า ${f1(m.tset, 0)} °C (เฉลี่ยราว ${f1(m.tmix, 1)} °C) เพิ่ม CFM หรือลดอุณหภูมิลมจ่าย`}</p>`;
+    const c = F.cmf, sens = p => p < -2.5 ? 'หนาว' : p < -1.5 ? 'เย็น' : p < -0.5 ? 'ค่อนข้างเย็น' : p <= 0.5 ? 'สบาย' : p <= 1.5 ? 'ค่อนข้างอุ่น' : p <= 2.5 ? 'อุ่น' : 'ร้อน';
+    const g = (v, good, warn) => v >= good ? '' : v >= warn ? 'hi' : 'lo';
+    $('rCmf').innerHTML = [
+      [f1(c.adpi * 100, 0) + '%', 'ADPI (ควร ≥ 80%)', g(c.adpi, 0.8, 0.7)],
+      [`${f1(c.pmv, 2)} · ${sens(c.pmv)}`, `PMV เฉลี่ย (−0.5 ถึง +0.5 = สบาย)`, Math.abs(c.pmv) <= 0.5 ? '' : Math.abs(c.pmv) <= 1 ? 'hi' : 'lo'],
+      [f1(c.ppd, 0) + '%', 'PPD คนที่ไม่พอใจ (ควร ≤ 10%)', c.ppd <= 10 ? '' : c.ppd <= 20 ? 'hi' : 'lo'],
+      [f1(c.pmvOk * 100, 0) + '%', 'พื้นที่ที่ |PMV| ≤ 0.5', g(c.pmvOk, 0.8, 0.5)],
+      [f1(c.drBad * 100, 0) + '%', 'พื้นที่ลมโกรก DR > 20%', c.drBad <= 0.1 ? '' : c.drBad <= 0.25 ? 'hi' : 'lo'],
+      [f1(c.ageOcc / 60, 1) + ' นาที', `อายุอากาศเฉลี่ยโซนคน (ค่าระบาย ${f1(c.tauN / 60, 1)} นาที)`, ''],
+      [f1(c.eff * 100, 0) + '%', 'ประสิทธิภาพการเปลี่ยนอากาศ (ผสมดี 50%, แทนที่ > 50%)', c.eff >= 0.45 ? '' : 'hi']
+    ].map(([b, s, k]) => `<div><b class="${k}">${b}</b><span>${s}</span></div>`).join('') + `<p class="note" style="grid-column:1/-1;margin:0">คำนวณที่ ${f1(c.met, 1)} met · ${f1(c.clo, 1)} clo · ความชื้น ${f1(c.rh, 0)}% · อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ (ISO 7730, ASHRAE 55)</p>`;
     $('rMet').innerHTML = [
       [f1(F.Qs / CFM, 0) + ' CFM', 'ลมจ่ายรวม'], [`${f1(m.qr, 0)} / ${f1(m.qe, 0)}`, 'ลมกลับ / ลมดูดทิ้ง (CFM)'], [f1(m.ach, 1), 'อัตราเปลี่ยนอากาศ ACH (ครั้ง/ชม.)'],
       [f1(m.mean, 2) + ' m/s', 'ความเร็วเฉลี่ยโซนคน 0.1–1.8 ม.'], [f1(m.still * 100, 0) + '%', 'โซนคนที่ลมนิ่ง < 0.05 m/s'],
@@ -903,7 +944,7 @@ if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Rayca
     const F = R3.F, x = hit.point.x + F.W / 2, z = hit.point.z + F.L / 2, y = hit.object === R3.floor ? 1.1 : hit.object === R3.slice ? +$('rSliceY').value : hit.point.y, o = [0, 0, 0];
     if (F.inSolid(x, y, z)) { $('rProbe').textContent = 'จุดนี้อยู่ในผนังหรือสิ่งกีดขวาง'; return; }
     F.vel(x, y, z, o); R3.mark.position.set(hit.point.x, y, hit.point.z); R3.mark.visible = true;
-    $('rProbe').innerHTML = `จุด X ${f1(x, 1)} · Z ${f1(z, 1)} · สูง ${f1(y, 2)} ม. → <b>${f1(F.temp(x, y, z), 1)} °C</b> · ลม <b>${f1(Math.hypot(o[0], o[1], o[2]), 2)} m/s</b>`;
+    $('rProbe').innerHTML = `จุด X ${f1(x, 1)} · Z ${f1(z, 1)} · สูง ${f1(y, 2)} ม. → <b>${f1(F.temp(x, y, z), 1)} °C</b> · ลม <b>${f1(Math.hypot(o[0], o[1], o[2]), 2)} m/s</b> · อายุอากาศ <b>${f1(F.age(x, y, z) / 60, 1)} นาที</b>`;
   });
 }
 $('rSliceY').addEventListener('input', updateSlice);
@@ -912,10 +953,58 @@ $('rPause').addEventListener('click', () => { if (R3) { R3.paused = !R3.paused; 
 $('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; pdfImg = null; syncRoom(); props(); save(); fit(); });
 
 // เริ่มต้น
-AF.onLoad = () => { sel = null; syncRoom(); props(); sizeCanvas(); fit(); };
+AF.onLoad = () => { sel = null; hist = []; fut = []; lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
-room(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
+room(); lastSnap = snapNow(); undoUI(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
+$('rUndo').addEventListener('click', () => { if (!hist.length) return; fut.push(snapNow()); restoreRoom(hist.pop()); });
+$('rRedo').addEventListener('click', () => { if (!fut.length) return; hist.push(snapNow()); restoreRoom(fut.pop()); });
+document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+  if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
+$('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
+  const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
 window.__room = {runSim, trace};
+// ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
+function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
+function buildReport() {
+  const r = room(), F = lastF, S = AF.S, R = AF.R;
+  if (!F || !R3 || !R3.scene) { $('rMsg2').textContent = 'กด "จำลอง 3D" ก่อน แล้วค่อยออกรายงาน'; $('rMsg2').className = 'lo'; return null; }
+  const imgs = {}; const m0 = R3.mode, p0 = presMode;
+  if (p0) imgs.pres = snap3d();
+  if (p0) { presMode = false; show3d(F, R3.lines, true); }
+  setView('flow'); imgs.flow = snap3d(); setView('temp'); imgs.temp = snap3d();
+  if (p0) { presMode = true; show3d(F, R3.lines, true); } setView(m0);
+  imgs.plan = cv.toDataURL('image/png');
+  const m = F.met, c = F.cmf, td = (a) => a.map(v => `<td>${v}</td>`).join(''), th = a => `<tr>${a.map(v => `<th>${v}</th>`).join('')}</tr>`;
+  const sups = r.items.filter(i => i.t === 'sup').map((it, n) => { const T = TYPES[kindOf(it)], inf = supInfo(it);
+    return `<tr>${td([n + 1, esc(T.n), esc(T.slot ? `ยาว ${f1(it.len, 2)} ม. ${it.ns} ช่อง` : it.size === 'custom' ? `${f1(it.w * 1000, 0)}×${f1((T.mount === 'wall' ? it.hg : it.d) * 1000, 0)}` : it.size || '-'), f1(supCfm(it), 0), f1(supTs(it), 1), f1(inf.v0, 1) + (inf.warn ? ' ⚠' : ''), f1(inf.t25, 1), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`; }).join('');
+  const rex = r.items.filter(i => i.t === 'ret' || i.t === 'exh').map((it, n) => `<tr>${td([n + 1, it.t === 'ret' ? 'ลมกลับ (RA)' : 'ลมดูดทิ้ง (EA)', esc(((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [['', '-']])[0])[1]), {low: 'ผนังต่ำ', high: 'ผนังสูง', ceil: 'ฝ้า'}[it.pos] || '-', esc(it.size || '-'), +it.cfm > 0 ? f1(+it.cfm, 0) : 'แบ่งตามพื้นที่', `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
+  const furnQ = r.items.filter(i => i.t === 'obs' || i.t === 'furn').reduce((a, i) => a + (+i.q || 0), 0);
+  const termRows = (S.items || []).filter(x => x.kind === 'term').map(t => { const q = R ? R.q[t.id] || 0 : 0, mm = +t.meas || 0;
+    return `<tr>${td([esc(t.name), f1(+t.q, 0), f1(q, 0), f1(t.q > 0 ? q / t.q * 100 : 0, 0) + '%', f1(+t.open || 100, 0) + '%', mm > 0 ? f1(mm, 0) : '-', mm > 0 ? f1((q - mm) / mm * 100, 0) + '%' : '-'])}</tr>`; }).join('');
+  const who = ($('hdrWho') ? $('hdrWho').textContent : '').split('·')[0].trim(), now = new Date();
+  const el = $('report');
+  el.innerHTML = `<header class="rh"><img src="logo.png" alt="Econova Engineering"><div><h1>รายงานการจำลองการกระจายลมและอุณหภูมิ</h1><p>${esc(S.name || 'โปรเจกต์ไม่มีชื่อ')} · จัดทำโดย ${esc(who || '-')} · ${now.toLocaleDateString('th-TH', {dateStyle: 'long'})} ${now.toLocaleTimeString('th-TH', {timeStyle: 'short'})}</p></div></header>
+  <h2>สรุปผล</h2>
+  <div class="rk">${[[f1(m.tocc, 1) + ' °C', 'อุณหภูมิเฉลี่ยโซนคน'], [f1(c.pmv, 2), 'PMV เฉลี่ย'], [f1(c.ppd, 0) + '%', 'PPD'], [f1(c.adpi * 100, 0) + '%', 'ADPI'], [f1(m.ach, 1), 'ACH'], [f1(c.ageOcc / 60, 1) + ' นาที', 'อายุอากาศโซนคน']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('')}</div>
+  <p>${m.load <= m.cap ? `ปริมาณลมพอสำหรับภาระความร้อน ${f1(m.load, 0)} W ห้องเฉลี่ยราว ${f1(m.tmix, 1)} °C` : `ปริมาณลมไม่พอสำหรับภาระความร้อน ${f1(m.load, 0)} W ห้องจะอุ่นกว่า ${f1(m.tset, 0)} °C (เฉลี่ยราว ${f1(m.tmix, 1)} °C)`} · ${Math.abs(c.pmv) <= 0.5 ? 'ความรู้สึกเชิงความร้อนอยู่ในช่วงสบาย' : c.pmv < 0 ? 'ผู้ใช้ส่วนใหญ่จะรู้สึกเย็นเกินไป' : 'ผู้ใช้ส่วนใหญ่จะรู้สึกอุ่นเกินไป'} · ${c.adpi >= 0.8 ? 'การกระจายลมผ่านเกณฑ์ ADPI ≥ 80%' : 'การกระจายลมยังไม่ผ่านเกณฑ์ ADPI ≥ 80%'}</p>
+  ${imgs.pres ? `<figure><img src="${imgs.pres}" alt="ภาพนำเสนอการไหลของอากาศ"></figure>` : ''}
+  <div class="r2c"><figure><img src="${imgs.flow}" alt="เส้นลม"><figcaption>เส้นลม สีตามความเร็ว</figcaption></figure><figure><img src="${imgs.temp}" alt="อุณหภูมิ"><figcaption>อุณหภูมิที่ระดับ ${f1(+$('rSliceY').value, 2)} ม.</figcaption></figure></div>
+  <h2>ข้อมูลห้อง</h2>
+  <p>ขนาด ${f1(r.W, 2)} × ${f1(r.L, 2)} ม. สูงฝ้า ${f1(r.H, 2)} ม. (ปริมาตร ${f1(r.W * r.L * r.H, 1)} ม³) · ลมจ่ายรวม ${f1(F.Qs / CFM, 0)} CFM · ลมกลับ ${f1(m.qr, 0)} CFM · ลมดูดทิ้ง ${f1(m.qe, 0)} CFM</p>
+  <p>ภาระความร้อน: คน ${r.th.people || 0} คน · ไฟ ${r.th.light || 0} W/m² · ผนัง/หลังคา/กระจก ${r.th.env || 0} W · เครื่องจักรและเฟอร์นิเจอร์ ${f1(furnQ, 0)} W · รวม ${f1(m.load, 0)} W · ลมจ่าย ${f1(r.th.ts, 1)} °C · ห้องที่ต้องการ ${f1(r.th.tset, 1)} °C</p>
+  <figure><img src="${imgs.plan}" alt="ผังห้อง" class="plan"><figcaption>ผังห้อง (มุมมองจากด้านบน)</figcaption></figure>
+  <h2>ตารางหัวจ่ายลม</h2><table>${th(['#', 'ประเภท', 'ขนาด (มม.)', 'CFM', 'ลมจ่าย °C', 'ความเร็วหน้ากาก m/s', 'ระยะพุ่งถึง 0.25 m/s (ม.)', 'ตำแหน่ง X, Z (ม.)'])}${sups}</table>
+  ${rex ? `<h2>ช่องลมกลับและลมดูดทิ้ง</h2><table>${th(['#', 'ชนิด', 'หน้ากาก', 'ตำแหน่ง', 'ขนาด (มม.)', 'CFM', 'X, Z (ม.)'])}${rex}</table>` : ''}
+  <h2>ผลอุณหภูมิ</h2><div class="rm">${$('rTmp').innerHTML}</div>
+  <h2>ความสบายและคุณภาพอากาศ</h2><div class="rm">${$('rCmf').innerHTML}</div>
+  <h2>การกระจายลม</h2><div class="rm">${$('rMet').innerHTML}</div>
+  ${termRows ? `<h2>ระบบท่อลม</h2><p>พัดลม: ลมรวม ${esc($('oQ').textContent)} CFM · ความดัน ${esc($('oP').textContent)}</p><table>${th(['หัวจ่าย', 'ลมตามแบบ', 'ลมจำลอง', '% ของแบบ', 'แดมเปอร์', 'วัดจริง', 'ต่างจากวัด'])}${termRows}</table>` : ''}
+  <h2>สมมติฐาน</h2><ul><li>จำลองการไหลแบบ Navier–Stokes บนกริด ${F.nx}×${F.ny}×${F.nz} ช่อง พร้อมความหนืดปั่นป่วนคงที่และแรงลอยตัวของอากาศร้อน เฉลี่ยผลช่วงที่คงตัว</li><li>ผนังไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ ไม่คิดความชื้นแฝง</li><li>ความสบายตาม ISO 7730 / ASHRAE 55 ที่ ${f1(c.met, 1)} met, ${f1(c.clo, 1)} clo, ความชื้น ${f1(c.rh, 0)}% · ADPI ตาม ASHRAE 113</li><li>ระยะพุ่งเป็นค่าประมาณจากสูตรทั่วไป ควรตรวจกับแคตตาล็อกผู้ผลิต · ผลใช้ประกอบการออกแบบ ไม่ใช้แทนการวัดจริง (TAB)</li></ul>
+  <p class="rf">Airflow Simulator · Econova Engineering · airflow.econovaengineer.com</p>`;
+  return el;
+}
+$('rReport').addEventListener('click', () => { const el = buildReport(); if (!el) return; const imgs = [...el.querySelectorAll('img')];
+  Promise.all(imgs.map(i => i.complete ? 0 : new Promise(ok => { i.onload = i.onerror = ok; }))).then(() => { try { window.print(); } catch (e) { $('rMsg2').textContent = 'เบราว์เซอร์นี้สั่งพิมพ์ไม่ได้'; } }); });
 // แจ้งเมื่อมีเวอร์ชันใหม่บนเว็บ
 const checkUpdate = async () => { try { const t = await (await fetch('index.html?t=' + Date.now(), {cache: 'no-store'})).text();
   if (!t.includes('room.js?v=' + VER) && !document.getElementById('updBar')) { const d = document.createElement('div'); d.id = 'updBar';

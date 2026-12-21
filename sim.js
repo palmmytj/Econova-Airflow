@@ -6,7 +6,7 @@ const CFM = 0.000471947, RHO = 1.2, CP = 1005, G = 9.81;
 self.onmessage = e => {
   try {
     const out = run(e.data, p => self.postMessage({type: 'prog', p}));
-    self.postMessage(Object.assign({type: 'done'}, out), [out.U.buffer, out.V.buffer, out.Wf.buffer, out.T.buffer, out.solid.buffer]);
+    self.postMessage(Object.assign({type: 'done'}, out), [out.U.buffer, out.V.buffer, out.Wf.buffer, out.T.buffer, out.Age.buffer, out.solid.buffer]);
   } catch (err) { self.postMessage({type: 'err', msg: err.message || String(err)}); }
 };
 function nearestWall(it, W, L) {
@@ -277,10 +277,62 @@ function run(d, prog) {
     applyForce();
     project(30, 1e-4);
     if (st >= avgFrom) { na++; for (let r = 0; r < nU; r++) Ua[r] += U[r]; for (let r = 0; r < nV; r++) Va[r] += Vv[r]; for (let r = 0; r < nW; r++) Wa[r] += Wv[r]; for (let r = 0; r < N; r++) Ta[r] += T[r]; }
-    if (st % 8 === 0) prog(st / steps);
+    if (st % 8 === 0) prog(0.97 * st / steps);
   }
   for (let r = 0; r < nU; r++) U[r] = Ua[r] / na; for (let r = 0; r < nV; r++) Vv[r] = Va[r] / na; for (let r = 0; r < nW; r++) Wv[r] = Wa[r] / na; for (let r = 0; r < N; r++) T[r] = Ta[r] / na;
   project(300, 1e-6);
+
+  // ---- อายุอากาศ (age of air): u·∇τ = 1 + D∇²τ แก้บนกริดหยาบ 2 เท่าด้วยสนามลมเฉลี่ย, ที่หัวจ่าย τ = 0 ----
+  const tauN = V / Qs, Age = new Float64Array(N);
+  { const mx = Math.max(4, nx >> 1), my = Math.max(4, ny >> 1), mz = Math.max(4, nz >> 1), gx = W / mx, gy = H / my, gz = L / mz, M = mx * my * mz;
+    const G = (i, j, k) => i + mx * (j + my * k), cs = new Uint8Array(M), fixA = new Uint8Array(M), vx = new Float64Array(M), vy = new Float64Array(M), vz = new Float64Array(M);
+    const cellOf = (x, y, z) => C(cl(Math.floor(x / hx), 0, nx - 1), cl(Math.floor(y / hy), 0, ny - 1), cl(Math.floor(z / hz), 0, nz - 1));
+    const sp = [];
+    for (let k = 0; k < mz; k++) for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) { const g = G(i, j, k), x = (i + .5) * gx, y = (j + .5) * gy, z = (k + .5) * gz;
+      if (solid[cellOf(x, y, z)]) { cs[g] = 1; continue; } vx[g] = su(U, x, y, z); vy[g] = sv(Vv, x, y, z); vz[g] = sw(Wv, x, y, z); sp.push(Math.hypot(vx[g], vy[g], vz[g])); }
+    for (let n = 0; n < tfix.length; n += 2) { const c = tfix[n], i = c % nx, j = ((c / nx) | 0) % ny, k = (c / (nx * ny)) | 0;
+      fixA[G(cl(Math.floor((i + .5) * hx / gx), 0, mx - 1), cl(Math.floor((j + .5) * hy / gy), 0, my - 1), cl(Math.floor((k + .5) * hz / gz), 0, mz - 1))] = 1; }
+    sp.sort((a, b) => a - b); const v95 = Math.max(0.1, sp[Math.floor(sp.length * 0.95)] || 0.3);
+    const dtA = Math.max(0.2, 1.5 * Math.min(gx, gy, gz) / v95), nA = Math.min(1600, Math.ceil(5 * tauN / dtA));
+    const cA = Math.min(0.15, 0.004 * dtA / Math.min(gx, gy, gz) ** 2);
+    let A = new Float64Array(M).fill(tauN), A0 = new Float64Array(M);
+    for (let st = 0; st < nA; st++) {
+      A0.set(A);
+      for (let k = 0; k < mz; k++) for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) { const g = G(i, j, k); if (cs[g]) continue; if (fixA[g]) { A[g] = 0; continue; }
+        const x = cl((i + .5) * gx - dtA * vx[g], 0, W), y = cl((j + .5) * gy - dtA * vy[g], 0, H), z = cl((k + .5) * gz - dtA * vz[g], 0, L);
+        A[g] = tri(A0, mx, my, mz, x / gx - .5, y / gy - .5, z / gz - .5) + dtA; }
+      const B = A.slice(), s1 = mx, s2 = mx * my;
+      for (let k = 1; k < mz - 1; k++) for (let j = 1; j < my - 1; j++) for (let i = 1; i < mx - 1; i++) { const o = i + s1 * j + s2 * k; if (cs[o] || fixA[o]) continue;
+        A[o] = B[o] + cA * (B[o - 1] + B[o + 1] + B[o - s1] + B[o + s1] + B[o - s2] + B[o + s2] - 6 * B[o]); }
+      if (st % 100 === 0) prog(0.97 + 0.03 * st / nA);
+    }
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) Age[C(i, j, k)] = tri(A, mx, my, mz, (i + .5) * hx / gx - .5, (j + .5) * hy / gy - .5, (k + .5) * hz / gz - .5);
+  }
+  // ---- ความสบาย ISO 7730 ----
+  const met = +th.met || 1.1, clo = +th.clo || 0.5, rh = +th.rh || 50, tsetC = +th.tset || 25;
+  function pmvCalc(ta, tr, vel) {
+    const pa = rh * 10 * Math.exp(16.6536 - 4030.183 / (ta + 235)), icl = 0.155 * clo, m = met * 58.15, mw = m;
+    const fcl = icl <= 0.078 ? 1 + 1.29 * icl : 1.05 + 0.645 * icl, hcf = 12.1 * Math.sqrt(Math.max(vel, 0.05)), taa = ta + 273, tra = tr + 273;
+    const tcla = taa + (35.5 - ta) / (3.5 * icl + 0.1), p1 = icl * fcl, p2 = p1 * 3.96, p3 = p1 * 100, p4 = p1 * taa, p5 = 308.7 - 0.028 * mw + p2 * Math.pow(tra / 100, 4);
+    let xn = tcla / 100, xf = tcla / 50, hc = hcf, n = 0;
+    while (Math.abs(xn - xf) > 0.00015 && n++ < 150) { xf = (xf + xn) / 2; const hcn = 2.38 * Math.pow(Math.abs(100 * xf - taa), 0.25); hc = Math.max(hcf, hcn); xn = (p5 + p4 * hc - p2 * Math.pow(xf, 4)) / (100 + p3 * hc); }
+    const tcl = 100 * xn - 273, hl1 = 3.05e-3 * (5733 - 6.99 * mw - pa), hl2 = mw > 58.15 ? 0.42 * (mw - 58.15) : 0, hl3 = 1.7e-5 * m * (5867 - pa), hl4 = 0.0014 * m * (34 - ta);
+    const hl5 = 3.96 * fcl * (Math.pow(xn, 4) - Math.pow(tra / 100, 4)), hl6 = fcl * hc * (tcl - ta), ts = 0.303 * Math.exp(-0.036 * m) + 0.028;
+    return ts * (mw - hl1 - hl2 - hl3 - hl4 - hl5 - hl6);
+  }
+  let cc = 0, adpi = 0, pmvS = 0, pmvOk = 0, drS = 0, drBad = 0, ageS = 0, ageAll = 0, nAll = 0;
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const c = C(i, j, k); if (solid[c]) continue; ageAll += Age[c]; nAll++;
+    const y = (j + .5) * hy; if (y < 0.1 || y > 1.8) continue;
+    const u = (U[IU(i, j, k)] + U[IU(i + 1, j, k)]) / 2, v = (Vv[IV(i, j, k)] + Vv[IV(i, j + 1, k)]) / 2, w = (Wv[IW(i, j, k)] + Wv[IW(i, j, k + 1)]) / 2, sp = Math.hypot(u, v, w), t = T[c];
+    cc++; const edt = (t - tsetC) - 8 * (sp - 0.15); if (edt > -1.7 && edt < 1.1 && sp < 0.35) adpi++;
+    const pv = pmvCalc(t, t, sp); pmvS += pv; if (Math.abs(pv) <= 0.5) pmvOk++;
+    const dr = sp > 0.05 && t < 34 ? (34 - t) * Math.pow(sp - 0.05, 0.62) * (0.37 * sp * 40 + 3.14) : 0; drS += dr; if (dr > 20) drBad++;
+    ageS += Age[c];
+  }
+  const pmvAvg = cc ? pmvS / cc : 0, ageRoom = nAll ? ageAll / nAll : tauN;
+  const comfort = {adpi: cc ? adpi / cc : 0, pmv: pmvAvg, ppd: 100 - 95 * Math.exp(-0.03353 * pmvAvg ** 4 - 0.2179 * pmvAvg ** 2), pmvOk: cc ? pmvOk / cc : 0,
+    dr: cc ? drS / cc : 0, drBad: cc ? drBad / cc : 0, ageOcc: cc ? ageS / cc : 0, tauN, eff: tauN / (2 * ageRoom), met, clo, rh};
 
   // ---- ค่าสรุป ----
   let cnt = 0, sum = 0, still = 0, draft = 0, vmax = 0, tsum = 0, tmin = 1e9, tmax = -1e9, h1 = 0, n1 = 0, h0s = 0, n0 = 0;
@@ -295,7 +347,7 @@ function run(d, prog) {
   }
   let tr = 0; const rc = retCells.length ? retCells : exhCells; for (const c of rc) tr += T[c]; tr /= rc.length || 1;
   const tset = +th.tset || 25;
-  return {RW: W, RL: L, RH: H, nx, ny, nz, hx, hy, hz, U: new Float32Array(U), V: new Float32Array(Vv), Wf: new Float32Array(Wv), T: new Float32Array(T), solid, sups: supOut, Qs, time: steps * dt,
+  return {RW: W, RL: L, RH: H, nx, ny, nz, hx, hy, hz, U: new Float32Array(U), V: new Float32Array(Vv), Wf: new Float32Array(Wv), T: new Float32Array(T), Age: new Float32Array(Age), solid, comfort, sups: supOut, Qs, time: steps * dt,
     met: {ach: Qs * 3600 / V, mean: cnt ? sum / cnt : 0, still: cnt ? still / cnt : 0, draft: cnt ? draft / cnt : 0, vmax,
       tocc: cnt ? tsum / cnt : Tmix, qe: Qe / CFM, qr: Qr / CFM, tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset}};
 }

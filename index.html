@@ -51,6 +51,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 .bar{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.2em;gap:8px;align-items:center;font-size:14px}
 .trk{position:relative;height:14px;background:var(--soft);border-radius:3px}
 .trk i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--ink)}
+.trk em{position:absolute;top:-4px;width:9px;height:9px;margin-left:-4px;transform:rotate(45deg);background:#d98a00;border:1px solid var(--pn);top:2px}
 .trk u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mut)}
 .lo{color:var(--red)}.hi{color:var(--blue)}
 .trk i.lo{background:var(--red)}.trk i.hi{background:var(--blue)}
@@ -131,6 +132,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
       <div><b id="oOut"></b><span>หัวที่หลุด ±10%</span></div>
     </div>
     <div class="bars" id="bars"></div>
+    <p class="note" id="measNote" style="font-size:14px"></p>
     <p class="note">แถบ = % ของลมตามแบบ เส้นเทา = 100%</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
       <button class="pri" id="bBal">ปรับสมดุลแดมเปอร์อัตโนมัติ</button>
@@ -238,6 +240,9 @@ td.warn{color:var(--red);font-weight:600}
         <div><label for="rPeople">จำนวนคน</label><input id="rPeople" type="number" inputmode="numeric" step="1"></div>
         <div><label for="rLight">ไฟแสงสว่าง W/m²</label><input id="rLight" type="number" inputmode="decimal" step="any"></div>
         <div><label for="rEnv">ความร้อนผ่านผนัง/หลังคา/กระจก W</label><input id="rEnv" type="number" inputmode="decimal" step="any"></div>
+        <div><label for="rMet">กิจกรรมของคน (met)</label><select id="rMet"><option value="1">1.0 นั่งพัก</option><option value="1.1">1.1 นั่งทำงานออฟฟิศ</option><option value="1.4">1.4 ยืน/เดินเบาๆ</option><option value="1.7">1.7 งานเบา เช่น ห้องแล็บ</option><option value="2">2.0 งานหนักปานกลาง</option></select></div>
+        <div><label for="rClo">เสื้อผ้า (clo)</label><select id="rClo"><option value="0.5">0.5 ชุดทำงานบาง</option><option value="0.7">0.7 ชุดคลีนรูม/ยาว</option><option value="1">1.0 ชุดสูท</option></select></div>
+        <div><label for="rRh">ความชื้นสัมพัทธ์ %</label><input id="rRh" type="number" inputmode="decimal" step="any"></div>
       </div>
       <p class="note">คนละ 75 W (ความร้อนสัมผัส) · ความร้อนเครื่องจักรใส่ที่สิ่งกีดขวางแต่ละชิ้น · ไม่ได้คิดความชื้น (latent)</p>
     </details>
@@ -251,6 +256,7 @@ td.warn{color:var(--red);font-weight:600}
     </div>
     <div class="tools">
       <button data-tool="sup">+ หัวจ่าย</button><button data-tool="ret">+ ลมกลับ (RA)</button><button data-tool="exh">+ ลมดูดทิ้ง (EA)</button>
+      <button id="rFromNet">สร้างหัวจ่ายจากระบบท่อ</button><button id="rDup">คัดลอก</button><button id="rUndo" aria-label="ย้อนกลับ">↶ ย้อน</button><button id="rRedo" aria-label="ทำซ้ำ">↷ ทำซ้ำ</button>
       <button id="rDelBtn" class="del" style="color:var(--red);border-color:var(--red)">ลบที่เลือก</button>
       <button id="rZo" aria-label="ซูมออก">−</button><button id="rZi" aria-label="ซูมเข้า">+</button><button id="rFit">พอดีจอ</button>
     </div>
@@ -268,7 +274,7 @@ td.warn{color:var(--red);font-weight:600}
         <div style="margin-bottom:8px"><label for="rDens">จำนวนเส้นลม</label><select id="rDens"><option value="0.7">น้อย (ดูง่าย)</option><option value="1" selected>ปกติ</option><option value="1.6">มาก</option></select></div>
         <div style="margin-bottom:8px"><label for="rQ">ความละเอียด</label><select id="rQ"><option value="normal">ปกติ (เร็ว)</option><option value="fine">ละเอียด (ช้ากว่า 2–3 เท่า)</option></select></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
-        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
+        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button id="rReport">รายงาน PDF</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         <p id="rMsg2" class="note" style="font-weight:600;font-size:15px" role="status"></p>
         <p class="note">ไฟล์ PDF ไม่ถูกบันทึกขึ้นระบบ สเกลและตำแหน่งจำไว้ให้ ถ้าเปิดโปรเจกต์ใหม่ให้อัปโหลดแบบไฟล์เดิมอีกครั้ง</p>
       </div>
@@ -286,6 +292,7 @@ td.warn{color:var(--red);font-weight:600}
     <div class="row" style="margin-top:8px"><button id="rPause">หยุดอนุภาค</button><span id="rMsg" style="font-size:14px;color:var(--mut)">กด "จำลอง 3D" เพื่อดูเส้นลม</span></div>
     <p id="rProbe" style="font-size:15px;margin:8px 0 0">แตะบนพื้นหรือบนระนาบสีในภาพ 3D เพื่ออ่านอุณหภูมิและความเร็วลมที่จุดนั้น</p>
     <h3 style="font-size:17px;margin-top:14px">อุณหภูมิ</h3><div id="rTmp" class="met"></div>
+    <h3 style="font-size:17px;margin-top:14px">ความสบายและคุณภาพอากาศ</h3><div id="rCmf" class="met"></div>
     <h3 style="font-size:17px;margin-top:14px">การกระจายลม</h3><div id="rMet"></div>
     <p class="note">ผล 3D คำนวณการไหลและอุณหภูมิตามเวลา (Navier–Stokes แบบกริดหยาบ + ความหนืดปั่นป่วนคงที่ + แรงลอยตัวของอากาศร้อน) แล้วเฉลี่ยช่วงที่คงตัว ผนังถือว่าไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก ระยะพุ่งของหน้ากากเป็นค่าประมาณจากสูตรทั่วไป ควรเทียบกับแคตตาล็อกผู้ผลิต และกริดหยาบกว่าโปรแกรม CFD เชิงพาณิชย์ ใช้ดูทิศทางลม จุดอับลม และเปรียบเทียบตำแหน่งหัวจ่ายได้ดี แต่ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
   </div>
@@ -400,7 +407,7 @@ function renderEd(){
    const size=x.shape==='round'?inp('d','Ø mm'):inp('w','กว้าง mm')+inp('h','สูง mm');
    return `<div class="card">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${sh}${size}${inp('L','ยาว m')}${inp('K','K ข้อต่อรวม')}</div><div class="res" id="r-${x.id}"></div></div>`;
   }
-  return `<div class="card t">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${inp('q','ลมตามแบบ CFM')}${inp('dp','ΔP ที่ลมตามแบบ Pa')}${inp('open','เปิดแดมเปอร์ %',1)}</div><div class="res" id="r-${x.id}"></div></div>`;
+  return `<div class="card t">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${inp('q','ลมตามแบบ CFM')}${inp('dp','ΔP ที่ลมตามแบบ Pa')}${inp('open','เปิดแดมเปอร์ %')}${inp('meas','ค่าวัดจริง CFM (ถ้ามี)')}</div><div class="res" id="r-${x.id}"></div></div>`;
  }).join('');
 }
 
@@ -449,13 +456,15 @@ function compute(){
  $('oMin').textContent=mn?`${mn.t.name} ${fmt(mn.p)}%`:'–';$('oMin').className=mn?cls(mn.p):'';
  const out=pc.filter(x=>cls(x.p)).length;$('oOut').textContent=`${out} จาก ${ts.length}`;$('oOut').className=out?'lo':'';
  const mx=Math.max(130,...pc.map(x=>x.p));
- $('bars').innerHTML=pc.map(({t,p})=>`<div class="bar"><span>${esc(t.name)}</span><div class="trk"><i class="${cls(p)}" style="width:${Math.min(100,p/mx*100)}%"></i><u style="left:${100/mx*100}%"></u></div><span class="${cls(p)}" style="text-align:right">${fmt(R.q[t.id])}</span></div>`).join('');
+ $('bars').innerHTML=pc.map(({t,p})=>`<div class="bar"><span>${esc(t.name)}</span><div class="trk"><i class="${cls(p)}" style="width:${Math.min(100,p/mx*100)}%"></i><u style="left:${100/mx*100}%"></u>${+t.meas>0&&t.q>0?`<em style="left:${Math.min(100,t.meas/t.q*100/mx*100)}%" title="ค่าวัดจริง"></em>`:''}</div><span class="${cls(p)}" style="text-align:right">${fmt(R.q[t.id])}</span></div>`).join('');
  const rows=[];
  S.items.forEach(x=>{const el=$('r-'+x.id);const q=R.q[x.id]||0;
   if(x.kind==='duct'){const{A}=geom(x),v=q*K2/A,dp=R.dp[x.id]||0,pm=x.L>0?dp/x.L:0;
    if(el)el.innerHTML=`<b>${fmt(q)} CFM</b> · ${fmt(v,1)} m/s · ΔP ${fmt(dp,1)} Pa`;
    rows.push(`<tr><td>${esc(x.name)}</td><td>${fmt(q)}</td><td class="${v>8?'warn':''}">${fmt(v,1)}</td><td>${fmt(v*196.85)}</td><td>${fmt(dp,1)}</td><td class="${pm>1.5?'warn':''}">${fmt(pm,2)}</td></tr>`)}
-  else if(el){const p=x.q>0?q/x.q*100:0;el.innerHTML=`<b class="${cls(p)}">${fmt(q)} CFM (${fmt(p)}%)</b> · ความดันที่จุดต่อ ${fmt(R.pin[x.id]||0,1)} Pa`}});
+  else if(el){const p=x.q>0?q/x.q*100:0,m=+x.meas||0,dv=m>0?(q-m)/m*100:0;el.innerHTML=`<b class="${cls(p)}">${fmt(q)} CFM (${fmt(p)}%)</b> · ความดันที่จุดต่อ ${fmt(R.pin[x.id]||0,1)} Pa${m>0?` · วัดจริง ${fmt(m)} CFM → จำลอง${dv>=0?'สูง':'ต่ำ'}กว่า <b class="${Math.abs(dv)>15?'lo':''}">${fmt(Math.abs(dv))}%</b>`:''}`}});
+ {const ms=ts.filter(t=>+t.meas>0);if(ms.length){const d=ms.map(t=>((R.q[t.id]||0)-t.meas)/t.meas*100),rms=Math.sqrt(d.reduce((a,b)=>a+b*b,0)/d.length),mxd=d.reduce((a,b)=>Math.abs(b)>Math.abs(a)?b:a,0);
+  $('measNote').innerHTML=`เทียบค่าวัดจริง ${ms.length} หัว: คลาดเคลื่อนเฉลี่ย (RMS) <b class="${rms>15?'lo':''}">±${fmt(rms)}%</b> · มากสุด ${fmt(mxd)}% ${rms>15?'· ลองตรวจขนาดท่อ ค่า K ข้อต่อ หรือ ΔP หัวจ่ายให้ตรงของจริง':'· ผลจำลองใกล้ของจริง'} · ◆ บนแถบ = ค่าวัดจริง`}else $('measNote').textContent=''}
  $('tb').innerHTML=rows.join('');
  document.querySelectorAll('.cv').forEach(e=>e.hidden=S.fan.mode!=='curve');document.querySelectorAll('.fx').forEach(e=>e.hidden=S.fan.mode==='curve');
  drawSch();drawFan();
@@ -622,8 +631,32 @@ if(!sb)gate('เชื่อมต่อระบบไม่ได้ ตรว
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>
+<div id="report" aria-hidden="true"></div>
+<style>
+#report{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff!important;color:#000!important;font-size:11pt}
+  body>*:not(#report){display:none!important}
+  #report{display:block!important;color:#111}
+  #report .rh{display:flex;gap:12px;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:10px}
+  #report .rh img{height:46px}#report h1{font-size:17pt;margin:0}#report .rh p{margin:2px 0 0;color:#444;font-size:10pt}
+  #report h2{font-size:13pt;margin:14px 0 6px;border-left:4px solid #1f5fbf;padding-left:8px;break-after:avoid}
+  #report p,#report li{font-size:10.5pt;line-height:1.5}
+  #report .rk{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:6px 0}
+  #report .rk div,#report .rm div{border:1px solid #ccc;border-radius:6px;padding:6px}
+  #report .rk b{display:block;font-size:14pt}#report .rk span,#report .rm span{font-size:9pt;color:#555;display:block}
+  #report .rm{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#report .rm b{display:block;font-size:12pt}#report .rm p{grid-column:1/-1}
+  #report figure{margin:8px 0;break-inside:avoid}#report figure img{width:100%;border:1px solid #ddd;border-radius:6px}#report img.plan{max-height:90mm;object-fit:contain;background:#fff}
+  #report figcaption{font-size:9pt;color:#555;text-align:center}
+  #report .r2c{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #report table{width:100%;border-collapse:collapse;font-size:9pt;break-inside:auto}#report th,#report td{border:1px solid #bbb;padding:3px 5px;text-align:left;white-space:normal}#report th{background:#eef2f6}
+  #report tr{break-inside:avoid}#report .lo{color:#c00}#report .hi{color:#1f5fbf}
+  #report .rf{margin-top:14px;font-size:9pt;color:#666;text-align:center}
+}
+</style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612212322"></script>
+<script src="room.js?v=202612212330"></script>
 </body>
 </html>
