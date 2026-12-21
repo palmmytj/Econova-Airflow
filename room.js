@@ -27,6 +27,7 @@ const ACT = {
 };
 const acAutoCfm = it => { const T = ACT[it.ak] || ACT.wall, b = +it.btu || 12000, ks = Object.keys(T.btu).map(Number).sort((a, c) => a - c);
   if (T.btu[b]) return T.btu[b]; const lo = ks.filter(k => k <= b).pop() ?? ks[0], hi = ks.find(k => k >= b) ?? ks[ks.length - 1]; return hi === lo ? T.btu[lo] * b / lo : T.btu[lo] + (T.btu[hi] - T.btu[lo]) * (b - lo) / (hi - lo); };
+const acTilt = it => it.tilt !== '' && it.tilt != null && isFinite(+it.tilt) ? +it.tilt : (it.ak === 'cf' ? 15 : 30);
 const acCfm = it => +it.cfm > 0 ? +it.cfm : Math.round(acAutoCfm(it));
 // อุณหภูมิลมออกจากคอยล์ที่โหลดเต็ม: ความเย็นส่วนที่เป็น sensible (SHR 0.75) ÷ (ρ·cp·Q)
 const acAutoTs = it => { const q = (+it.btu || 12000) * 0.2931 * 0.75, Q = acCfm(it) * 0.000471947, dT = q / (1.2 * 1005 * Math.max(0.02, Q)); return Math.max(10, Math.round(((+room().th.tset || 25) - dT) * 2) / 2); };
@@ -472,7 +473,7 @@ function props(onlyVals) {
     const custom = !T.slot && sel.size === 'custom' ? (T.mount === 'wall' ? inp('w', 'กว้าง m') + inp('hg', 'สูง m') : inp('w', 'กว้าง (X) m') + inp('d', 'ยาว (Z) m')) : '';
     const sides = T.blow ? [['x', 'ซ้าย −X'], ['X', 'ขวา +X'], ['z', 'บน −Z'], ['Z', 'ล่าง +Z']] : T.slot ? (sel.ax === 'z' ? [['x', 'ซ้าย −X'], ['X', 'ขวา +X']] : [['z', 'บน −Z'], ['Z', 'ล่าง +Z']]) : null;
     h = `<h3>หัวจ่ายลม</h3><div class="g">${selF('kind', 'ประเภทหน้ากาก', Object.entries(TYPES).map(([v, t]) => [v, t.n]), k)}${sizeF}${custom}
-      ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง (กึ่งกลาง) m') : ''}
+      ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง (กึ่งกลาง) m') + selF('tilt', 'มุมใบปรับทิศ', [[0, 'ตรง'], [-15, 'เงยขึ้น 15° (เกาะฝ้า)'], [15, 'ก้มลง 15°'], [30, 'ก้มลง 30°']], +sel.tilt || 0) : ''}
       ${selF('term', 'CFM มาจาก', [['', 'กรอกเอง'], ...terms().map(t => [t.id, 'หัว ' + t.name + ' จากระบบท่อ'])])}
       ${sel.term ? `<div><label>CFM (จากระบบท่อ)</label><input disabled value="${f1(supCfm(sel), 0)}"></div>` : inp('cfm', 'CFM')}
       ${inp('ts', 'อุณหภูมิลมจ่าย °C', 'ใช้ค่าห้อง ' + f1(room().th.ts, 1))}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
@@ -487,7 +488,7 @@ function props(onlyVals) {
       <div><label for="rp-btu2">หรือพิมพ์ BTU เอง</label><input id="rp-btu2" data-k="btu" type="number" inputmode="numeric" value="${esc(sel.btu ?? '')}"></div>
       ${inp('cfm', 'ลมออก CFM', 'อัตโนมัติ ' + auto)}${inp('ts', 'อุณหภูมิลมออก °C', 'อัตโนมัติ ' + f1(acAutoTs(sel), 1))}
       ${inp('oa', 'เติมอากาศภายนอกเข้าเครื่อง CFM')}
-      ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง m') : ''}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
+      ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง m') + selF('tilt', 'ทิศลมออก (บานสวิง)', [[0, 'ตรง 0°'], [10, 'เกือบตรง 10°'], [15, 'ก้มลง 15°'], [30, 'ก้มลง 30°'], [45, 'ก้มลงมาก 45°']], acTilt(sel)) : ''}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
       <p class="note" style="font-size:14px">ใช้คำนวณ: <b>${Q} CFM</b>${+sel.cfm > 0 ? ' (ค่าที่กรอกเอง)' : ' (ประมาณจาก BTU — แก้ได้ตาม datasheet หรือค่าวัดหน้างาน)'} · ลมออก ${f1(acTs(sel), 1)} °C · ดูดลมในห้องกลับ ${Q - oa} CFM${oa > 0 ? ` · <b>ทำให้ห้องเป็นบวก +${oa} CFM</b>` : ''}</p>
       <p class="note" style="font-size:13px">แอร์แยกส่วนทั่วไปเป่าลมออกเท่ากับที่ดูดกลับ จึงช่วยเรื่องทิศทางลมและความเย็น แต่ไม่เพิ่มแรงดันห้อง ถ้าเครื่องมีท่อเติมอากาศภายนอก (OA) ใส่ CFM ที่เติมไว้ ส่วนนั้นจะทำให้ห้องเป็นแรงดันบวก</p>`;
   } else if (sel.t === 'ret' || sel.t === 'exh') {
@@ -813,7 +814,7 @@ function runSim(quality) {
         acs.push({t: 'sup', x: +it.x, z: +it.z, w: it.w, d: it.d, mount: 'ceil', down: false, blow: 'xXzZ', hole, ak: 4 * 0.6 * it.w * 0.07, vf: 1, cfm: Q, ts, ac: 1, acAuto: auto},
           {t: 'ret', pos: 'ceil', x: +it.x, z: +it.z, w: hole, d: hole, fix: Q - oa, ac: 1}); }
       else { const my = +it.my || 2.3, cf = it.ak === 'cf', hs = cf ? 0.12 : 0.08;
-        acs.push({t: 'sup', x: +it.x, z: +it.z, w: it.w, d: it.w, hg: hs, my, mount: 'wall', down: false, blow: '', ak: it.w * hs * 0.85, vf: 1, cfm: Q, ts, ac: 1, acAuto: auto, iw: iwA},
+        acs.push({t: 'sup', x: +it.x, z: +it.z, w: it.w, d: it.w, hg: hs, my, mount: 'wall', down: false, blow: '', ak: it.w * hs * 0.85, vf: 1, cfm: Q, ts, ac: 1, acAuto: auto, iw: iwA, tilt: acTilt(it)},
           {t: 'ret', pos: 'high', x: +it.x, z: +it.z, w: it.w, hg: 0.12, iw: iwA, yc: Math.min(r.H - 0.08, Math.max(0.2, cf ? my - 0.2 : my + 0.2)), fix: Q - oa, ac: 1}); } }
     const items = r.items.filter(it => it.t !== 'ac').map(it => {
       if (it.t === 'void') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: r.H + 1, q: 0};
@@ -821,7 +822,7 @@ function runSim(quality) {
       if (it.t !== 'sup') return Object.assign({}, it, onWall(it) ? {iw: wallInfo(it, r).iw} : {});
       const T = TYPES[kindOf(it)], inf = supInfo(it);
       return {t: 'sup', x: +it.x, z: +it.z, w: +it.w, d: +it.d || +it.w, hg: +it.hg || 0.2, my: +it.my || Math.max(0.5, r.H - 0.4), mount: T.mount, down: !!T.down,
-        blow: T.down || T.mount === 'wall' ? '' : (T.blow || T.slot ? (it.blow || 'xXzZ') : 'xXzZ'), ak: inf.ak, vf: T.vf || 1, cfm: supCfm(it), ts: supTs(it), iw: T.mount === 'wall' ? wallInfo(it, r).iw : null};
+        blow: T.down || T.mount === 'wall' ? '' : (T.blow || T.slot ? (it.blow || 'xXzZ') : 'xXzZ'), ak: inf.ak, vf: T.vf || 1, cfm: supCfm(it), ts: supTs(it), iw: T.mount === 'wall' ? wallInfo(it, r).iw : null, tilt: T.mount === 'wall' ? +it.tilt || 0 : 0};
     });
     if (worker) worker.terminate();
     worker = new Worker('sim.js?v=' + VER);
@@ -1252,20 +1253,8 @@ async function doRun(quiet) {
       [f1(c.ageOcc / 60, 1) + ' นาที', `อายุอากาศเฉลี่ยโซนคน (ค่าระบาย ${f1(c.tauN / 60, 1)} นาที)`, ''],
       [f1(c.eff * 100, 0) + '%', 'ประสิทธิภาพการเปลี่ยนอากาศ (ผสมดี 50%, แทนที่ > 50%)', c.eff >= 0.45 ? '' : 'hi']
     ].map(([b, s, k]) => `<div><b class="${k}">${b}</b><span>${s}</span></div>`).join('') + `<p class="note" style="grid-column:1/-1;margin:0">คำนวณที่ ${f1(c.met, 1)} met · ${f1(c.clo, 1)} clo · ความชื้น ${f1(c.rh, 0)}% · อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ (ISO 7730, ASHRAE 55)</p>`;
-    { const P = PRESETS[F.r.preset], th = F.r.th, rows = [];
-      const chk = (ok, label, val) => rows.push(`<li class="${ok ? '' : 'lo'}"><b>${ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${label} <span class="note">(${val})</span></li>`);
-      const acsI = F.r.items.filter(i => i.t === 'ac'), vol = F.r.W * F.r.L * F.r.H, qac = acsI.reduce((a, i) => a + acCfm(i), 0), clean = P && /14644|170/.test(P.std);
-      const achX = clean && qac ? Math.max(0, F.Qs / CFM - qac) * 1.699 / vol : m.ach, oaT = (+th.oa || 0) + acsI.reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
-      if (P) { chk(achX >= P.ach, `อัตราเปลี่ยนอากาศ ≥ ${P.ach} ACH${clean && qac ? ' (ไม่นับลมหมุนเวียนของแอร์ เพราะไม่ผ่านแผ่นกรองของระบบ)' : ''}`, f1(achX, 1) + ' ACH');
-        if (P.rp) { const need = (P.rp * (+th.people || 0) + P.ra * F.r.W * F.r.L) * 2.119; chk(oaT >= need, `อากาศภายนอก (OA) ≥ ${f1(need, 0)} CFM — ASHRAE 62.1: ${P.rp} L/s ต่อคน + ${P.ra} L/s ต่อ m²`, f1(oaT, 0) + ' CFM'); }
-        if (P.oach) { const need = P.oach * vol / 1.699; chk(oaT >= need, `อากาศภายนอก (OA) ≥ ${P.oach} ACH = ${f1(need, 0)} CFM (ASHRAE 170)`, f1(oaT, 0) + ' CFM'); } chk(m.tocc >= P.tr[0] && m.tocc <= P.tr[1], `อุณหภูมิโซนคน ${P.tr[0]}–${P.tr[1]} °C`, f1(m.tocc, 1) + ' °C');
-        if (P.rhr) chk(c.rh >= P.rhr[0] && c.rh <= P.rhr[1], `ความชื้น ${P.rhr[0]}–${P.rhr[1]}%`, f1(c.rh, 0) + '%');
-        const pr = m.press; if (pr && pr.on && pr.rooms.length && (P.down || /14644|170/.test(P.std))) { const need = /14644/.test(P.std) ? 5 : 2.5, mn = Math.min(...pr.rooms.filter(o => !o.fixed).map(o => o.p)); chk(mn >= need, `แรงดันห้องเป็นบวกอย่างน้อย +${need} Pa (${/14644/.test(P.std) ? 'ISO 14644-4 แนะนำ 5–20 Pa' : 'ASHRAE 170'})`, f1(mn, 1) + ' Pa'); }
-        if (P.adpi) chk(c.adpi >= 0.8, 'ADPI ≥ 80%', f1(c.adpi * 100, 0) + '%');
-        if (P.down) chk(F.r.items.some(i => i.t === 'sup' && TYPES[kindOf(i)].down), 'มีหัวจ่ายแบบลงตรง (HEPA/laminar) เหนือพื้นที่ทำงาน', 'ตรวจจากชนิดหน้ากาก'); }
-      chk(Math.abs(c.pmv) <= 0.5, 'PMV −0.5 ถึง +0.5 (ISO 7730 ระดับ B)', f1(c.pmv, 2)); chk(c.drBad <= 0.2, 'พื้นที่ลมโกรก DR > 20% ไม่เกิน 20%', f1(c.drBad * 100, 0) + '%');
-      chk(m.grad <= 3, 'ความต่างอุณหภูมิศีรษะ–พื้น ≤ 3 °C (ASHRAE 55)', f1(m.grad, 1) + ' °C');
-      $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.join('')}</ul>`; $('rStd').hidden = false; }
+    { const {P, rows} = stdChecks(F);
+      $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.map(o => `<li class="${o.ok ? '' : 'lo'}"><b>${o.ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${o.label} <span class="note">(${o.val})</span></li>`).join('')}</ul>${rows.some(o => !o.ok) ? '<p class="note" style="margin:6px 0 0">กด "แก้ให้ผ่านเกณฑ์" ให้ระบบปรับแก้ให้อัตโนมัติ</p>' : ''}`; $('rStd').hidden = false; }
     $('rMet').innerHTML = [
       [f1(F.Qs / CFM, 0) + ' CFM', 'ลมจ่ายรวม'], [`${f1(m.qr, 0)} / ${f1(m.qe, 0)}`, 'ลมกลับ / ลมดูดทิ้ง (CFM)'], [f1(m.ach, 1), 'อัตราเปลี่ยนอากาศ ACH (ครั้ง/ชม.)'],
       [f1(m.mean, 2) + ' m/s', 'ความเร็วเฉลี่ยโซนคน 0.1–1.8 ม.'], [f1(m.still * 100, 0) + '%', 'โซนคนที่ลมนิ่ง < 0.05 m/s'],
@@ -1278,6 +1267,23 @@ async function doRun(quiet) {
   } catch (err) { const m = err.message || String(err); $('rMsg').textContent = m; $('rMsg2').textContent = '⚠ ' + m; $('rMsg2').className = 'lo'; console.error(err); $('rRun').disabled = false; if (quiet) throw err; }
 }
 $('rRun').addEventListener('click', () => doRun());
+// รายการตรวจตามมาตรฐาน (ใช้ทั้งแสดงผลและปุ่มแก้ให้ผ่าน)
+function stdChecks(F) {
+  const m = F.met, c = F.cmf, P = PRESETS[F.r.preset], th = F.r.th, rows = [], chk = (k, ok, label, val, x) => rows.push(Object.assign({k, ok, label, val}, x || {}));
+  const acsI = F.r.items.filter(i => i.t === 'ac'), vol = F.r.W * F.r.L * F.r.H, qac = acsI.reduce((a, i) => a + acCfm(i), 0), clean = P && /14644|170/.test(P.std);
+  const achX = clean && qac ? Math.max(0, F.Qs / CFM - qac) * 1.699 / vol : m.ach, oaT = (+th.oa || 0) + acsI.reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
+  if (P) { chk('ach', achX >= P.ach, `อัตราเปลี่ยนอากาศ ≥ ${P.ach} ACH${clean && qac ? ' (ไม่นับลมหมุนเวียนของแอร์ เพราะไม่ผ่านแผ่นกรองของระบบ)' : ''}`, f1(achX, 1) + ' ACH', {need: P.ach * vol / 1.699, have: achX * vol / 1.699});
+    if (P.rp) { const need = (P.rp * (+th.people || 0) + P.ra * F.r.W * F.r.L) * 2.119; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${f1(need, 0)} CFM — ASHRAE 62.1: ${P.rp} L/s ต่อคน + ${P.ra} L/s ต่อ m²`, f1(oaT, 0) + ' CFM', {need}); }
+    if (P.oach) { const need = P.oach * vol / 1.699; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${P.oach} ACH = ${f1(need, 0)} CFM (ASHRAE 170)`, f1(oaT, 0) + ' CFM', {need}); }
+    chk('temp', m.tocc >= P.tr[0] && m.tocc <= P.tr[1], `อุณหภูมิโซนคน ${P.tr[0]}–${P.tr[1]} °C`, f1(m.tocc, 1) + ' °C');
+    if (P.rhr) chk('rh', c.rh >= P.rhr[0] && c.rh <= P.rhr[1], `ความชื้น ${P.rhr[0]}–${P.rhr[1]}%`, f1(c.rh, 0) + '%');
+    const pr = m.press; if (pr && pr.on && pr.rooms.length && (P.down || /14644|170/.test(P.std))) { const need = /14644/.test(P.std) ? 5 : 2.5, ps = pr.rooms.filter(o => !o.fixed).map(o => o.p), mn = Math.min(...ps), mx = Math.max(...ps); chk('press', mn >= need && mx <= 30, `แรงดันห้องเป็นบวก +${need} ถึง +30 Pa (${/14644/.test(P.std) ? 'ISO 14644-4 แนะนำ 5–20 Pa' : 'ASHRAE 170'} · เกิน 30 Pa ประตูเปิดยาก)`, mn === mx ? f1(mn, 1) + ' Pa' : `${f1(mn, 1)} ถึง ${f1(mx, 1)} Pa`, {need}); }
+    if (P.adpi) chk('adpi', c.adpi >= 0.8, 'ADPI ≥ 80%', f1(c.adpi * 100, 0) + '%');
+    if (P.down) chk('down', F.r.items.some(i => i.t === 'sup' && TYPES[kindOf(i)].down), 'มีหัวจ่ายแบบลงตรง (HEPA/laminar) เหนือพื้นที่ทำงาน', 'ตรวจจากชนิดหน้ากาก'); }
+  chk('pmv', Math.abs(c.pmv) <= 0.5, 'PMV −0.5 ถึง +0.5 (ISO 7730 ระดับ B)', f1(c.pmv, 2)); if (!(P && /14644/.test(P.std))) chk('dr', c.drBad <= 0.2, 'พื้นที่ลมโกรก DR > 20% ไม่เกิน 20%', f1(c.drBad * 100, 0) + '%');
+  chk('grad', m.grad <= 3, 'ความต่างอุณหภูมิศีรษะ–พื้น ≤ 3 °C (ASHRAE 55)', f1(m.grad, 1) + ' °C');
+  return {P, rows};
+}
 function pressUI(F) {
   const pr = F.met.press, el = $('rPress'); $('rPressW').hidden = !(pr && pr.on); if (!pr || !pr.on) { el.innerHTML = ''; return; }
   const rows = pr.rooms.map((o, n) => `<tr><td>ห้อง ${n + 1}<br><small class="note">X ${f1(o.x0, 1)}–${f1(o.x1, 1)} · Z ${f1(o.z0, 1)}–${f1(o.z1, 1)}</small></td><td><b class="${o.p < -0.5 ? 'lo' : ''}">${o.fixed ? 'อ้างอิง 0' : (o.p >= 0 ? '+' : '') + f1(o.p, 1)} Pa</b></td><td>${f1(o.extra, 0)}</td><td>${f1(o.leak, 0)}${o.open ? ` · โซน ${f1(o.open, 0)}` : ''}</td></tr>`).join('');
@@ -1352,6 +1358,114 @@ async function autoTune() {
   btn.disabled = false;
 }
 $('rAuto').addEventListener('click', autoTune);
+
+// ระยะจากขอบหน้ากากถึงผนัง/พื้นที่นอกห้องในทิศ x, X, z, Z (ใช้ปิดด้านที่พ่นชนผนัง ตามหลักการติดตั้งจริง)
+function wallGap(it, dir, r) {
+  const ax = dir.toLowerCase() === 'x', sg = dir === dir.toUpperCase() ? 1 : -1, c0 = ax ? it.x : it.z, half = (ax ? it.w : it.d) / 2, o = ax ? it.z : it.x;
+  let best = sg > 0 ? (ax ? r.W : r.L) - (c0 + half) : c0 - half;
+  for (const w of r.items) {
+    if (w.t === 'wall' && !(+w.h > 0 && +w.h < r.H - 0.3)) { const hor = wallHor(w); if (hor === ax) continue; const p = hor ? w.z1 : w.x1, lo = hor ? Math.min(w.x1, w.x2) : Math.min(w.z1, w.z2), hi = hor ? Math.max(w.x1, w.x2) : Math.max(w.z1, w.z2);
+      if (o < lo || o > hi) continue; const d = (p - c0) * sg - half; if (d >= -0.01 && d < best) best = d; }
+    if (w.t === 'void') { const lo = ax ? w.z - w.d / 2 : w.x - w.w / 2, hi = ax ? w.z + w.d / 2 : w.x + w.w / 2; if (o < lo || o > hi) continue;
+      const near = sg > 0 ? (ax ? w.x - w.w / 2 : w.z - w.d / 2) : (ax ? w.x + w.w / 2 : w.z + w.d / 2), d = (near - c0) * sg - half; if (d >= -0.01 && d < best) best = d; } }
+  return best;
+}
+// ---------- แก้ให้ผ่านเกณฑ์ (ปรับค่าตั้งอัตโนมัติจนผ่านมาตรฐานของชนิดห้อง) ----------
+async function fixPass() {
+  const r = room(), RHO = 1.2, CP = 1005, tset = +r.th.tset || 25, btn = $('rFix'), P = PRESETS[r.preset], log = [];
+  const st = msg => { $('rMsg2').textContent = msg; $('rMsg2').className = 'note'; };
+  const sups = () => r.items.filter(i => i.t === 'sup' && supCfm(i) > 0), free = () => sups().filter(i => !i.term), acs = () => r.items.filter(i => i.t === 'ac');
+  if (!sups().length && !acs().length) { $('rMsg2').textContent = 'ยังไม่มีหัวจ่ายหรือแอร์ในห้อง'; $('rMsg2').className = 'lo'; return; }
+  const h0 = hist.length, s0 = snapNow(); btn.disabled = true; $('rAuto').disabled = true;
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v)), vlim = it => kindOf(it) === 'nozzle' ? 12 : TYPES[kindOf(it)].mount === 'wall' ? 5 : 4;
+  const sizeFor = (it, fac) => { const T = TYPES[kindOf(it)]; if (!T.sizes) return null; for (const z of T.sizes) { const p = parseSize(z), tmp = Object.assign({}, it, {size: z, w: p.w, d: p.d, hg: p.d, round: p.round ? 1 : 0}); if (supInfo(tmp).v0 <= vlim(it) * fac) return z; } return T.sizes[T.sizes.length - 1]; };
+  try {
+    st('แก้ให้ผ่านเกณฑ์: ตรวจสภาพปัจจุบัน…');
+    let F = await doRun(true); const before = stdChecks(F).rows, b0 = {tocc: F.met.tocc, pmv: F.cmf.pmv, cfm: F.Qs / CFM, ts: +r.th.ts};
+    let best = {n: before.filter(o => !o.ok).length, js: snapNow()}, drStep = 0, swirl = false, relaid = false, lastN = best.n, stall = 0;
+    const trimSides = () => { let n = 0; for (const i of sups()) { const T = TYPES[kindOf(i)]; if (!T.blow || T.mount !== 'ceil') continue;
+      const cur = i.blow || 'xXzZ', gaps = ['x', 'X', 'z', 'Z'].map(d => [d, wallGap(i, d, r)]);
+      let keep = gaps.filter(([d, g]) => cur.includes(d) && g >= 0.6).map(([d]) => d);
+      if (keep.length < 2) keep = gaps.filter(([d]) => cur.includes(d)).sort((a, b) => b[1] - a[1]).slice(0, Math.min(2, cur.length)).map(([d]) => d);
+      const nb = ['x', 'X', 'z', 'Z'].filter(d => keep.includes(d)).join(''); if (nb && nb !== cur) { i.blow = nb; n++; } } return n; };
+    for (let it = 1; it <= 8; it++) {
+      const rows = stdChecks(F).rows, get = k => rows.find(o => o.k === k), fail = k => { const o = get(k); return o && !o.ok; }, nf = rows.filter(o => !o.ok).length;
+      if (nf < best.n) best = {n: nf, js: snapNow()}; if (!nf) break;
+      if (nf >= lastN && it > 1) stall++; else stall = 0; lastN = nf; if (stall >= 4) break;
+      const m = F.met, c = F.cmf, acts = [], clean = P && /14644|170/.test(P.std);
+      if (it === 1) { const n = trimSides(); if (n) acts.push(`ปิดด้านพ่นลมที่ชนผนังใกล้กว่า 0.6 ม. ของหน้ากาก ${n} หัว (ให้ลมไม่กระแทกผนังแล้วตกใส่คน)`); }
+      const pmvT = c.pmv < -0.5 ? (-0.5 - c.pmv) * 2.5 : c.pmv > 0.5 ? -(c.pmv - 0.5) * 2.5 : 0, eT = cl((tset - m.tocc) + pmvT, -4, 4);
+      const qAc = acs().reduce((a, i) => a + acCfm(i), 0) * CFM, capAc = acs().reduce((a, i) => a + RHO * CP * acCfm(i) * CFM * Math.max(0, tset - acTs(i)), 0);
+      const cold = m.tocc < tset - 0.6 || c.pmv < -0.5, warm = m.tocc > tset + 0.6 || c.pmv > 0.5, drafty = fail('dr') || fail('adpi');
+      // 1) อากาศภายนอกตามมาตรฐาน
+      if (fail('oa')) { const acOa = acs().reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0), v = Math.ceil(Math.max(0, get('oa').need - acOa) / 5) * 5;
+        if (v !== +r.th.oa) { r.th.oa = v; acts.push(`ตั้งอากาศภายนอก (OA) ${v} CFM ตาม ${P.rp ? 'ASHRAE 62.1' : 'ASHRAE 170'} (ระบบ AHU/พัดลมเติมอากาศต้องเติมได้จริง)`); } }
+      // 2) แอร์: ขนาด BTU และความแรงลม
+      for (const a of acs()) { const T = ACT[a.ak] || ACT.wall, ks = Object.keys(T.btu).map(Number).sort((x, y) => x - y);
+        if (warm && !sups().length) { const nb = ks.find(k => k > +a.btu); if (nb) { a.btu = nb; derive(a, 'btu'); acts.push(`เพิ่มขนาดแอร์เป็น ${nb.toLocaleString('en-US')} BTU`); } }
+        if (cold && a.ts !== '' && +a.ts > 0) { a.ts = ''; acts.push('ให้แอร์ทำงานตามเทอร์โมสตัท (ยกเลิกอุณหภูมิลมออกที่กรอกไว้)'); }
+        if ((fail('dr') || fail('adpi') || fail('grad')) && T.mount === 'wall' && acTilt(a) > 10) { a.tilt = 10; acts.push(`ปรับบานสวิงแอร์ ${f1(+a.btu / 1000, 0)}k ให้ลมออกเกือบแนวนอน (ลมเย็นไม่พุ่งใส่คนโดยตรง)`); }
+        else if (fail('dr') && !warm) { const cur = acCfm(a), lo = Math.round(acAutoCfm(a) * 0.6); if (cur > lo) { a.cfm = Math.max(lo, Math.round(cur * 0.85 / 5) * 5); acts.push(`ลดความแรงพัดลมแอร์ ${f1(+a.btu / 1000, 0)}k เป็น ${a.cfm} CFM เพื่อลดลมโกรก`); } } }
+      // 3) หัวจ่าย: ปริมาณลมและอุณหภูมิลมจ่ายจากสมดุลพลังงาน
+      const fs = free();
+      if (fs.length) {
+        const fixedQ = sups().filter(i => i.term).reduce((a, i) => a + supCfm(i), 0) * CFM, curFree = fs.reduce((a, i) => a + +i.cfm, 0) * CFM;
+        const loadS = Math.max(m.load * 0.15, m.load - capAc), dT = drafty ? 8 : 10;
+        const achNeed = get('ach') ? Math.max(0, get('ach').need * CFM - (clean ? 0 : qAc)) : 0;
+        const Qt = Math.max(loadS / (RHO * CP * dT), achNeed * 1.03, (fixedQ + curFree) * 0.3);
+        const achDrv = fail('ach') || (achNeed > 0 && achNeed * 1.03 >= loadS / (RHO * CP * dT)), k = cl((Qt - fixedQ) / Math.max(1e-4, curFree), 0.35, fail('ach') ? 2.2 : 1.6);
+        if (Math.abs(k - 1) > 0.05 && !(cold && k > 1 && !fail('ach')) && !(warm && k < 1 && !fail('ach'))) { fs.forEach(i => { i.cfm = Math.max(20, Math.round(i.cfm * k / 5) * 5); });
+          acts.push(`${k < 1 ? 'ลด' : 'เพิ่ม'}ลมจ่ายหัวที่กรอกเอง ×${f1(k, 2)} (รวม ${f1((fixedQ + curFree) / CFM, 0)} → ${f1(fixedQ / CFM + fs.reduce((a, i) => a + +i.cfm, 0), 0)} CFM)`); }
+        const Qn = fixedQ + fs.reduce((a, i) => a + +i.cfm, 0) * CFM, ts0 = +r.th.ts || 14;
+        let ts = Math.abs(k - 1) > 0.05 ? tset - loadS / (RHO * CP * Qn) - 0.3 + pmvT * 0.5 : ts0 + 0.85 * eT;
+        // ช่วงที่คอยล์เย็นทำได้จริง: 12.5–18 °C (ห้องที่ลมเยอะเพราะ ACH เช่นคลีนรูม ลมจ่ายอุ่นได้ถึง tset − 1.5)
+        ts = Math.round(cl(ts, Math.max(12.5, tset - 12), achDrv ? tset - 1.5 : Math.min(18, tset - 3)) * 2) / 2;
+        if (Math.abs(ts - ts0) >= 0.5) { r.th.ts = ts; r.items.forEach(i => { if (i.t === 'sup') i.ts = ''; }); acts.push(`ตั้งอุณหภูมิลมจ่าย ${f1(ts0, 1)} → ${f1(ts, 1)} °C`); }
+      } else if (sups().length && (cold || warm)) acts.push('หัวจ่ายทุกหัวผูกกับระบบท่อ จึงไม่ปรับ CFM ให้ (ปรับที่ระบบท่อแทน)');
+      // 4) ลมโกรก / ADPI: ขยายหน้ากาก แล้วเปลี่ยนเป็น swirl
+      if (drafty && fs.length) { drStep++;
+        let n = 0; for (const i of sups()) { const z = sizeFor(i, cl(0.85 - 0.15 * drStep, 0.4, 0.85)); if (z && z !== i.size) { i.size = z; derive(i, 'size'); n++; } }
+        if (n) acts.push(`ขยายหน้ากาก ${n} หัว ให้ลมออกช้าลง`);
+        let g = 0; for (const i of sups()) if (TYPES[kindOf(i)].mount === 'wall' && kindOf(i) === 'grille' && (+i.my || 0) > r.H - 0.7 && +i.tilt !== -15) { i.tilt = -15; g++; }
+        if (g) acts.push(`ตั้งใบปรับทิศหน้ากากติดผนัง ${g} หัว ให้เงยขึ้น 15° ลมเกาะฝ้าแล้วค่อยกระจายลง`);
+        // หัวจ่ายน้อยเกินพื้นที่: จัดหัวจ่ายฝ้าใหม่เป็นตารางระยะห่างตามจริง (ราว 3–3.5 ม.) แบ่ง CFM เท่ากัน
+        const ce = sups().filter(i => TYPES[kindOf(i)].mount === 'ceil'), nNeed = Math.ceil(r.W * r.L / 12);
+        if (drStep >= 3 && !relaid && ce.length && ce.length === sups().length && ce.every(i => !i.term) && ce.length < nNeed) {
+          const nx2 = Math.max(1, Math.round(Math.sqrt(nNeed * r.W / r.L))), nz2 = Math.max(1, Math.ceil(nNeed / nx2)), pts = [];
+          for (let a = 0; a < nx2; a++) for (let b = 0; b < nz2; b++) { const p = {x: snap(r.W * (a + .5) / nx2), z: snap(r.L * (b + .5) / nz2), w: 0.6, d: 0.6};
+            if (r.items.some(o => (o.t === 'void' || o.t === 'obs' && +o.h > r.H - 0.3) && Math.abs(p.x - o.x) < o.w / 2 + 0.4 && Math.abs(p.z - o.z) < o.d / 2 + 0.4)) continue;
+            if (r.items.some(w => w.t === 'wall' && segDist(p, w).d < 0.5)) continue; pts.push(p); }
+          if (pts.length > ce.length) { const tot = ce.reduce((a, i) => a + +i.cfm, 0), proto = ce[0];
+            r.items = r.items.filter(i => !ce.includes(i));
+            pts.forEach((p, n) => { const it2 = JSON.parse(JSON.stringify(proto)); Object.assign(it2, {id: nid('s'), x: p.x, z: p.z, cfm: Math.round(tot / pts.length / 5) * 5, blow: 'xXzZ'}); derive(it2, 'size'); const z = sizeFor(it2, 0.7); if (z) { it2.size = z; derive(it2, 'size'); } r.items.push(it2); });
+            relaid = true; trimSides(); acts.push(`จัดหัวจ่ายฝ้าใหม่ ${ce.length} → ${pts.length} หัว เป็นตารางระยะห่างราว ${f1(r.W / nx2, 1)} × ${f1(r.L / nz2, 1)} ม. แบ่งลมเท่ากัน`); } }
+        if ((drStep >= 2 || !n) && !swirl) { let q = 0; for (const i of sups()) if (['sq', 'round'].includes(kindOf(i))) { i.kind = 'swirl'; derive(i, 'kind'); const z = sizeFor(i, 0.7); if (z) { i.size = z; derive(i, 'size'); } q++; }
+          swirl = true; if (q) acts.push(`เปลี่ยนหน้ากากฝ้า ${q} หัวเป็นแบบ swirl (ลมผสมเร็ว ลดลมโกรก)`); } }
+      // 5) แรงดันห้อง: ตั้ง CFM ลมกลับให้ห้องเป็นบวกตามเป้า
+      if (fail('press')) { const pr = m.press, A = pr.rooms.reduce((a, o) => a + o.area, 0), tgt = get('press').need * 2, off = 0.61 * A * Math.sqrt(2 * tgt / 1.2) / CFM;
+        const rets = r.items.filter(i => i.t === 'ret'), qExh = r.items.filter(i => i.t === 'exh').reduce((a, i) => a + (+i.cfm || 0), 0), qS = sups().reduce((a, i) => a + supCfm(i), 0) + acs().reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
+        if (rets.length) { const tot = Math.max(0, qS - qExh - off), w = rets.map(i => +i.cfm > 0 ? +i.cfm : 1), ws = w.reduce((a, b) => a + b, 0);
+          rets.forEach((i, n) => { i.cfm = Math.max(0, Math.round(tot * w[n] / ws / 5) * 5); }); acts.push(`ตั้งลมกลับรวม ${f1(tot, 0)} CFM ให้ลมเกิน ${f1(off, 0)} CFM ห้องเป็นบวกประมาณ +${tgt} Pa`); } }
+      if (!acts.length) break;
+      log.push(`<b>รอบ ${it}</b>: ` + acts.map(esc).join(' · '));
+      syncRoom(); save(); draw(); props();
+      st(`แก้ให้ผ่านเกณฑ์: จำลองรอบที่ ${it}…`); F = await doRun(true);
+    }
+    let after = stdChecks(F).rows;
+    if (after.filter(o => !o.ok).length > best.n) { restoreRoom(best.js); st('แก้ให้ผ่านเกณฑ์: ใช้ชุดค่าที่ดีที่สุดแล้วจำลองซ้ำ…'); F = await doRun(true); after = stdChecks(F).rows; }
+    const nS = r0().items.filter(i => i.t === 'sup').length, nNeed = Math.max(1, Math.ceil(r0().W * r0().L / 12)), few = nS && nS < nNeed ? ` (ห้องนี้ควรมีหัวจ่ายประมาณ ${nNeed} หัว ระยะห่างราว 3–3.5 ม. ตอนนี้มี ${nS} หัว)` : '';
+    const left = after.filter(o => !o.ok), hint = {rh: 'ความชื้นขึ้นกับคอยล์เย็นและอากาศที่รั่วเข้า ลองลดอุณหภูมิลมจ่ายหรือเติม OA ที่ผ่านการลดความชื้น', grad: 'ลองใช้หน้ากากที่พ่นลมลงมากขึ้น หรือเพิ่มลมกลับระดับต่ำ', down: 'ต้องเปลี่ยนหัวจ่ายเหนือพื้นที่ทำงานเป็น HEPA/laminar เอง', press: 'ตรวจว่าเลือก "ความรั่วของห้อง" แล้ว และมีช่องลมกลับที่กำหนด CFM ได้', temp: 'แอร์/ลมจ่ายอาจไม่พอกับความร้อน ลองเพิ่มหัวจ่ายหรือแอร์', pmv: 'ตรวจกิจกรรม (met) และเสื้อผ้า (clo) ให้ตรงกับคนใช้ห้องจริง', dr: 'ย้ายหัวจ่าย/แอร์ให้พ้นตำแหน่งที่คนนั่ง' + few, adpi: (r0().items.some(i => i.t === 'sup') ? 'กระจายหัวจ่ายให้ทั่วห้องมากขึ้น' + few : 'แอร์เครื่องเดียวกระจายลมไม่ทั่ว ลองติดแอร์ที่ผนังด้านยาวให้เป่าตามความยาวห้อง หรือแบ่งเป็น 2 เครื่องเล็ก'), ach: 'เพิ่มจำนวนหัวจ่าย' + few, oa: 'ต้องมีระบบเติมอากาศภายนอก'};
+    const mark = o => o ? (o.ok ? '<b>✓</b>' : '<b class="lo">✗</b>') : '–';
+    $('rAutoLog').innerHTML = `<b>${left.length ? `แก้แล้ว ยังเหลือ ${left.length} ข้อที่ยังไม่ผ่าน` : 'ผ่านเกณฑ์ครบทุกข้อแล้ว'}</b>
+      <table class="stack"><thead><tr><th>เกณฑ์</th><th>ก่อน</th><th>หลัง</th></tr></thead><tbody>${after.map(o => { const b = before.find(x => x.k === o.k && x.label === o.label) || before.find(x => x.k === o.k); return `<tr><td>${o.label}</td><td>${mark(b)} ${b ? b.val : ''}</td><td>${mark(o)} ${o.val}</td></tr>`; }).join('')}</tbody></table>
+      <ul>${log.map(l => `<li>${l}</li>`).join('') || '<li>ไม่มีค่าที่ต้องปรับ</li>'}${left.map(o => `<li><b>ยังไม่ผ่าน:</b> ${esc(o.label.split(' (')[0])} — ${esc(hint[o.k] || 'ปรับเพิ่มเติมเอง')}</li>`).join('')}</ul>
+      <p class="note">ค่าที่ระบบเปลี่ยนให้แก้กลับได้ทั้งหมดด้วยปุ่ม "↶ ย้อน" ครั้งเดียว</p>`;
+    $('rAutoLog').hidden = false; st(left.length ? `แก้ให้ผ่านเกณฑ์เสร็จ: ยังเหลือ ${left.length} ข้อ ดูสรุปด้านล่างปุ่ม` : 'แก้ให้ผ่านเกณฑ์เสร็จ: ผ่านครบทุกข้อ'); $('rAutoLog').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center'});
+  } catch (e) { $('rMsg2').textContent = '⚠ ' + (e.message || e); $('rMsg2').className = 'lo'; }
+  if (snapNow() !== s0) { hist.length = h0; hist.push(s0); fut = []; lastSnap = snapNow(); undoUI(); }
+  btn.disabled = false; $('rAuto').disabled = false;
+}
+$('rFix').addEventListener('click', fixPass);
 $('rSlice').addEventListener('change', updateSlice);
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (R3 && R3.F) setView(b.dataset.view); else { document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (R3) R3.mode = b.dataset.view; else pendingView = b.dataset.view; } }));
 $('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });

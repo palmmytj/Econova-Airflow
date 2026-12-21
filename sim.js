@@ -87,7 +87,11 @@ function run(d, prog) {
         for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (!solid[C(i, j, ws.ic)]) faces.push(['W', IW(i, j, ws.f), IW(i, j, ws.f2), C(i, j, ws.ic)]); }
       if (!faces.length) throw new Error(`หัวจ่ายติดผนังที่ X ${s.x.toFixed(1)} Z ${s.z.toFixed(1)} ถูกผนังหรือสิ่งกีดขวางบังทั้งหมด ย้ายตำแหน่งหน่อย`);
       const Ag = faces.length * (faces[0][0] === 'U' ? hy * hz : hx * hy), vin = Q / Ag, sg = ws.sg, g = vg(Q, Vr, Ag);
-      for (const [t, id, id2, c] of faces) { usedF.add(t + id); if (t === 'U') { U[id] = sg * vin; forceU.push(id2, sg * g); } else { Wv[id] = sg * vin; forceW.push(id2, sg * g); } tfix.push(c, Ts); }
+      // มุมบานสวิง/ใบปรับทิศ: + = ก้มลง, − = เงยขึ้น (แรงพุ่งแยกเป็นแนวนอน cos และแนวตั้ง sin)
+      const tl = (+s.tilt || 0) * Math.PI / 180, gh = g * Math.cos(tl), gvv = g * Math.sin(tl);
+      for (const [t, id, id2, c] of faces) { usedF.add(t + id); if (t === 'U') { U[id] = sg * vin; forceU.push(id2, sg * gh); } else { Wv[id] = sg * vin; forceW.push(id2, sg * gh); } tfix.push(c, Ts);
+        if (Math.abs(gvv) > 1e-6) { const ci = c % nx, cj = ((c / nx) | 0) % ny, ck = (c / (nx * ny)) | 0;
+          if (gvv > 0 && cj > 0 && !solid[C(ci, cj - 1, ck)]) forceV.push(IV(ci, cj, ck), -gvv); else if (gvv < 0 && cj < ny - 1 && !solid[C(ci, cj + 1, ck)]) forceV.push(IV(ci, cj + 1, ck), -gvv); } }
       vref = Math.max(vref, g); supOut.push(out); s._out = out; s._tf = [tf0, tfix.length]; continue;
     }
     let [i0, i1] = span(s.x, s.w, hx, nx), [k0, k1] = span(s.z, s.d, hz, nz);
