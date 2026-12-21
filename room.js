@@ -63,7 +63,7 @@ function nearestWall(it, r) {
   c.sort((a, b) => a[0] - b[0]); return c[0][1];
 }
 const wallHor = w => Math.abs(w.x2 - w.x1) >= Math.abs(w.z2 - w.z1);
-function moveItem(it, dx, dz) { if (it.t === 'wall') { it.x1 += dx; it.x2 += dx; it.z1 += dz; it.z2 += dz; } else { it.x += dx; it.z += dz; } }
+function moveItem(it, dx, dz, withDoors) { if (it.t === 'wall') { if (withDoors) room().items.filter(d => d.t === 'door' && segDist(d, it).d < 0.15).forEach(d => { d.x += dx; d.z += dz; }); it.x1 += dx; it.x2 += dx; it.z1 += dz; it.z2 += dz; } else { it.x += dx; it.z += dz; } }
 // สี่เหลี่ยมบนผังของแต่ละรายการ [x0,z0,x1,z1]
 function rectOf(it, r) {
   if (it.t === 'wall') { const t = Math.max(+it.th || 0.12, 0.06) / 2;
@@ -240,7 +240,7 @@ cv.addEventListener('pointermove', e => {
     const dx = snap(drag.tx), dz = snap(drag.tz); if (!dx && !dz) return; drag.tx -= dx; drag.tz -= dz;
     if (it.t === 'door') { const w = r.items.find(w2 => w2.t === 'wall' && segDist(it, w2).d < 0.15); if (it.ax === 'z') it.z += dz; else it.x += dx;
       if (w) { const q = segDist(it, w); it.x = snap(q.x); it.z = snap(q.z); if (it.ax === 'z') it.x = w.x1; else it.z = w.z1; } }
-    else moveItem(it, dx, dz);
+    else moveItem(it, dx, dz, true);
     if (onWall(it)) snapWall(it);
     draw(); props(true); return;
   }
@@ -431,7 +431,7 @@ function runSim(quality) {
     worker = new Worker('sim.js?v=' + VER);
     worker.onmessage = e => {
       const m = e.data;
-      if (m.type === 'prog') $('rMsg').textContent = `กำลังคำนวณการไหล… ${Math.round(m.p * 100)}%`;
+      if (m.type === 'prog') $('rMsg').textContent = $('rMsg2').textContent = `กำลังคำนวณการไหล… ${Math.round(m.p * 100)}%`;
       else if (m.type === 'err') { no(new Error(m.msg)); worker.terminate(); worker = null; }
       else { ok(wrap(m, r)); worker.terminate(); worker = null; }
     };
@@ -666,7 +666,7 @@ function stepParts(init) {
 }
 
 $('rRun').addEventListener('click', async () => {
-  $('rMsg').textContent = 'กำลังเตรียมการคำนวณ…'; $('rRun').disabled = true;
+  $('rMsg').textContent = 'กำลังเตรียมการคำนวณ…'; $('rMsg2').textContent = 'กำลังคำนวณ… ผลจะแสดงในกรอบด้านล่าง'; $('rMsg2').className = 'note'; $('rRun').disabled = true;
   const t0 = performance.now();
   try {
     const F = await runSim($('rQ').value); lastF = F;
@@ -686,7 +686,8 @@ $('rRun').addEventListener('click', async () => {
       [f1(m.draft * 100, 0) + '%', 'โซนคนที่ลมแรง > 0.25 m/s (เสี่ยงรู้สึกลมโกรก)'], [`${F.nx}×${F.ny}×${F.nz}`, 'จำนวนช่องคำนวณ']
     ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
     $('rMsg').textContent = `คำนวณเสร็จใน ${f1((performance.now() - t0) / 1000, 1)} วินาที (จำลองเวลาจริง ${f1(F.time, 0)} วินาที) · ลากเพื่อหมุน บีบเพื่อซูม`;
-  } catch (err) { $('rMsg').textContent = err.message || String(err); console.error(err); }
+    $('rMsg2').textContent = 'เสร็จแล้ว เลื่อนลงดูผล 3D'; $('v3').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center'});
+  } catch (err) { const m = err.message || String(err); $('rMsg').textContent = m; $('rMsg2').textContent = '⚠ ' + m; $('rMsg2').className = 'lo'; console.error(err); }
   $('rRun').disabled = false;
 });
 $('rSlice').addEventListener('change', updateSlice);

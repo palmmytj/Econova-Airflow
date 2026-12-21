@@ -46,7 +46,13 @@ function run(d, prog) {
   };
   for (const w of walls) { const [ax, t, a0, a1] = lineCells(w, 0), top = +w.h > 0 ? Math.min(H, +w.h) : H;
     for (let j = 0; j < ny; j++) { if ((j + .5) * hy > top) continue; for (let q = a0; q < Math.max(a1, a0 + 1); q++) solid[ax === 'x' ? C(q, j, t) : C(t, j, q)] = 1; } }
-  for (const dr of doors) { const [ax, t, a0, a1] = lineCells(dr, +dr.w || 0.9), top = +dr.h || 2.1;
+  for (const dr0 of doors) {
+    // ยึดประตูเข้ากับผนังที่ใกล้ที่สุด (กันกรณีผนังถูกเลื่อนแล้วประตูไม่ตาม)
+    const dr = Object.assign({}, dr0); let best = 0.5;
+    for (const w of walls) { const hor = Math.abs(w.x2 - w.x1) >= Math.abs(w.z2 - w.z1), lo = hor ? Math.min(w.x1, w.x2) : Math.min(w.z1, w.z2), hi = hor ? Math.max(w.x1, w.x2) : Math.max(w.z1, w.z2);
+      const along = hor ? dr.x : dr.z, off = hor ? Math.abs(dr.z - w.z1) : Math.abs(dr.x - w.x1);
+      if (along >= lo - 0.2 && along <= hi + 0.2 && off < best) { best = off; dr.ax = hor ? 'x' : 'z'; if (hor) dr.z = w.z1; else dr.x = w.x1; } }
+    const [ax, t, a0, a1] = lineCells(dr, +dr.w || 0.9), top = +dr.h || 2.1;
     for (let j = 0; j < ny; j++) { if ((j + .5) * hy > top) continue; for (let q = a0; q < Math.max(a1, a0 + 1); q++) solid[ax === 'x' ? C(q, j, t) : C(t, j, q)] = 0; }
     for (const o of obs) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (i + .5) * hx, y = (j + .5) * hy, z = (k + .5) * hz; if (y < o.h && Math.abs(x - o.x) <= o.w / 2 && Math.abs(z - o.z) <= o.d / 2) solid[C(i, j, k)] = 1; } }
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i <= nx; i++) if (i === 0 || i === nx || solid[C(i - 1, j, k)] || solid[C(i, j, k)]) fU[IU(i, j, k)] = 1;
@@ -64,21 +70,24 @@ function run(d, prog) {
       const wl = nearestWall(s, W, L), [j0, j1] = span(s.my, s.hg, hy, ny), out = {mount: 'wall', wl, y0: j0 * hy, y1: j1 * hy, Ts};
       const faces = [];
       if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(s.z, s.w, hz, nz); out.a0 = k0 * hz; out.a1 = k1 * hz;
-        for (let j = j0; j < j1; j++) for (let k = k0; k < k1; k++) { const i = wl === 'x0' ? 0 : nx, ic = wl === 'x0' ? 0 : nx - 1; faces.push(['U', IU(i, j, k), IU(wl === 'x0' ? 1 : nx - 1, j, k), C(ic, j, k)]); } }
+        for (let j = j0; j < j1; j++) for (let k = k0; k < k1; k++) { const i = wl === 'x0' ? 0 : nx, ic = wl === 'x0' ? 0 : nx - 1; if (!solid[C(ic, j, k)]) faces.push(['U', IU(i, j, k), IU(wl === 'x0' ? 1 : nx - 1, j, k), C(ic, j, k)]); } }
       else { const [i0, i1] = span(s.x, s.w, hx, nx); out.a0 = i0 * hx; out.a1 = i1 * hx;
-        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const k = wl === 'z0' ? 0 : nz, kc = wl === 'z0' ? 0 : nz - 1; faces.push(['W', IW(i, j, k), IW(i, j, wl === 'z0' ? 1 : nz - 1), C(i, j, kc)]); } }
+        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const k = wl === 'z0' ? 0 : nz, kc = wl === 'z0' ? 0 : nz - 1; if (!solid[C(i, j, kc)]) faces.push(['W', IW(i, j, k), IW(i, j, wl === 'z0' ? 1 : nz - 1), C(i, j, kc)]); } }
+      if (!faces.length) throw new Error(`หัวจ่ายติดผนังที่ X ${s.x.toFixed(1)} Z ${s.z.toFixed(1)} ถูกผนังหรือสิ่งกีดขวางบังทั้งหมด ย้ายตำแหน่งหน่อย`);
       const Ag = faces.length * (faces[0][0] === 'U' ? hy * hz : hx * hy), vin = Q / Ag, sg = wl === 'x0' || wl === 'z0' ? 1 : -1, g = vg(Q, Vr, Ag);
       for (const [t, id, id2, c] of faces) { if (t === 'U') { U[id] = sg * vin; forceU.push(id2, sg * g); } else { Wv[id] = sg * vin; forceW.push(id2, sg * g); } tfix.push(c, Ts); }
       vref = Math.max(vref, g); supOut.push(out); continue;
     }
     const [i0, i1] = span(s.x, s.w, hx, nx), [k0, k1] = span(s.z, s.d, hz, nz);
-    const Ag = (i1 - i0) * (k1 - k0) * hx * hz, vin = Q / Ag;
-    for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { Vv[IV(i, ny, k)] = -vin; tfix.push(C(i, ny - 1, k), Ts); }
+    let nf = 0; for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) if (!solid[C(i, ny - 1, k)]) nf++;
+    if (!nf) throw new Error(`หัวจ่ายที่ X ${s.x.toFixed(1)} Z ${s.z.toFixed(1)} อยู่บนผนังพอดี ย้ายออกจากแนวผนังหน่อย`);
+    const Ag = nf * hx * hz, vin = Q / Ag;
+    for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) if (!solid[C(i, ny - 1, k)]) { Vv[IV(i, ny, k)] = -vin; tfix.push(C(i, ny - 1, k), Ts); }
     vref = Math.max(vref, vin);
     const out = {mount: 'ceil', down: !!s.down, blow: s.blow || '', x0: i0 * hx, x1: i1 * hx, z0: k0 * hz, z1: k1 * hz, Ts};
     if (s.down) {
       const g = vg(Q, Vr, Ag);
-      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) forceV.push(IV(i, ny - 1, k), -g);
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) if (!solid[C(i, ny - 1, k)] && !solid[C(i, ny - 2, k)]) forceV.push(IV(i, ny - 1, k), -g);
       vref = Math.max(vref, g);
     } else {
       const jt = ny - 1, sides = s.blow || 'xXzZ', ns = sides.length || 1, Qa = Q / ns;
@@ -101,13 +110,14 @@ function run(d, prog) {
     if (rt.pos === 'low' || rt.pos === 'high') {
       const wl = nearestWall(rt, W, L), hg = +rt.hg || 0.3, yc = rt.pos === 'low' ? 0.1 + hg / 2 : H - 0.25 - hg / 2, [j0, j1] = span(yc, hg, hy, ny);
       for (let j = j0; j < j1; j++) {
-        if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(rt.z, rt.w, hz, nz), i = wl === 'x0' ? 0 : nx; for (let k = k0; k < k1; k++) { f.push(['U', IU(i, j, k), wl === 'x0' ? -1 : 1, hy * hz]); cellsOut.push(C(wl === 'x0' ? 0 : nx - 1, j, k)); } }
-        else { const [i0, i1] = span(rt.x, rt.w, hx, nx), k = wl === 'z0' ? 0 : nz; for (let i = i0; i < i1; i++) { f.push(['W', IW(i, j, k), wl === 'z0' ? -1 : 1, hx * hy]); cellsOut.push(C(i, j, wl === 'z0' ? 0 : nz - 1)); } }
+        if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(rt.z, rt.w, hz, nz), i = wl === 'x0' ? 0 : nx; for (let k = k0; k < k1; k++) { const c = C(wl === 'x0' ? 0 : nx - 1, j, k); if (solid[c]) continue; f.push(['U', IU(i, j, k), wl === 'x0' ? -1 : 1, hy * hz]); cellsOut.push(c); } }
+        else { const [i0, i1] = span(rt.x, rt.w, hx, nx), k = wl === 'z0' ? 0 : nz; for (let i = i0; i < i1; i++) { const c = C(i, j, wl === 'z0' ? 0 : nz - 1); if (solid[c]) continue; f.push(['W', IW(i, j, k), wl === 'z0' ? -1 : 1, hx * hy]); cellsOut.push(c); } }
       }
     } else {
       const [i0, i1] = span(rt.x, rt.w, hx, nx), [k0, k1] = span(rt.z, rt.d, hz, nz);
-      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { f.push(['V', IV(i, ny, k), 1, hx * hz]); cellsOut.push(C(i, ny - 1, k)); }
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const c = C(i, ny - 1, k); if (solid[c]) continue; f.push(['V', IV(i, ny, k), 1, hx * hz]); cellsOut.push(c); }
     }
+    if (!f.length) throw new Error(`ช่อง${rt.t === 'exh' ? 'ลมดูดทิ้ง' : 'ลมกลับ'}ที่ X ${rt.x.toFixed(1)} Z ${rt.z.toFixed(1)} ถูกผนังหรือสิ่งกีดขวางบังทั้งหมด ย้ายตำแหน่งหน่อย`);
     return f;
   };
   const retFaces = rets.map(rt => facesOf(rt, retCells)), exhFaces = exhs.map(e => facesOf(e, exhCells));
@@ -132,7 +142,10 @@ function run(d, prog) {
       while (stack.length) { const c = stack.pop(), i = c % nx, j = ((c / nx) | 0) % ny, k = (c / (nx * ny)) | 0; net[id] += out(i, j, k);
         const nbs = [[i > 0 && !fU[IU(i, j, k)], c - 1], [i < nx - 1 && !fU[IU(i + 1, j, k)], c + 1], [j > 0 && !fV[IV(i, j, k)], c - nx], [j < ny - 1 && !fV[IV(i, j + 1, k)], c + nx], [k > 0 && !fW[IW(i, j, k)], c - nx * ny], [k < nz - 1 && !fW[IW(i, j, k + 1)], c + nx * ny]];
         for (const [ok, n] of nbs) if (ok && !solid[n] && comp[n] < 0) { comp[n] = id; stack.push(n); } } }
-    if (net.some(v => Math.abs(v) > Qs * 0.02)) throw new Error('มีห้องย่อยที่ถูกผนังปิดสนิท แต่ลมเข้า-ออกไม่สมดุล ใส่ประตู/ช่องเปิด หรือช่องลมกลับในห้องนั้น'); }
+    const bad = net.findIndex(v => Math.abs(v) > Qs * 0.02);
+    if (bad >= 0) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let c = 0; c < N; c++) if (comp[c] === bad) { const i = c % nx, k = (c / (nx * ny)) | 0; x0 = Math.min(x0, i * hx); x1 = Math.max(x1, (i + 1) * hx); z0 = Math.min(z0, k * hz); z1 = Math.max(z1, (k + 1) * hz); }
+      const v = Math.round(net[bad] / CFM);
+      throw new Error(`ห้องย่อยช่วง X ${x0.toFixed(1)}–${x1.toFixed(1)} ม. Z ${z0.toFixed(1)}–${z1.toFixed(1)} ม. ถูกผนังปิดสนิท แต่ลม${v < 0 ? 'เข้า' : 'ออก'}มากกว่า ${Math.abs(v)} CFM ใส่ประตู/ช่องเปิดเชื่อมห้อง หรือเพิ่มช่องลมกลับในห้องนั้น`); } }
 
   // ---- แหล่งความร้อน (W ต่อช่อง) ----
   const q = new Float64Array(N);
