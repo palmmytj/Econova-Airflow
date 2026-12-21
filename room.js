@@ -68,7 +68,8 @@ const HINT = {
   wall: 'ลากนิ้วบนผังเพื่อสร้างผนัง (ตั้งฉากแนว X/Z ให้เอง) สร้างต่อได้เรื่อยๆ กด "เลือก / ลาก" เมื่อเสร็จ',
   door: 'แตะบนผนังภายในเพื่อใส่ประตูหรือช่องเปิด',
   room: 'แตะมุมห้องมุมแรก แล้วแตะมุมตรงข้าม (ห้องสี่เหลี่ยม)',
-  scale: 'แตะจุดหัว-ท้ายของเส้นบอกระยะที่รู้ความยาวในแบบ แล้วใส่ระยะจริง'
+  scale: 'แตะจุดหัว-ท้ายของเส้นบอกระยะที่รู้ความยาวในแบบ แล้วใส่ระยะจริง',
+  pdf: 'ลากเพื่อเลื่อนแบบ PDF ให้ตรงกับกรอบห้อง ใช้ปุ่ม ย่อ/ขยาย ปรับขนาดแบบ'
 };
 const toWorld = e => { const b = cv.getBoundingClientRect(); return {x: (e.clientX - b.left - view.ox) / view.s, z: (e.clientY - b.top - view.oy) / view.s}; };
 const sx = x => x * view.s + view.ox, sz = z => z * view.s + view.oy;
@@ -205,6 +206,7 @@ cv.addEventListener('pointerdown', e => {
     if (ed) { sel = null; props(); drag = {mode: 'edge', e: ed}; return; }
     sel = null; props(); drag = {mode: 'pan', cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy}; draw(); return;
   }
+  if (tool === 'pdf') { if (r.pdf) drag = {mode: 'pdf', lx: p.x, lz: p.z}; return; }
   if (tool === 'wall') { const a = {x: snap(p.x), z: snap(p.z)}; drag = {mode: 'wallnew', a}; ghost = {x1: a.x, z1: a.z, x2: a.x, z2: a.z}; draw(); return; }
   if (tool === 'door') {
     const ws = r.items.filter(i => i.t === 'wall').map(w => [w, segDist(p, w)]).sort((a, b) => a[1].d - b[1].d)[0];
@@ -247,6 +249,7 @@ cv.addEventListener('pointermove', e => {
   if (!drag) return;
   const p = toWorld(e), r = room();
   if (drag.mode === 'pan') { view.ox = drag.ox + e.clientX - drag.cx; view.oy = drag.oy + e.clientY - drag.cy; draw(); return; }
+  if (drag.mode === 'pdf') { const pd = r.pdf; pd.ox -= (p.x - drag.lx) * pd.sc; pd.oy -= (p.z - drag.lz) * pd.sc; drag.lx = p.x; drag.lz = p.z; draw(); return; }
   if (drag.mode === 'wallnew') { const b = axisSnap(drag.a, p); ghost = {x1: drag.a.x, z1: drag.a.z, x2: b.x, z2: b.z}; draw(); return; }
   if (drag.mode === 'edge') {
     const e2 = drag.e;
@@ -290,7 +293,7 @@ const endDrag = () => {
     const L = Math.hypot(ghost.x2 - ghost.x1, ghost.z2 - ghost.z1);
     if (L >= 0.2) { const w = {id: nid('w'), t: 'wall', x1: ghost.x1, z1: ghost.z1, x2: ghost.x2, z2: ghost.z2, th: 0.12, h: 0}; room().items.push(w); save(); }
     ghost = null; draw();
-  } else if (drag && drag.mode !== 'pan') { save(); if (drag.mode === 'edge') fit(); }
+  } else if (drag && drag.mode !== 'pan') { save(); if (drag.mode === 'edge') fit(); if (drag.mode === 'pdf') { room().pdf.cal = 1; save(); } }
   drag = null;
 };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
@@ -306,7 +309,7 @@ $('rApplyScale').addEventListener('click', () => {
   const k = m / D;
   const ox0 = r.pdf.ox, oy0 = r.pdf.oy;
   r.pdf.sc = r.pdf.sc * k; r.pdf.ox = ox0; r.pdf.oy = oy0; r.pdf.cal = 1;
-  scalePts = null; $('rScale').hidden = true; save(); setTool('room'); fit();
+  scalePts = null; $('rScale').hidden = true; save(); setTool('room'); fit(); pdfUI();
   $('rHint').textContent = 'ตั้งสเกลแล้ว ต่อไปแตะมุมห้องสองมุมตามแบบ';
 });
 
@@ -314,7 +317,8 @@ $('rApplyScale').addEventListener('click', () => {
 const terms = () => (AF.S.items || []).filter(x => x.kind === 'term');
 function supCfm(it) { if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
 const THK = {rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEnv: 'env'};
-function syncRoom() { const r = room(); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
+const r2 = v => Math.round(+v * 100) / 100;
+function syncRoom() { const r = room(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
 for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
 for (const k of ['W', 'L', 'H']) $('r' + k).addEventListener('input', e => { const v = +e.target.value; if (v > 0.5 && v < 200) { room()[k] = v; save(); draw(); } });
 $('rFit').addEventListener('click', fit);
@@ -409,7 +413,21 @@ $('rProps').addEventListener('input', e => {
 $('rProps').addEventListener('click', e => { if (e.target.id === 'rRot' && sel) { [sel.w, sel.d] = [sel.d, sel.w]; sel.rot = sel.rot ? 0 : 1; save(); draw(); props(); return; } if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
 
 // ---------- PDF ----------
-let pdfDoc = null;
+let pdfDoc = null, pdfRS = 0;
+// มาตราส่วนแบบ: 1 pt = 0.35278 มม. บนกระดาษ, รูปถูกเรนเดอร์ที่ rs พิกเซลต่อ pt
+const PT_MM = 25.4 / 72;
+const curRatio = () => { const p = room().pdf; return p && p.rs ? Math.round(1000 * p.rs / (p.sc * PT_MM)) : 0; };
+function pdfUI() { const has = !!(pdfImg && room().pdf); $('rPdfAdj').hidden = !has; if (has && document.activeElement !== $('rRatio')) { const n = curRatio(); $('rRatio').value = n || ''; $('rRatioSel').value = [...$('rRatioSel').options].some(o => +o.value === n) ? String(n) : (n ? 'custom' : ''); } }
+function scalePdf(k) {   // ขยาย/ย่อแบบรอบจุดกลางจอ
+  const r = room(), p = r.pdf; if (!p) return;
+  const wcx = (cv.clientWidth / 2 - view.ox) / view.s, wcz = (cv.clientHeight / 2 - view.oy) / view.s, pxx = wcx * p.sc + p.ox, pxz = wcz * p.sc + p.oy;
+  p.sc *= k; p.ox = pxx - wcx * p.sc; p.oy = pxz - wcz * p.sc; p.cal = 1; save(); draw(); pdfUI();
+}
+$('rPdfS').addEventListener('click', () => scalePdf(1 / 1.02)); $('rPdfL').addEventListener('click', () => scalePdf(1.02));
+$('rPdfS5').addEventListener('click', () => scalePdf(1 / 1.1)); $('rPdfL5').addEventListener('click', () => scalePdf(1.1));
+$('rRatioSel').addEventListener('change', e => { const v = e.target.value; if (v === 'custom') { $('rRatio').focus(); return; } if (v) { $('rRatio').value = v; $('rRatioGo').click(); } });
+$('rRatioGo').addEventListener('click', () => { const p = room().pdf, N = +$('rRatio').value; if (!p || !p.rs || !(N > 0)) return;
+  scalePdf((1000 * p.rs / (N * PT_MM)) / p.sc); $('rHint').textContent = `ตั้งมาตราส่วนแบบเป็น 1:${N} แล้ว ใช้ได้เมื่อ PDF เป็นขนาดกระดาษจริงของแบบ ถ้ายังไม่ตรงให้ใช้ "ตั้งสเกล" หรือปุ่มย่อ/ขยาย`; });
 const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
 async function ensurePdf() {
   if (window.pdfjsLib) return;
@@ -420,12 +438,13 @@ async function renderPage(n) {
   const page = await pdfDoc.getPage(n), v0 = page.getViewport({scale: 1}), sc = Math.min(4, 2400 / Math.max(v0.width, v0.height));
   const vp = page.getViewport({scale: sc}), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
   await page.render({canvasContext: c.getContext('2d'), viewport: vp}).promise;
-  pdfImg = c; const r = room();
+  pdfImg = c; const r = room(); pdfRS = sc;
   if (!r.pdf || r.pdf.w !== c.width || r.pdf.page !== n) {
     const keep = r.pdf && r.pdf.w === c.width ? r.pdf : null;
     r.pdf = keep || {sc: c.width / 30, ox: c.width * 0.1, oy: c.height * 0.1, w: c.width};
     r.pdf.page = n;
   }
+  r.pdf.rs = sc; pdfUI();
   save(); fit();
   $('rHint').textContent = r.pdf.cal ? 'โหลดแบบแล้ว ใช้สเกลเดิมที่ตั้งไว้' : 'โหลดแบบแล้ว ขั้นต่อไป: กด "ตั้งสเกล" แตะหัว-ท้ายเส้นบอกระยะในแบบ แล้วใส่ระยะจริง';
 }
