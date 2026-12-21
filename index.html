@@ -208,14 +208,15 @@ td.warn{color:var(--red);font-weight:600}
 #rProps .g{grid-template-columns:repeat(2,minmax(0,1fr))}
 #v3{width:100%;min-height:320px;background:#fff;border-radius:8px;overflow:hidden}
 #v3 canvas{display:block;touch-action:none}
-#rLeg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin-top:8px}
+#rLeg{display:grid;gap:4px;margin-top:8px}.lg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}.lg b{color:var(--ink);font-weight:600;min-width:6.5em}
+.seg{display:flex;margin-top:10px;border:1px solid var(--ink);border-radius:8px;overflow:hidden}.seg button{flex:1;border:0;border-radius:0;min-height:44px;font-size:14px;padding:6px 8px}.seg button+button{border-left:1px solid var(--ink)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--pn)}
 #rLeg i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#1a40e6,#00bfe6,#1acc40,#fad91a,#e61a14)}
 #rMet,.met{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px}
 #rMet b,.met b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}#rMet span,.met span{font-size:13px;color:var(--mut)}
 </style>
 <section class="wrap sec" id="room3d">
   <h2>จำลองลมในห้อง 3D</h2>
-  <p class="note" style="margin-top:-4px">วาดผังห้องเอง หรืออัปโหลดแบบ PDF เป็นพื้นหลังแล้ววางหัวจ่ายทับตามแบบ จากนั้นกด "จำลอง 3D" · ผังตัวอย่างเป็นห้องสมมติ</p>
+  <p class="note" style="margin-top:-4px">สร้างห้องแบบเกม The Sims: ลากขอบห้องเพื่อขยาย ลากเพื่อสร้างผนังภายใน ใส่ประตู แล้ววางหัวจ่าย ลมกลับ และลมดูดทิ้ง หรืออัปโหลดแบบ PDF เป็นพื้นหลัง จากนั้นกด "จำลอง 3D" · ผังตัวอย่างเป็นห้องสมมติ</p>
   <div class="pn">
     <div class="g" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div><label for="rW">กว้าง (X) m</label><input id="rW" type="number" inputmode="decimal" step="any"></div>
@@ -238,7 +239,11 @@ td.warn{color:var(--red);font-weight:600}
       <button data-tool="scale">ตั้งสเกล</button><button data-tool="room">วาดห้อง</button>
     </div>
     <div class="tools">
-      <button data-tool="sel">เลือก / ลาก</button><button data-tool="sup">+ หัวจ่าย</button><button data-tool="ret">+ ลมกลับ</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
+      <button data-tool="sel">เลือก / ลาก</button><button data-tool="wall">+ ผนัง</button><button data-tool="door">+ ประตู</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
+    </div>
+    <div class="tools">
+      <button data-tool="sup">+ หัวจ่าย</button><button data-tool="ret">+ ลมกลับ (RA)</button><button data-tool="exh">+ ลมดูดทิ้ง (EA)</button>
+      <button id="rDelBtn" class="del" style="color:var(--red);border-color:var(--red)">ลบที่เลือก</button>
       <button id="rZo" aria-label="ซูมออก">−</button><button id="rZi" aria-label="ซูมเข้า">+</button><button id="rFit">พอดีจอ</button>
     </div>
     <div id="rScale" hidden class="row" style="margin-bottom:8px"><input id="rDist" type="number" inputmode="decimal" step="any" placeholder="ระยะจริงของเส้นที่แตะ (m)" aria-label="ระยะจริง เมตร"><button class="pri" id="rApplyScale">ใช้สเกลนี้</button></div>
@@ -256,10 +261,12 @@ td.warn{color:var(--red);font-weight:600}
   </div>
   <div class="pn" style="margin-top:12px">
     <div id="v3"></div>
-    <div class="row" style="margin-top:8px"><label for="rColor" style="flex:none;margin:0">สีเส้นลมและระนาบ</label><select id="rColor" style="width:auto;flex:1 1 160px"><option value="v">ความเร็วลม</option><option value="t">อุณหภูมิ</option></select></div>
+    <div class="seg" role="group" aria-label="เลือกสิ่งที่แสดง"><button data-view="flow" aria-pressed="true">ลมอย่างเดียว</button><button data-view="temp" aria-pressed="false">อุณหภูมิอย่างเดียว</button><button data-view="both" aria-pressed="false">ทั้งคู่</button></div>
     <div id="rLeg"></div>
-    <div class="row" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px;flex:none"><input type="checkbox" id="rSlice" style="width:22px;min-height:22px"> ระนาบสีความเร็วที่ความสูง</label>
+    <div class="row" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px;flex:none"><input type="checkbox" id="rSlice" style="width:22px;min-height:22px"> ระนาบแนวนอนที่ความสูง</label>
       <input type="range" id="rSliceY" min="0.1" max="2.9" step="0.05" value="1.1" style="flex:1 1 140px;min-height:auto;padding:0" aria-label="ความสูงของระนาบ"><b id="rSliceV" style="font-size:14px">1.10 ม.</b></div>
+    <div class="row"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px;flex:none"><input type="checkbox" id="rVSlice" style="width:22px;min-height:22px"> ระนาบแนวตั้งที่ตำแหน่ง</label>
+      <input type="range" id="rVSliceZ" min="0.05" max="5.95" step="0.05" value="3" style="flex:1 1 140px;min-height:auto;padding:0" aria-label="ตำแหน่งระนาบแนวตั้ง"><b id="rVSliceV" style="font-size:14px">Z 3.00 ม.</b></div>
     <div class="row" style="margin-top:8px"><button id="rPause">หยุดอนุภาค</button><span id="rMsg" style="font-size:14px;color:var(--mut)">กด "จำลอง 3D" เพื่อดูเส้นลม</span></div>
     <p id="rProbe" style="font-size:15px;margin:8px 0 0">แตะบนพื้นหรือบนระนาบสีในภาพ 3D เพื่ออ่านอุณหภูมิและความเร็วลมที่จุดนั้น</p>
     <h3 style="font-size:17px;margin-top:14px">อุณหภูมิ</h3><div id="rTmp" class="met"></div>

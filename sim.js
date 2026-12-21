@@ -25,9 +25,10 @@ function run(d, prog) {
   const nU = (nx + 1) * ny * nz, nV = nx * (ny + 1) * nz, nW = nx * ny * (nz + 1);
   const U = new Float64Array(nU), Vv = new Float64Array(nV), Wv = new Float64Array(nW), T = new Float64Array(N);
   const fU = new Uint8Array(nU), fV = new Uint8Array(nV), fW = new Uint8Array(nW), solid = new Uint8Array(N);
-  const obs = d.items.filter(i => i.t === 'obs'), sups = d.items.filter(i => i.t === 'sup' && i.cfm > 0), rets = d.items.filter(i => i.t === 'ret');
+  const obs = d.items.filter(i => i.t === 'obs'), sups = d.items.filter(i => i.t === 'sup' && i.cfm > 0), rets = d.items.filter(i => i.t === 'ret'), exhs = d.items.filter(i => i.t === 'exh' && +i.cfm > 0);
+  const walls = d.items.filter(i => i.t === 'wall'), doors = d.items.filter(i => i.t === 'door');
   if (!sups.length) throw new Error('ยังไม่มีหัวจ่ายที่มีลม');
-  if (!rets.length) throw new Error('ต้องมีช่องลมกลับอย่างน้อย 1 ช่อง ไม่อย่างนั้นลมไม่มีทางออก');
+  if (!rets.length && !exhs.length) throw new Error('ต้องมีช่องลมกลับหรือช่องลมดูดทิ้งอย่างน้อย 1 ช่อง ไม่อย่างนั้นลมไม่มีทางออก');
   const cl = (v, a, b) => v < a ? a : v > b ? b : v;
   const span = (c, w, h, n) => { let a = Math.round((c - w / 2) / h), b = Math.round((c + w / 2) / h); a = cl(a, 0, n - 1); b = cl(b, a + 1, n); return [a, b]; };
 
@@ -35,6 +36,19 @@ function run(d, prog) {
     const x = (i + .5) * hx, y = (j + .5) * hy, z = (k + .5) * hz;
     for (const o of obs) if (y < o.h && Math.abs(x - o.x) <= o.w / 2 && Math.abs(z - o.z) <= o.d / 2) { solid[C(i, j, k)] = 1; break; }
   }
+  // ผนังภายใน (หนาอย่างน้อย 1 ช่อง) และประตู
+  const lineCells = (it, len) => {   // คืนค่า [แกน, ดัชนีแนวขวาง, a0, a1]
+    const hor = it.ax ? it.ax === 'x' : Math.abs(it.x2 - it.x1) >= Math.abs(it.z2 - it.z1);
+    if (hor) { const z = it.ax ? it.z : it.z1, a = it.ax ? it.x - len / 2 : Math.min(it.x1, it.x2), b = it.ax ? it.x + len / 2 : Math.max(it.x1, it.x2);
+      return ['x', cl(Math.floor(z / hz), 0, nz - 1), cl(Math.round(a / hx), 0, nx), cl(Math.round(b / hx), 0, nx)]; }
+    const x = it.ax ? it.x : it.x1, a = it.ax ? it.z - len / 2 : Math.min(it.z1, it.z2), b = it.ax ? it.z + len / 2 : Math.max(it.z1, it.z2);
+    return ['z', cl(Math.floor(x / hx), 0, nx - 1), cl(Math.round(a / hz), 0, nz), cl(Math.round(b / hz), 0, nz)];
+  };
+  for (const w of walls) { const [ax, t, a0, a1] = lineCells(w, 0), top = +w.h > 0 ? Math.min(H, +w.h) : H;
+    for (let j = 0; j < ny; j++) { if ((j + .5) * hy > top) continue; for (let q = a0; q < Math.max(a1, a0 + 1); q++) solid[ax === 'x' ? C(q, j, t) : C(t, j, q)] = 1; } }
+  for (const dr of doors) { const [ax, t, a0, a1] = lineCells(dr, +dr.w || 0.9), top = +dr.h || 2.1;
+    for (let j = 0; j < ny; j++) { if ((j + .5) * hy > top) continue; for (let q = a0; q < Math.max(a1, a0 + 1); q++) solid[ax === 'x' ? C(q, j, t) : C(t, j, q)] = 0; }
+    for (const o of obs) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (i + .5) * hx, y = (j + .5) * hy, z = (k + .5) * hz; if (y < o.h && Math.abs(x - o.x) <= o.w / 2 && Math.abs(z - o.z) <= o.d / 2) solid[C(i, j, k)] = 1; } }
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i <= nx; i++) if (i === 0 || i === nx || solid[C(i - 1, j, k)] || solid[C(i, j, k)]) fU[IU(i, j, k)] = 1;
   for (let k = 0; k < nz; k++) for (let j = 0; j <= ny; j++) for (let i = 0; i < nx; i++) if (j === 0 || j === ny || solid[C(i, j - 1, k)] || solid[C(i, j, k)]) fV[IV(i, j, k)] = 1;
   for (let k = 0; k <= nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (k === 0 || k === nz || solid[C(i, j, k - 1)] || solid[C(i, j, k)]) fW[IW(i, j, k)] = 1;
@@ -81,25 +95,44 @@ function run(d, prog) {
   }
   const Tsup = QT / Qs;
   // ---- ช่องลมกลับ ----
-  const retCells = [];
-  const retFaces = rets.map(rt => {
+  const retCells = [], exhCells = [];
+  const facesOf = (rt, cellsOut) => {
     const f = [];
     if (rt.pos === 'low' || rt.pos === 'high') {
       const wl = nearestWall(rt, W, L), hg = +rt.hg || 0.3, yc = rt.pos === 'low' ? 0.1 + hg / 2 : H - 0.25 - hg / 2, [j0, j1] = span(yc, hg, hy, ny);
       for (let j = j0; j < j1; j++) {
-        if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(rt.z, rt.w, hz, nz), i = wl === 'x0' ? 0 : nx; for (let k = k0; k < k1; k++) { f.push(['U', IU(i, j, k), wl === 'x0' ? -1 : 1, hy * hz]); retCells.push(C(wl === 'x0' ? 0 : nx - 1, j, k)); } }
-        else { const [i0, i1] = span(rt.x, rt.w, hx, nx), k = wl === 'z0' ? 0 : nz; for (let i = i0; i < i1; i++) { f.push(['W', IW(i, j, k), wl === 'z0' ? -1 : 1, hx * hy]); retCells.push(C(i, j, wl === 'z0' ? 0 : nz - 1)); } }
+        if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(rt.z, rt.w, hz, nz), i = wl === 'x0' ? 0 : nx; for (let k = k0; k < k1; k++) { f.push(['U', IU(i, j, k), wl === 'x0' ? -1 : 1, hy * hz]); cellsOut.push(C(wl === 'x0' ? 0 : nx - 1, j, k)); } }
+        else { const [i0, i1] = span(rt.x, rt.w, hx, nx), k = wl === 'z0' ? 0 : nz; for (let i = i0; i < i1; i++) { f.push(['W', IW(i, j, k), wl === 'z0' ? -1 : 1, hx * hy]); cellsOut.push(C(i, j, wl === 'z0' ? 0 : nz - 1)); } }
       }
     } else {
       const [i0, i1] = span(rt.x, rt.w, hx, nx), [k0, k1] = span(rt.z, rt.d, hz, nz);
-      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { f.push(['V', IV(i, ny, k), 1, hx * hz]); retCells.push(C(i, ny - 1, k)); }
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { f.push(['V', IV(i, ny, k), 1, hx * hz]); cellsOut.push(C(i, ny - 1, k)); }
     }
     return f;
-  });
+  };
+  const retFaces = rets.map(rt => facesOf(rt, retCells)), exhFaces = exhs.map(e => facesOf(e, exhCells));
+  const Qe = exhs.reduce((a, e) => a + e.cfm * CFM, 0);
+  if (Qe > Qs * 1.001) throw new Error(`ลมดูดทิ้งรวม ${Math.round(Qe / CFM)} CFM มากกว่าลมจ่าย ${Math.round(Qs / CFM)} CFM ห้องจะเป็นแรงดันลบ ลด exhaust หรือเพิ่มลมจ่าย`);
+  if (!rets.length && Qs - Qe > Qs * 0.001) throw new Error(`ลมจ่ายมากกว่าลมดูดทิ้ง ${Math.round((Qs - Qe) / CFM)} CFM ต้องมีช่องลมกลับรับส่วนที่เหลือ หรือเพิ่ม CFM ของ exhaust`);
+  exhs.forEach((e, n) => { const A = exhFaces[n].reduce((a, f) => a + f[3], 0) || 1, v = e.cfm * CFM / A;
+    for (const [t, id, sg] of exhFaces[n]) (t === 'U' ? U : t === 'V' ? Vv : Wv)[id] = sg * v; vref = Math.max(vref, v); });
+  const Qr = Math.max(0, Qs - Qe);
   const wts = rets.map((rt, n) => (+rt.cfm > 0 ? +rt.cfm : retFaces[n].reduce((a, f) => a + f[3], 0)));
   const wsum = wts.reduce((a, b) => a + b, 0) || 1;
-  rets.forEach((rt, n) => { const A = retFaces[n].reduce((a, f) => a + f[3], 0) || 1, v = Qs * wts[n] / wsum / A;
+  rets.forEach((rt, n) => { const A = retFaces[n].reduce((a, f) => a + f[3], 0) || 1, v = Qr * wts[n] / wsum / A;
     for (const [t, id, sg] of retFaces[n]) (t === 'U' ? U : t === 'V' ? Vv : Wv)[id] = sg * v; vref = Math.max(vref, v); });
+
+  // ---- ตรวจห้องย่อยที่ปิดสนิท ----
+  { const comp = new Int32Array(N).fill(-1), net = [], stack = [];
+    const out = (i, j, k) => { let f = 0; // ลมออกสุทธิผ่านหน้าตายตัวของช่องนี้
+      if (fU[IU(i, j, k)]) f -= U[IU(i, j, k)] * hy * hz; if (fU[IU(i + 1, j, k)]) f += U[IU(i + 1, j, k)] * hy * hz;
+      if (fV[IV(i, j, k)]) f -= Vv[IV(i, j, k)] * hx * hz; if (fV[IV(i, j + 1, k)]) f += Vv[IV(i, j + 1, k)] * hx * hz;
+      if (fW[IW(i, j, k)]) f -= Wv[IW(i, j, k)] * hx * hy; if (fW[IW(i, j, k + 1)]) f += Wv[IW(i, j, k + 1)] * hx * hy; return f; };
+    for (let c0 = 0; c0 < N; c0++) { if (solid[c0] || comp[c0] >= 0) continue; const id = net.length; net.push(0); comp[c0] = id; stack.push(c0);
+      while (stack.length) { const c = stack.pop(), i = c % nx, j = ((c / nx) | 0) % ny, k = (c / (nx * ny)) | 0; net[id] += out(i, j, k);
+        const nbs = [[i > 0 && !fU[IU(i, j, k)], c - 1], [i < nx - 1 && !fU[IU(i + 1, j, k)], c + 1], [j > 0 && !fV[IV(i, j, k)], c - nx], [j < ny - 1 && !fV[IV(i, j + 1, k)], c + nx], [k > 0 && !fW[IW(i, j, k)], c - nx * ny], [k < nz - 1 && !fW[IW(i, j, k + 1)], c + nx * ny]];
+        for (const [ok, n] of nbs) if (ok && !solid[n] && comp[n] < 0) { comp[n] = id; stack.push(n); } } }
+    if (net.some(v => Math.abs(v) > Qs * 0.02)) throw new Error('มีห้องย่อยที่ถูกผนังปิดสนิท แต่ลมเข้า-ออกไม่สมดุล ใส่ประตู/ช่องเปิด หรือช่องลมกลับในห้องนั้น'); }
 
   // ---- แหล่งความร้อน (W ต่อช่อง) ----
   const q = new Float64Array(N);
@@ -247,9 +280,9 @@ function run(d, prog) {
     if (j === 0) { h0s += T[c]; n0++; }
     if (sp > vmax) vmax = sp;
   }
-  let tr = 0; for (const c of retCells) tr += T[c]; tr /= retCells.length || 1;
+  let tr = 0; const rc = retCells.length ? retCells : exhCells; for (const c of rc) tr += T[c]; tr /= rc.length || 1;
   const tset = +th.tset || 25;
   return {RW: W, RL: L, RH: H, nx, ny, nz, hx, hy, hz, U: new Float32Array(U), V: new Float32Array(Vv), Wf: new Float32Array(Wv), T: new Float32Array(T), solid, sups: supOut, Qs, time: steps * dt,
     met: {ach: Qs * 3600 / V, mean: cnt ? sum / cnt : 0, still: cnt ? still / cnt : 0, draft: cnt ? draft / cnt : 0, vmax,
-      tocc: cnt ? tsum / cnt : Tmix, tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset}};
+      tocc: cnt ? tsum / cnt : Tmix, qe: Qe / CFM, qr: Qr / CFM, tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset}};
 }
