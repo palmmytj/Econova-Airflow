@@ -70,7 +70,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 </style>
 <div class="top-h"><div class="in">
   <div class="brand"><span class="lg"><img src="logo.png" alt="Econova Engineering"></span><div style="min-width:0"><b>Airflow Simulator</b><small id="hdrWho">บริษัท อีโค โนวา เอ็นจิเนียริ่ง จำกัด</small></div></div>
-  <button id="bOut" hidden>ออกจากระบบ</button>
+  <div style="display:flex;gap:6px;flex:none"><button id="bUsers" hidden>ผู้ใช้</button><button id="bOut" hidden>ออกจากระบบ</button></div>
 </div></div>
 <section id="loginView" hidden>
   <div class="pn">
@@ -211,6 +211,7 @@ td.warn{color:var(--red);font-weight:600}
 #rLeg{display:grid;gap:4px;margin-top:8px}.lg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}.lg b{color:var(--ink);font-weight:600;min-width:6.5em}
 .seg{display:flex;margin-top:10px;border:1px solid var(--ink);border-radius:8px;overflow:hidden}.seg button{flex:1;border:0;border-radius:0;min-height:44px;font-size:14px;padding:6px 8px}.seg button+button{border-left:1px solid var(--ink)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--pn)}
 #rLeg i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#1a40e6,#00bfe6,#1acc40,#fad91a,#e61a14)}
+#rLeg i.tg{background:linear-gradient(90deg,#2c59c7,#6badec,#f7e8c7,#f5945c,#c71f21)}
 #rMet,.met{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px}
 #rMet b,.met b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}#rMet span,.met span{font-size:13px;color:var(--mut)}
 </style>
@@ -252,6 +253,7 @@ td.warn{color:var(--red);font-weight:600}
     <div class="r2">
       <div id="rProps"></div>
       <div>
+        <div style="margin-bottom:8px"><label for="rDens">จำนวนเส้นลม</label><select id="rDens"><option value="0.7">น้อย (ดูง่าย)</option><option value="1" selected>ปกติ</option><option value="1.6">มาก</option></select></div>
         <div style="margin-bottom:8px"><label for="rQ">ความละเอียด</label><select id="rQ"><option value="normal">ปกติ (เร็ว)</option><option value="fine">ละเอียด (ช้ากว่า 2–3 เท่า)</option></select></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
         <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
@@ -486,7 +488,7 @@ const tfmt=t=>new Date(t).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'s
 function whoUI(msg){$('who').textContent=msg||(ME?`เข้าสู่ระบบ: ${ME.name}${PID?' · โปรเจกต์นี้อยู่บนคลาวด์':''}`:'ยังไม่ได้เข้าสู่ระบบ (ใช้จำลองได้ แต่บันทึกได้แค่ในเครื่องนี้)');}
 let shown=false;
 function gate(msg){
- $('boot').hidden=true;$('loginView').hidden=!!ME;$('app').hidden=!ME;$('bOut').hidden=!ME;
+ $('boot').hidden=true;$('loginView').hidden=!!ME;$('app').hidden=!ME;$('bOut').hidden=!ME;$('bUsers').hidden=!(ME&&ME.mgr);
  $('hdrWho').textContent=ME?`${ME.name} · Econova Engineering`:'บริษัท อีโค โนวา เอ็นจิเนียริ่ง จำกัด';
  $('loginErr').textContent=msg||'';$('loginBtn').disabled=false;
  if(ME&&!shown){shown=true;requestAnimationFrame(()=>{compute();window.AF.onLoad&&window.AF.onLoad()})}
@@ -494,10 +496,62 @@ function gate(msg){
 }
 async function setUser(u,msg){
  if(!u){if(ME){S=ex();setPid(null);try{localStorage.removeItem(KEY)}catch(e){}all()}ME=null;gate(msg);return}
- const{data:p,error}=await sb.from('profiles').select('full_name,active').eq('id',u.id).single();
+ const{data:p,error}=await sb.from('profiles').select('full_name,active,role,perms').eq('id',u.id).single();
  if(error||!p||p.active===false){try{await sb.auth.signOut()}catch(e){}ME=null;gate(p&&p.active===false?'บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ':'บัญชีนี้ยังไม่ได้ตั้งค่าในระบบ กรุณาติดต่อผู้ดูแล');return}
- ME={id:u.id,name:p.full_name||u.email};whoUI();gate();
+ const mgr=p.role==='admin'||(p.perms||[]).includes('users');
+ if(!mgr){const{data:a}=await sb.from('airflow_access').select('user_id').eq('user_id',u.id).maybeSingle();
+  if(!a){try{await sb.auth.signOut()}catch(e){}ME=null;gate('บัญชีนี้ยังไม่ได้รับสิทธิ์ใช้ Airflow Simulator กรุณาติดต่อผู้ดูแลระบบ');return}}
+ ME={id:u.id,name:p.full_name||u.email,mgr,admin:p.role==='admin'};whoUI();gate();
 }
+// ===== จัดการผู้ใช้ (ผู้ดูแลระบบ / ผู้มีสิทธิ์จัดการผู้ใช้) =====
+const USER_RE=/^[a-z0-9][a-z0-9._-]{2,29}$/,showUser=e=>{e=String(e||'');return e.toLowerCase().endsWith('@'+LOGIN_DOMAIN)?e.slice(0,-LOGIN_DOMAIN.length-1):e};
+const genPw=()=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789',r=new Uint32Array(12);crypto.getRandomValues(r);return Array.from(r,x=>A[x%A.length]).join('')};
+async function callAdmin(body){try{const{data,error}=await sb.functions.invoke('admin-users',{body});
+ if(error){let m='เรียกระบบไม่สำเร็จ ลองใหม่อีกครั้ง';const c=error.context;if(c&&c.json){try{const j=await c.json();if(j&&j.error)m=j.error}catch(x){}}return{error:m}}return data||{}}catch(e){return{error:'เชื่อมต่อไม่ได้'}}}
+async function usersView(note){
+ if(!ME||!ME.mgr)return;
+ modal('<h3>ผู้ใช้ Airflow Simulator</h3><p class="note">กำลังโหลด…</p>');
+ const[{data:ps,error:e1},{data:ac,error:e2}]=await Promise.all([sb.from('profiles').select('id,full_name,email,role,perms,active').order('full_name'),sb.from('airflow_access').select('user_id')]);
+ if(e1||e2){modal(`<h3>ผู้ใช้</h3><p class="err">${esc((e1||e2).message)}</p>`);return}
+ const has=new Set((ac||[]).map(a=>a.user_id));
+ const rows=(ps||[]).map(p=>{const mg=p.role==='admin'||(p.perms||[]).includes('users'),on=mg||has.has(p.id);
+  return `<div class="pi"><div><b>${esc(p.full_name)}</b><small>${esc(showUser(p.email))} · ${p.role==='admin'?'ผู้ดูแลระบบ':mg?'จัดการผู้ใช้':'ผู้ใช้'}${p.active===false?' · <span class="lo">ปิดใช้งาน</span>':''}</small></div>
+   ${mg?'<small style="flex:none">เข้าได้เสมอ</small>':`<label style="display:flex;gap:6px;align-items:center;flex:none;color:var(--ink);font-size:14px"><input type="checkbox" data-acc="${esc(p.id)}" ${on?'checked':''} style="width:22px;min-height:22px">ใช้ Airflow</label>`}
+   ${p.id!==ME.id?`<button data-pw="${esc(p.id)}" data-em="${esc(p.email)}" style="flex:none;min-height:36px;padding:4px 10px;font-size:13px">รหัสผ่าน</button>`:''}</div>`}).join('');
+ modal(`<h3>ผู้ใช้ Airflow Simulator</h3>${note||''}<p class="note">ติ๊ก "ใช้ Airflow" เพื่อให้เข้าเว็บนี้ได้ ผู้ดูแลระบบและผู้มีสิทธิ์จัดการผู้ใช้เข้าได้เสมอ · บัญชีเป็นชุดเดียวกับระบบเบิกค่าเดินทาง</p>
+  <button class="pri" id="uNew" style="width:100%;margin:8px 0">+ สร้างผู้ใช้ใหม่</button><div class="pl">${rows}</div>`);
+}
+function newUserForm(){
+ modal(`<h3>สร้างผู้ใช้ใหม่</h3><form id="uf"><p class="err" id="ue"></p>
+  <label for="uUn">ชื่อผู้ใช้ (ใช้เข้าสู่ระบบ)</label><input id="uUn" required maxlength="30" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ภาษาอังกฤษ/ตัวเลข 3-30 ตัว เช่น somchai">
+  <label for="uNm" style="margin-top:8px">ชื่อที่แสดง</label><input id="uNm" required maxlength="100">
+  <label style="display:flex;gap:8px;align-items:center;margin:10px 0;color:var(--ink);font-size:14px"><input type="checkbox" id="uTrip" style="width:22px;min-height:22px"> ให้ใช้ระบบเบิกค่าเดินทางด้วย (สิทธิ์พนักงาน)</label>
+  <label for="uPw">รหัสผ่านเริ่มต้น (8-72 ตัวอักษร)</label><div class="row"><input id="uPw" required minlength="8" maxlength="72" autocomplete="off" style="font-family:monospace;flex:1"><button type="button" id="uGen" style="flex:none">สุ่มใหม่</button></div>
+  <button class="pri" id="uBtn" style="width:100%;margin-top:12px">สร้างผู้ใช้</button><button type="button" id="uBack" style="width:100%;margin-top:8px">กลับ</button></form>`);
+ $('uPw').value=genPw();
+}
+$('modB').addEventListener('submit',async e=>{
+ if(e.target.id==='uf'){e.preventDefault();const un=$('uUn').value.trim().toLowerCase();
+  if(!un.includes('@')&&!USER_RE.test(un)){$('ue').textContent='ชื่อผู้ใช้ต้องเป็นตัวอักษรอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง 3-30 ตัว';return}
+  $('uBtn').disabled=true;$('ue').textContent='';const pw=$('uPw').value,nm=$('uNm').value.trim();
+  const r=await callAdmin({action:'create',email:toEmail(un),full_name:nm,car:'',role:'employee',perms:$('uTrip').checked?['drive']:[],password:pw});
+  if(r.error){$('uBtn').disabled=false;$('ue').textContent=r.error;return}
+  const{error}=await sb.from('airflow_access').insert({user_id:r.id});
+  usersView(`<div class="pn" style="background:var(--soft);margin:8px 0"><b>สร้างบัญชีแล้ว ส่งข้อมูลนี้ให้ผู้ใช้ (รหัสผ่านแสดงครั้งเดียว)</b><br>ชื่อผู้ใช้: <b>${esc(un)}</b><br>รหัสผ่าน: <b style="font-family:monospace">${esc(pw)}</b>${error?'<br><span class="lo">ให้สิทธิ์ Airflow ไม่สำเร็จ: '+esc(error.message)+'</span>':''}</div>`)}
+ if(e.target.id==='pf'){e.preventDefault();$('pBtn').disabled=true;const pw=$('pPw').value;
+  const r=await callAdmin({action:'set_password',id:e.target.dataset.id,password:pw});
+  if(r.error){$('pBtn').disabled=false;$('pe').textContent=r.error;return}
+  usersView(`<div class="pn" style="background:var(--soft);margin:8px 0"><b>ตั้งรหัสผ่านใหม่แล้ว</b> รหัสผ่าน: <b style="font-family:monospace">${esc(pw)}</b></div>`)}
+});
+$('modB').addEventListener('change',async e=>{const id=e.target.dataset&&e.target.dataset.acc;if(!id)return;e.target.disabled=true;
+ const{error}=e.target.checked?await sb.from('airflow_access').insert({user_id:id}):await sb.from('airflow_access').delete().eq('user_id',id);
+ if(error){e.target.checked=!e.target.checked;alert('บันทึกไม่สำเร็จ: '+error.message)}e.target.disabled=false});
+$('modB').addEventListener('click',e=>{const t=e.target;
+ if(t.id==='uNew')newUserForm();if(t.id==='uBack')usersView();if(t.id==='uGen')$('uPw').value=genPw();
+ if(t.dataset&&t.dataset.pw)modal(`<h3>ตั้งรหัสผ่านใหม่</h3><form id="pf" data-id="${esc(t.dataset.pw)}"><p class="err" id="pe"></p><p>ผู้ใช้: <b>${esc(showUser(t.dataset.em))}</b></p>
+  <input id="pPw" required minlength="8" maxlength="72" autocomplete="off" style="font-family:monospace" value="${esc(genPw())}"><p class="note">ใช้กับระบบเบิกค่าเดินทางด้วย เพราะเป็นบัญชีเดียวกัน</p>
+  <button class="pri" id="pBtn" style="width:100%;margin-top:10px">บันทึกรหัสผ่านใหม่</button><button type="button" id="uBack" style="width:100%;margin-top:8px">กลับ</button></form>`)});
+$('bUsers').addEventListener('click',()=>usersView());
 $('loginForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!sb){gate('เชื่อมต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');return}
  $('loginBtn').disabled=true;$('loginErr').textContent='';
@@ -557,6 +611,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612211815"></script>
+<script src="room.js?v=202612211856"></script>
 </body>
 </html>

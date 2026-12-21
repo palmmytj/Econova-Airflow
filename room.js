@@ -19,6 +19,11 @@ const TYPES = {
   grille: {n: 'Supply grille ติดผนัง (Double deflection)', mount: 'wall', free: 0.7, K: 2.6, sizes: ['200x100', '300x150', '400x200', '600x200', '800x300', '1000x300']},
   nozzle: {n: 'Jet nozzle ติดผนัง (พ่นไกล)', mount: 'wall', free: 1, K: 3.2, sizes: ['Ø100', 'Ø160', 'Ø200', 'Ø250', 'Ø315']}
 };
+const RTYPES = {
+  ret: [['egg', 'Egg crate (ช่องตาราง)', 0.9], ['louver', 'Louver / single deflection', 0.7], ['bar', 'Linear bar grille', 0.6], ['perf', 'Perforated (รูพรุน)', 0.5]],
+  exh: [['grille', 'Exhaust grille', 0.7], ['egg', 'Egg crate (ช่องตาราง)', 0.9], ['fan', 'พัดลมดูดอากาศติดฝ้า', 0.5], ['perf', 'Perforated (รูพรุน)', 0.5]]
+};
+const rFree = it => ((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [[0, 0, 0.8]])[0])[2];
 const RSIZES = ['300x150', '300x300', '450x300', '600x300', '600x600', '900x300', '1200x300'];
 const parseSize = s => { s = String(s || ''); if (s[0] === 'Ø') { const d = +s.slice(1) / 1000; return d > 0 ? {w: d, d, round: 1} : null; } const m = s.split('x').map(Number); return m.length === 2 && m[0] > 0 && m[1] > 0 ? {w: m[0] / 1000, d: m[1] / 1000} : null; };
 const kindOf = it => TYPES[it.kind] ? it.kind : (it.mode === 'down' ? 'hepa' : 'sq');
@@ -352,8 +357,8 @@ function props(onlyVals) {
       <p class="note" style="font-size:14px">พื้นที่ลมผ่านจริง ${f1(inf.ak, 3)} m² · ความเร็วที่หน้ากาก <b class="${inf.warn ? 'lo' : ''}">${f1(inf.v0, 1)} m/s</b> · ระยะพุ่งถึง 0.5 m/s ≈ ${f1(inf.t50, 1)} m · ถึง 0.25 m/s ≈ ${f1(inf.t25, 1)} m${inf.warn ? ' · <b class="lo">ลมแรง อาจมีเสียงดัง ลองเพิ่มขนาด</b>' : ''}</p>`;
   } else if (sel.t === 'ret' || sel.t === 'exh') {
     const wall = sel.pos !== 'ceil', ex = sel.t === 'exh';
-    const A = wall ? sel.w * (+sel.hg || 0.3) : sel.w * sel.d, fv = (+sel.cfm || 0) * CFM / Math.max(1e-4, A * 0.8);
-    h = `<h3>${ex ? 'ช่องลมดูดทิ้ง (Exhaust air)' : 'ช่องลมกลับ (Return grille)'}</h3><div class="g">${selF('pos', 'ตำแหน่ง', [['low', 'ผนัง ระดับต่ำ'], ['high', 'ผนัง ระดับสูง'], ['ceil', 'บนฝ้า']])}
+    const A = wall ? sel.w * (+sel.hg || 0.3) : sel.w * sel.d, fv = (+sel.cfm || 0) * CFM / Math.max(1e-4, A * rFree(sel));
+    h = `<h3>${ex ? 'ช่องลมดูดทิ้ง (Exhaust air)' : 'ช่องลมกลับ (Return grille)'}</h3><div class="g">${selF('rt', 'ประเภทหน้ากาก', RTYPES[sel.t].map(([v, n]) => [v, n]), sel.rt || RTYPES[sel.t][0][0])}${selF('pos', 'ตำแหน่ง', [['low', 'ผนัง ระดับต่ำ'], ['high', 'ผนัง ระดับสูง'], ['ceil', 'บนฝ้า']])}
       ${selF('size', 'ขนาดหน้ากาก (มม.)', [...RSIZES.map(z => [z, z]), ['custom', 'กำหนดเอง']])}
       ${sel.size === 'custom' ? inp('w', wall ? 'ยาวตามผนัง m' : 'กว้าง (X) m') + (wall ? inp('hg', 'สูง m') : inp('d', 'ยาว (Z) m')) : ''}
       ${inp('cfm', ex ? 'CFM ที่ดูดทิ้ง' : 'CFM (0 = แบ่งตามพื้นที่)')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
@@ -460,7 +465,7 @@ function wrap(m, r) {
 }
 
 const STR = 5;   // x,y,z,speed,temp
-function trace(F, all) {
+function trace(F, all, dens = 1) {
   const lines = [], o = [0, 0, 0], m = [0, 0, 0], ds = 0.3 * Math.min(F.hx, F.hy, F.hz), maxLen = 3 * (F.W + F.L + F.H);
   const run = (x, y, z) => {
     const pts = [];
@@ -477,28 +482,30 @@ function trace(F, all) {
   };
   for (const s of F.sups) {
     if (s.mount === 'wall') {
-      const n = 4, e = Math.min(F.hx, F.hz) * 0.6;
-      for (let a = 0; a < n; a++) for (let b = 0; b < 3; b++) { const t = s.a0 + (s.a1 - s.a0) * (a + .5) / n, y = s.y0 + (s.y1 - s.y0) * (b + .5) / 3;
+      const n = Math.max(2, Math.round(3 * dens)), e = Math.min(F.hx, F.hz) * 0.6;
+      for (let a = 0; a < n; a++) for (let b = 0; b < Math.max(1, Math.round(2 * dens)); b++) { const t = s.a0 + (s.a1 - s.a0) * (a + .5) / n, y = s.y0 + (s.y1 - s.y0) * (b + .5) / Math.max(1, Math.round(2 * dens));
         if (s.wl === 'x0') run(e, y, t); else if (s.wl === 'x1') run(F.W - e, y, t); else if (s.wl === 'z0') run(t, y, e); else run(t, y, F.L - e); }
       continue;
     }
     const w = s.x1 - s.x0, d = s.z1 - s.z0;
     if (!s.down) {
-      const n = 5, y = F.H - F.hy * 0.5, e = Math.min(F.hx, F.hz) * 0.6, b = s.blow || 'xXzZ';
+      const n = Math.max(2, Math.round(3 * dens)), y = F.H - F.hy * 0.5, e = Math.min(F.hx, F.hz) * 0.6, b = s.blow || 'xXzZ';
       for (let a = 0; a < n; a++) { const fx = s.x0 + w * (a + .5) / n, fz = s.z0 + d * (a + .5) / n;
         if (b.includes('z')) run(fx, y, s.z0 - e); if (b.includes('Z')) run(fx, y, s.z1 + e); if (b.includes('x')) run(s.x0 - e, y, fz); if (b.includes('X')) run(s.x1 + e, y, fz); }
     } else {
-      const n = Math.max(3, Math.min(6, Math.round(Math.sqrt(w * d) * 7)));
+      const n = Math.max(2, Math.min(6, Math.round(Math.sqrt(w * d) * 3.5 * dens)));
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) run(s.x0 + w * (a + .5) / n, F.H - 0.02, s.z0 + d * (b + .5) / n);
     }
   }
   if (all) { let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let n = 0; n < 160; n++) { const x = rnd() * F.W, y = 0.1 + rnd() * (F.H - 0.2), z = rnd() * F.L; if (!F.inSolid(x, y, z)) run(x, y, z); } }
+    for (let n = 0; n < Math.round(70 * dens); n++) { const x = rnd() * F.W, y = 0.1 + rnd() * (F.H - 0.2), z = rnd() * F.L; if (!F.inSolid(x, y, z)) run(x, y, z); } }
   return lines;
 }
 
 // ---------- 3D ----------
 let R3 = null, lastF = null, pendingView = 'flow';
+const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
+  for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
 const cmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.1, 0.25, 0.9]], [0.3, [0, 0.75, 0.9]], [0.5, [0.1, 0.8, 0.25]], [0.72, [0.98, 0.85, 0.1]], [1, [0.9, 0.1, 0.08]]];
   for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
 
@@ -522,7 +529,7 @@ function tubes(lines, cf, rad, cx, cz) {
     });
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors: true}));
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.9}));
 }
 function arrows(lines, cf, rad, cx, cz, every) {
   const marks = [];
@@ -536,15 +543,26 @@ function arrows(lines, cf, rad, cx, cz, every) {
   return mesh;
 }
 function sliceTex(F, vert, pos) {   // vert: ระนาบแนวตั้งตั้งฉากแกน Z ที่ z = pos, ไม่ใช่: แนวนอนที่ y = pos
-  const nu = F.nx * 2, nv = (vert ? F.ny : F.nz) * 2, c = document.createElement('canvas'); c.width = nu; c.height = nv;
-  const g = c.getContext('2d'), img = g.createImageData(nu, nv), o = [0, 0, 0], tmode = R3.mode !== 'flow';
+  const S4 = 5, nu = F.nx * S4, nv = (vert ? F.ny : F.nz) * S4, c = document.createElement('canvas'); c.width = nu; c.height = nv;
+  const g = c.getContext('2d'), img = g.createImageData(nu, nv), o = [0, 0, 0], tmode = R3.mode !== 'flow', val = new Float32Array(nu * nv), sol = new Uint8Array(nu * nv);
   for (let k = 0; k < nv; k++) for (let i = 0; i < nu; i++) {
-    const x = (i + .5) / nu * F.W, y = vert ? (1 - (k + .5) / nv) * F.H : pos, z = vert ? pos : (k + .5) / nv * F.L, q = (i + k * nu) * 4;
-    if (F.inSolid(x, y, z)) { img.data[q] = img.data[q + 1] = img.data[q + 2] = 150; img.data[q + 3] = 255; continue; }
-    let cc; if (tmode) cc = R3.valT(F.temp(x, y, z)); else { F.vel(x, y, z, o); cc = R3.valV(Math.hypot(o[0], o[1], o[2])); }
+    const x = (i + .5) / nu * F.W, y = vert ? (1 - (k + .5) / nv) * F.H : pos, z = vert ? pos : (k + .5) / nv * F.L, n = i + k * nu;
+    if (F.inSolid(x, y, z)) { sol[n] = 1; continue; }
+    if (tmode) val[n] = F.temp(x, y, z); else { F.vel(x, y, z, o); val[n] = Math.hypot(o[0], o[1], o[2]); }
+  }
+  const range = R3.thi - R3.tlo, step = range > 12 ? 2 : range > 5 ? 1 : range > 2 ? 0.5 : 0.25;
+  for (let k = 0; k < nv; k++) for (let i = 0; i < nu; i++) {
+    const n = i + k * nu, q = n * 4;
+    if (sol[n]) { img.data[q] = img.data[q + 1] = img.data[q + 2] = 165; img.data[q + 3] = 255; continue; }
+    let cc = tmode ? R3.valT(val[n]) : R3.valV(val[n]);
+    if (tmode && i + 1 < nu && k + 1 < nv && !sol[n + 1] && !sol[n + nu]) {
+      const b0 = Math.floor(val[n] / step), b1 = Math.floor(val[n + 1] / step), b2 = Math.floor(val[n + nu] / step);
+      if (b0 !== b1 || b0 !== b2) cc = cc.map(v => v * 0.72);
+    }
     img.data[q] = cc[0] * 255; img.data[q + 1] = cc[1] * 255; img.data[q + 2] = cc[2] * 255; img.data[q + 3] = 255;
   }
-  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; return t;
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; R3.isoStep = step; return t;
 }
 function updateSlice() {
   if (!R3 || !R3.slice || !lastF) return;
@@ -561,7 +579,7 @@ function updateSlice() {
 function legend() {
   const F = R3.F, rows = [];
   if (R3.mode !== 'temp') rows.push(`<div class="lg"><b>ความเร็วลม</b><span>0</span><i></i><span>${f1(R3.vref, 2)} m/s</span></div>`);
-  if (R3.mode !== 'flow') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i></i><span>${f1(R3.thi, 1)} °C</span></div>`);
+  if (R3.mode !== 'flow') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">สีครีม = ${f1(R3.tmid, 1)} °C (อุณหภูมิที่ต้องการ) · เส้นเข้มบนระนาบ = อุณหภูมิเท่ากันทุก ${R3.isoStep || 1} °C</p>`);
   else if ($('rSlice').checked || $('rVSlice').checked) {}
   $('rLeg').innerHTML = rows.join('');
 }
@@ -630,20 +648,24 @@ function show3d(F, lines, keepCam) {
   const sp = []; lines.forEach(l => { for (let i = 3; i < l.length; i += STR) sp.push(l[i]); }); sp.sort((a, b) => a - b);
   const vref = Math.max(0.05, sp[Math.floor(sp.length * 0.97)] || 0.5), mt = F.met;
   const tlo = Math.min(mt.tsup, mt.tmin), thi = Math.max(tlo + 1, mt.tmax, mt.tret);
-  R3.vref = vref; R3.tlo = tlo; R3.thi = thi; R3.valV = v => cmap(v / vref); R3.valT = t => cmap((t - tlo) / (thi - tlo));
+  // สีอุณหภูมิ: ฟ้า = เย็นกว่า, ครีม = อุณหภูมิที่ต้องการ, แดง = ร้อนกว่า (ใช้ช่วงในโซนคนอยู่)
+  const lo0 = Math.min(mt.tmin, mt.tocc - 0.5), hi0 = Math.max(mt.tmax, mt.tocc + 0.5);
+  const tmid = mt.tset > lo0 && mt.tset < hi0 ? mt.tset : (lo0 + hi0) / 2, lo = Math.min(lo0, tmid - 0.5), hi = Math.max(hi0, tmid + 0.5);
+  R3.vref = vref; R3.tlo = lo; R3.thi = hi; R3.tmid = tmid; R3.valV = v => cmap(v / vref);
+  R3.valT = t => t < tmid ? tmap(0.5 * (t - lo) / (tmid - lo)) : tmap(0.5 + 0.5 * (t - tmid) / (hi - tmid));
   const cf = (l, i) => R3.valV(l[i * STR + 3]);
-  const rad = D * 0.0035, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
+  const rad = D * 0.0016, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
   fg.add(tubes(lines, cf, rad, cx, cz));
-  fg.add(arrows(lines, cf, rad, cx, cz, Math.max(1, D * 0.18)));
+  fg.add(arrows(lines, cf, rad * 1.3, cx, cz, Math.max(1.5, D * 0.3)));
   // ระนาบสี แนวนอน/แนวตั้ง
-  const mat = () => new THREE.MeshBasicMaterial({transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false});
+  const mat = () => new THREE.MeshBasicMaterial({transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false});
   const sl = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), mat()); sl.rotation.x = -Math.PI / 2; sl.position.y = 1.1; sl.visible = false; sc.add(sl); R3.slice = sl;
   const vs = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.H), mat()); vs.position.set(0, F.H / 2, 0); vs.visible = false; sc.add(vs); R3.vslice = vs;
   // อนุภาค
   const per = 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
   lines.forEach(l => { for (let q = 0; q < per; q++) st.push({l, i: Math.random() * (l.length / STR)}); });
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
-  fg.add(new THREE.Points(pg, new THREE.PointsMaterial({size: rad * 5, vertexColors: true})));
+  fg.add(new THREE.Points(pg, new THREE.PointsMaterial({size: rad * 6, vertexColors: true})));
   R3.parts = {st, pp, pc, pg, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz)};
   const mk = new THREE.Mesh(new THREE.SphereGeometry(rad * 4, 16, 12), new THREE.MeshBasicMaterial({color: 0x111111})); mk.visible = false; sc.add(mk); R3.mark = mk; R3.floor = floor; R3.F = F; R3.lines = lines;
   R3.scene = sc;
@@ -670,7 +692,7 @@ $('rRun').addEventListener('click', async () => {
   const t0 = performance.now();
   try {
     const F = await runSim($('rQ').value); lastF = F;
-    const lines = trace(F, $('rAll').checked);
+    const lines = trace(F, $('rAll').checked, +$('rDens').value);
     show3d(F, lines);
     const m = F.met;
     const ok = m.load <= m.cap;
