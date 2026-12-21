@@ -19,6 +19,22 @@ const TYPES = {
   grille: {n: 'Supply grille ติดผนัง (Double deflection)', mount: 'wall', free: 0.7, K: 2.6, sizes: ['200x100', '300x150', '400x200', '600x200', '800x300', '1000x300']},
   nozzle: {n: 'Jet nozzle ติดผนัง (พ่นไกล)', mount: 'wall', free: 1, K: 3.2, sizes: ['Ø100', 'Ø160', 'Ø200', 'Ø250', 'Ø315']}
 };
+// แอร์ (เครื่องปรับอากาศแบบหมุนเวียนลมในห้อง) — CFM เป็นค่าประมาณที่พัดลมความเร็วสูงจากแคตตาล็อกทั่วไป แก้ได้ตาม datasheet/ค่าวัด
+const ACT = {
+  wall: {n: 'แอร์ติดผนัง (Wall type)', btu: {9000: 350, 12000: 420, 18000: 600, 24000: 720, 30000: 850}, mount: 'wall'},
+  cas: {n: 'แอร์ 4 ทิศทาง (Cassette)', btu: {12000: 450, 18000: 600, 24000: 800, 30000: 950, 36000: 1150, 48000: 1450, 60000: 1700}, mount: 'ceil'},
+  cf: {n: 'แอร์แขวนใต้ฝ้า (Ceiling suspended)', btu: {13000: 500, 18000: 650, 24000: 800, 30000: 950, 36000: 1200, 48000: 1500, 60000: 1800}, mount: 'wall'}
+};
+const acAutoCfm = it => { const T = ACT[it.ak] || ACT.wall, b = +it.btu || 12000, ks = Object.keys(T.btu).map(Number).sort((a, c) => a - c);
+  if (T.btu[b]) return T.btu[b]; const lo = ks.filter(k => k <= b).pop() ?? ks[0], hi = ks.find(k => k >= b) ?? ks[ks.length - 1]; return hi === lo ? T.btu[lo] * b / lo : T.btu[lo] + (T.btu[hi] - T.btu[lo]) * (b - lo) / (hi - lo); };
+const acCfm = it => +it.cfm > 0 ? +it.cfm : Math.round(acAutoCfm(it));
+// อุณหภูมิลมออกจากคอยล์ที่โหลดเต็ม: ความเย็นส่วนที่เป็น sensible (SHR 0.75) ÷ (ρ·cp·Q)
+const acAutoTs = it => { const q = (+it.btu || 12000) * 0.2931 * 0.75, Q = acCfm(it) * 0.000471947, dT = q / (1.2 * 1005 * Math.max(0.02, Q)); return Math.max(10, Math.round(((+room().th.tset || 25) - dT) * 2) / 2); };
+const acTs = it => (it.ts !== '' && it.ts != null && isFinite(+it.ts) && +it.ts > 0) ? +it.ts : acAutoTs(it);
+function acDims(it) { const T = it.ak || 'wall', b = +it.btu || 12000;
+  if (T === 'cas') { const p = b <= 18000 ? 0.62 : 0.95; it.w = p; it.d = p; }
+  else if (T === 'cf') { it.w = b <= 18000 ? 1.0 : b <= 36000 ? 1.3 : 1.6; it.d = 0.65; }
+  else { it.w = b <= 12000 ? 0.8 : b <= 18000 ? 0.95 : 1.1; it.d = 0.25; } }
 const RTYPES = {
   ret: [['egg', 'Egg crate (ช่องตาราง)', 0.9], ['louver', 'Louver / single deflection', 0.7], ['bar', 'Linear bar grille', 0.6], ['perf', 'Perforated (รูพรุน)', 0.5]],
   exh: [['grille', 'Exhaust grille', 0.7], ['egg', 'Egg crate (ช่องตาราง)', 0.9], ['fan', 'พัดลมดูดอากาศติดฝ้า', 0.5], ['perf', 'Perforated (รูพรุน)', 0.5]]
@@ -48,7 +64,7 @@ const PRESETS = {
 const RSIZES = ['300x150', '300x300', '450x300', '600x300', '600x600', '900x300', '1200x300'];
 const parseSize = s => { s = String(s || ''); if (s[0] === 'Ø') { const d = +s.slice(1) / 1000; return d > 0 ? {w: d, d, round: 1} : null; } const m = s.split('x').map(Number); return m.length === 2 && m[0] > 0 && m[1] > 0 ? {w: m[0] / 1000, d: m[1] / 1000} : null; };
 const kindOf = it => TYPES[it.kind] ? it.kind : (it.mode === 'down' ? 'hepa' : 'sq');
-const onWall = it => ((it.t === 'ret' || it.t === 'exh') && (it.pos === 'low' || it.pos === 'high')) || (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall');
+const onWall = it => (it.t === 'ac' && (ACT[it.ak] || ACT.wall).mount === 'wall') || ((it.t === 'ret' || it.t === 'exh') && (it.pos === 'low' || it.pos === 'high')) || (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall');
 const exRoom = () => ({W: 8, L: 6, H: 3, th: {ts: 16, tset: 25, people: 6, light: 12, env: 4000, met: 1.1, clo: 0.5, rh: 50}, items: [
   {id: 's1', t: 'sup', kind: 'hepa', size: '1200x600', x: 2, z: 1.6, w: 1.2, d: 0.6, cfm: 450, term: '', ts: ''},
   {id: 's2', t: 'sup', kind: 'hepa', size: '1200x600', x: 6.8, z: 2.2, w: 1.2, d: 0.6, cfm: 450, term: '', ts: ''},
@@ -78,6 +94,7 @@ let lastFurn = 'desk', view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null,
 const HINT = {
   sel: 'แตะเพื่อเลือก · ลากเพื่อย้าย · ลากจุดสี่เหลี่ยมเพื่อปรับขนาด · ลากขอบห้องเพื่อขยาย/หดห้อง · ลากที่ว่างเพื่อเลื่อนผัง',
   sup: 'แตะบนผังตรงตำแหน่งหัวจ่าย',
+  ac: 'แตะบนผังตรงตำแหน่งแอร์ (แอร์ติดผนัง/แขวนใต้ฝ้าจะชิดผนังที่ใกล้ที่สุด)',
   ret: 'แตะตำแหน่งช่องลมกลับ ใกล้ผนังจะติดผนังระดับต่ำ กลางห้องจะติดฝ้า',
   exh: 'แตะตำแหน่งช่องลมดูดทิ้ง (exhaust) ใกล้ผนังจะติดผนังระดับสูง กลางห้องจะติดฝ้า',
   obs: 'แตะมุมแรก แล้วแตะมุมตรงข้ามของสิ่งกีดขวาง (โต๊ะ ตู้ เครื่องจักร)',
@@ -92,7 +109,7 @@ const HINT = {
 const toWorld = e => { const b = cv.getBoundingClientRect(); return {x: (e.clientX - b.left - view.ox) / view.s, z: (e.clientY - b.top - view.oy) / view.s}; };
 const sx = x => x * view.s + view.ox, sz = z => z * view.s + view.oy;
 const snap = v => Math.round(v * 20) / 20;
-const COL = {sup: '#1f5fbf', ret: '#d81f14', exh: '#8a3ffc', obs: '#7a848c', door: '#d98a00', furn: '#9a6b3f'};
+const COL = {ac: '#0b8f8a', sup: '#1f5fbf', ret: '#d81f14', exh: '#8a3ffc', obs: '#7a848c', door: '#d98a00', furn: '#9a6b3f'};
 
 function snapWall(it) { const r = room(), wl = nearestWall(it, r); if (wl === 'x0') it.x = 0; if (wl === 'x1') it.x = r.W; if (wl === 'z0') it.z = 0; if (wl === 'z1') it.z = r.L; }
 function nearestWall(it, r) {
@@ -119,6 +136,7 @@ function rectOf(it, r) {
 function handles(it) {
   const r = room();
   if (it.t === 'wall') return [{k: 'e1', x: it.x1, z: it.z1}, {k: 'e2', x: it.x2, z: it.z2}];
+  if (it.t === 'ac') return [];
   const [x0, z0, x1, z1] = rectOf(it, r);
   const alongZ = it.t === 'door' ? it.ax === 'z' : onWall(it) ? ['x0', 'x1'].includes(nearestWall(it, r)) : null;
   if (it.t === 'door' || onWall(it)) return alongZ ? [{k: 'a0', x: (x0 + x1) / 2, z: z0}, {k: 'a1', x: (x0 + x1) / 2, z: z1}] : [{k: 'a0', x: x0, z: (z0 + z1) / 2}, {k: 'a1', x: x1, z: (z0 + z1) / 2}];
@@ -179,8 +197,9 @@ function draw() {
     ctx.strokeStyle = col; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
     if (it.t === 'sup' && !TYPES[kindOf(it)].down && TYPES[kindOf(it)].mount === 'ceil') { ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); }
     ctx.fillStyle = col; ctx.font = '600 11px Inter, sans-serif';
-    const lab = it.t === 'furn' ? (FURN[it.fk] || FURN.desk).s : it.t === 'sup' ? `${f1(supCfm(it), 0)}` : it.t === 'ret' ? 'RA' : it.t === 'exh' ? `EA ${f1(+it.cfm || 0, 0)}` : `h ${f1(it.h)}${+it.q > 0 ? ' · ' + f1(+it.q, 0) + 'W' : ''}`;
-    ctx.fillText(lab, X + 2, Z + Dp + 12);
+    if (it.t === 'ac' && it.ak === 'cas') { const q = it.w * 0.45 * view.s; ctx.strokeRect(X + Wd / 2 - q / 2, Z + Dp / 2 - q / 2, q, q); }
+    const lab = it.t === 'ac' ? `แอร์ ${f1((+it.btu || 0) / 1000, 0)}k · ${acCfm(it)}` : it.t === 'furn' ? (FURN[it.fk] || FURN.desk).s : it.t === 'sup' ? `${f1(supCfm(it), 0)}` : it.t === 'ret' ? 'RA' : it.t === 'exh' ? `EA ${f1(+it.cfm || 0, 0)}` : `h ${f1(it.h)}${+it.q > 0 ? ' · ' + f1(+it.q, 0) + 'W' : ''}`;
+    if (it === sel || view.s * Math.max(it.w, it.d) > 24) ctx.fillText(lab, X + 2, Z + Dp + 12);
   }
   if (ghost) { ctx.strokeStyle = '#1f5fbf'; ctx.lineWidth = Math.max(4, 0.12 * view.s); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(sx(ghost.x1), sz(ghost.z1)); ctx.lineTo(sx(ghost.x2), sz(ghost.z2)); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = '#1f5fbf'; ctx.font = '600 12px Inter, sans-serif'; ctx.fillText(f1(Math.hypot(ghost.x2 - ghost.x1, ghost.z2 - ghost.z1), 2) + ' m', sx(ghost.x2) + 8, sz(ghost.z2) - 8); }
@@ -244,6 +263,10 @@ cv.addEventListener('pointerdown', e => {
   }
   if (tool === 'furn') {
     const fk = lastFurn, c = FURN[fk], it = {id: nid('f'), t: 'furn', fk, x: snap(p.x), z: snap(p.z), w: c.w, d: c.d, h: c.h, q: c.q};
+    r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
+  }
+  if (tool === 'ac') {
+    const it = {id: nid('a'), t: 'ac', ak: lastAc, btu: 12000, cfm: '', ts: '', oa: 0, x: snap(p.x), z: snap(p.z), my: 2.3}; acDims(it); if (onWall(it)) { it.my = ACT[it.ak].mount === 'wall' && it.ak === 'cf' ? Math.max(1.5, r.H - 0.35) : Math.min(2.3, r.H - 0.35); snapWall(it); }
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'sup') {
@@ -401,6 +424,8 @@ function derive(it, changed) {
       else { it.w = len; it.d = wd; if (!/[zZ]/.test(it.blow || '') || /[xX]/.test(it.blow)) it.blow = (it.blow || '').replace(/[xX]/g, '') || 'zZ'; }
     } else if (it.size && it.size !== 'custom') { const p = parseSize(it.size); if (p) { it.w = p.w; if (T.mount === 'wall') it.hg = p.d; else it.d = p.d; it.round = p.round ? 1 : 0; } }
     if (T.blow && !it.blow) it.blow = 'xXzZ';
+  } else if (it.t === 'ac') {
+    if (changed === 'ak' || changed === 'btu') { acDims(it); lastAc = it.ak; if (changed === 'ak') { if (it.ak === 'cf') it.my = Math.max(1.5, room().H - 0.35); else if (it.ak === 'wall') it.my = Math.min(2.3, room().H - 0.35); } if (onWall(it)) snapWall(it); }
   } else if (it.t === 'ret' || it.t === 'exh') {
     if (it.size && it.size !== 'custom') { const p = parseSize(it.size); if (p) { it.w = p.w; if (it.pos === 'ceil') it.d = p.d; else it.hg = p.d; } }
     if (it.pos !== 'ceil') snapWall(it);
@@ -427,6 +452,17 @@ function props(onlyVals) {
       ${sides ? `<label style="margin-top:8px">ทิศทางพ่นลม</label><div class="row">${sides.map(([c, n]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink);min-height:40px"><input type="checkbox" data-blow="${c}" ${(sel.blow || '').includes(c) ? 'checked' : ''} style="width:20px;min-height:20px">${n}</label>`).join('')}</div>` : ''}
       ${(() => { const sg = suggestSize(sel); return sg && sg !== sel.size ? `<p class="note" style="font-size:14px">ขนาดแนะนำสำหรับ ${f1(supCfm(sel), 0)} CFM: <b>${esc(sg)}</b> <button id="rUseSize" data-size="${esc(sg)}" style="min-height:34px;padding:2px 10px;font-size:13px">ใช้ขนาดนี้</button></p>` : ''; })()}
       <p class="note" style="font-size:14px">พื้นที่ลมผ่านจริง ${f1(inf.ak, 3)} m² · ความเร็วที่หน้ากาก <b class="${inf.warn ? 'lo' : ''}">${f1(inf.v0, 1)} m/s</b> · ระยะพุ่งถึง 0.5 m/s ≈ ${f1(inf.t50, 1)} m · ถึง 0.25 m/s ≈ ${f1(inf.t25, 1)} m${inf.warn ? ' · <b class="lo">ลมแรง อาจมีเสียงดัง ลองเพิ่มขนาด</b>' : ''}</p>`;
+  } else if (sel.t === 'ac') {
+    const T = ACT[sel.ak] || ACT.wall, auto = Math.round(acAutoCfm(sel)), Q = acCfm(sel), oa = Math.min(Q, Math.max(0, +sel.oa || 0));
+    const btus = [...new Set([...Object.keys(T.btu).map(Number), +sel.btu || 12000])].sort((a, b) => a - b);
+    h = `<h3>แอร์ (เครื่องปรับอากาศ)</h3><div class="g">${selF('ak', 'ประเภท', Object.entries(ACT).map(([v, t]) => [v, t.n]), sel.ak || 'wall')}
+      ${selF('btu', 'ขนาด BTU', btus.map(b => [b, b.toLocaleString('en-US') + ' BTU']))}
+      <div><label for="rp-btu2">หรือพิมพ์ BTU เอง</label><input id="rp-btu2" data-k="btu" type="number" inputmode="numeric" value="${esc(sel.btu ?? '')}"></div>
+      ${inp('cfm', 'ลมออก CFM', 'อัตโนมัติ ' + auto)}${inp('ts', 'อุณหภูมิลมออก °C', 'อัตโนมัติ ' + f1(acAutoTs(sel), 1))}
+      ${inp('oa', 'เติมอากาศภายนอกเข้าเครื่อง CFM')}
+      ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง m') : ''}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
+      <p class="note" style="font-size:14px">ใช้คำนวณ: <b>${Q} CFM</b>${+sel.cfm > 0 ? ' (ค่าที่กรอกเอง)' : ' (ประมาณจาก BTU — แก้ได้ตาม datasheet หรือค่าวัดหน้างาน)'} · ลมออก ${f1(acTs(sel), 1)} °C · ดูดลมในห้องกลับ ${Q - oa} CFM${oa > 0 ? ` · <b>ทำให้ห้องเป็นบวก +${oa} CFM</b>` : ''}</p>
+      <p class="note" style="font-size:13px">แอร์แยกส่วนทั่วไปเป่าลมออกเท่ากับที่ดูดกลับ จึงช่วยเรื่องทิศทางลมและความเย็น แต่ไม่เพิ่มแรงดันห้อง ถ้าเครื่องมีท่อเติมอากาศภายนอก (OA) ใส่ CFM ที่เติมไว้ ส่วนนั้นจะทำให้ห้องเป็นแรงดันบวก</p>`;
   } else if (sel.t === 'ret' || sel.t === 'exh') {
     const wall = sel.pos !== 'ceil', ex = sel.t === 'exh';
     const A = wall ? sel.w * (+sel.hg || 0.3) : sel.w * sel.d, fv = (+sel.cfm || 0) * CFM / Math.max(1e-4, A * rFree(sel));
@@ -454,10 +490,11 @@ $('rProps').addEventListener('input', e => {
   if (e.target.dataset.blow !== undefined) { sel.blow = [...$('rProps').querySelectorAll('[data-blow]')].filter(c => c.checked).map(c => c.dataset.blow).join(''); if (!sel.blow) { e.target.checked = true; sel.blow = e.target.dataset.blow; } save(); draw(); props(); return; }
   const k = e.target.dataset.k; if (!k) return;
   const isSel = e.target.tagName === 'SELECT';
-  sel[k] = isSel ? (['ns'].includes(k) ? +e.target.value : e.target.value) : (k === 'ts' && e.target.value === '' ? '' : +e.target.value);
+  sel[k] = isSel ? (['ns', 'btu'].includes(k) ? +e.target.value : e.target.value) : ((k === 'ts' || (sel.t === 'ac' && k === 'cfm')) && e.target.value === '' ? '' : +e.target.value);
   if (sel.t === 'wall') { if (wallHor(sel)) { if (k === 'z1') sel.z2 = sel.z1; if (k === 'z2') sel.z1 = sel.z2; } else { if (k === 'x1') sel.x2 = sel.x1; if (k === 'x2') sel.x1 = sel.x2; } }
   if (sel.t === 'furn' && k === 'fk') { const c = FURN[sel.fk]; Object.assign(sel, {w: c.w, d: c.d, h: c.h, q: c.q}); lastFurn = sel.fk; }
-  if (isSel || ['len', 'w', 'd', 'hg', 'cfm'].includes(k)) derive(sel, k);
+  if (isSel || ['len', 'w', 'd', 'hg', 'cfm'].includes(k) || (sel.t === 'ac' && k === 'btu')) derive(sel, k);
+  if (sel.t === 'ac' && !isSel) { const n = $('rProps').querySelector('p.note'); if (n) { const Q = acCfm(sel), oa = Math.min(Q, Math.max(0, +sel.oa || 0)); n.innerHTML = `ใช้คำนวณ: <b>${Q} CFM</b>${+sel.cfm > 0 ? ' (ค่าที่กรอกเอง)' : ' (ประมาณจาก BTU — แก้ได้ตาม datasheet หรือค่าวัดหน้างาน)'} · ลมออก ${f1(acTs(sel), 1)} °C · ดูดลมในห้องกลับ ${Q - oa} CFM${oa > 0 ? ` · <b>ทำให้ห้องเป็นบวก +${oa} CFM</b>` : ''}`; } }
   if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
   save(); draw();
 });
@@ -535,8 +572,8 @@ async function extractVec() {
       const flush = () => {
         const q2 = []; for (const q of poly) if (!q2.length || Math.hypot(q[0] - q2[q2.length - 1][0], q[1] - q2[q2.length - 1][1]) > 1e-3) q2.push(q);
         if (q2.length > 1 && Math.hypot(q2[0][0] - q2[q2.length - 1][0], q2[0][1] - q2[q2.length - 1][1]) < 1e-3) q2.pop();
-        if (q2.length === 4) { const xs = q2.map(q => q[0]), zs = q2.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-          if (q2.every(q => (Math.abs(q[0] - x0) < 0.02 || Math.abs(q[0] - x1) < 0.02) && (Math.abs(q[1] - z0) < 0.02 || Math.abs(q[1] - z1) < 0.02))) rects.push([x0, z0, x1, z1]); }
+        if (q2.length >= 4 && q2.length <= 12) { const xs = q2.map(q => q[0]), zs = q2.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), e = Math.max(0.005, 0.02 * Math.max(x1 - x0, z1 - z0));
+          if (x1 - x0 > 0.03 && z1 - z0 > 0.03 && q2.every((q, i) => { const n = q2[(i + 1) % q2.length]; return Math.abs(q[0] - n[0]) < e || Math.abs(q[1] - n[1]) < e; }) && q2.every(q => (Math.abs(q[0] - x0) < e || Math.abs(q[0] - x1) < e) || (Math.abs(q[1] - z0) < e || Math.abs(q[1] - z1) < e))) rects.push([x0, z0, x1, z1]); }
         if (nCurve >= 3 && curv.length) { const xs = curv.map(q => q[0]), zs = curv.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
           if (Math.abs((x1 - x0) - (z1 - z0)) < 0.15 * (x1 - x0 + 1e-6)) circles.push([x0, z0, x1, z1]); }
         poly = []; curv = []; nCurve = 0; };
@@ -554,20 +591,28 @@ async function extractVec() {
   }
   const texts = tc.items.filter(t => t.str && t.str.trim()).map(t => { const q = toW(t.transform[4], t.transform[5]); return {s: t.str.trim(), x: q[0], z: q[1]}; });
   const pw = vp.width / p.sc, ph = vp.height / p.sc, o = {x: -p.ox / p.sc, z: -p.oy / p.sc};
-  return vecCache = {key, segs, rects, circles, texts, page: {x0: o.x, z0: o.z, x1: o.x + pw, z1: o.z + ph}};
+  // ดัชนีเชิงพื้นที่ของเส้น (ช่อง 0.5 ม.) ให้ค้นหาเร็วในแบบที่มีเส้นนับแสน
+  const G = 0.5, grid = new Map();
+  segs.forEach((s, i) => { const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L > 6) return; const gx = Math.floor((s[0] + s[2]) / 2 / G), gz = Math.floor((s[1] + s[3]) / 2 / G), k = gx + ',' + gz; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+  const near = (x0, z0, x1, z1) => { const out = []; for (let gx = Math.floor(x0 / G) - 1; gx <= Math.floor(x1 / G) + 1; gx++) for (let gz = Math.floor(z0 / G) - 1; gz <= Math.floor(z1 / G) + 1; gz++) { const L = grid.get(gx + ',' + gz); if (L) for (const i of L) out.push(segs[i]); } return out; };
+  return vecCache = {key, segs, rects, circles, texts, near, page: {x0: o.x, z0: o.z, x1: o.x + pw, z1: o.z + ph}};
 }
 // ลายเส้นภายในกรอบ (normalize 0..1) ใช้จับคู่สัญลักษณ์
 function innerSegs(V, x0, z0, x1, z1) {
   const w = x1 - x0, d = z1 - z0, m = 0.02 * Math.max(w, d), out = [];
-  for (const s of V.segs) { if (Math.min(s[0], s[2]) < x0 - m || Math.max(s[0], s[2]) > x1 + m || Math.min(s[1], s[3]) < z0 - m || Math.max(s[1], s[3]) > z1 + m) continue;
+  for (const s of V.near(x0, z0, x1, z1)) { if (Math.min(s[0], s[2]) < x0 - m || Math.max(s[0], s[2]) > x1 + m || Math.min(s[1], s[3]) < z0 - m || Math.max(s[1], s[3]) > z1 + m) continue;
     const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < 0.12 * Math.min(w, d)) continue;
     const u = [(s[0] - x0) / w, (s[1] - z0) / d, (s[2] - x0) / w, (s[3] - z0) / d];
     const onEdge = (Math.abs(u[0] - u[2]) < 0.03 && (u[0] < 0.03 || u[0] > 0.97)) || (Math.abs(u[1] - u[3]) < 0.03 && (u[1] < 0.03 || u[1] > 0.97)); if (!onEdge) out.push(u); }
   return out;
 }
+// เทียบลายเส้นภายในสัญลักษณ์ (ลองหมุน/กลับด้านครบ 8 แบบ เพราะในแบบอาจวางหมุนไว้) เน้นว่าลายของแม่แบบพบครบไหม เส้นอื่นทับได้บ้าง
+const D8 = [(u, v) => [u, v], (u, v) => [1 - u, v], (u, v) => [u, 1 - v], (u, v) => [1 - u, 1 - v], (u, v) => [v, u], (u, v) => [1 - v, u], (u, v) => [v, 1 - u], (u, v) => [1 - v, 1 - u]];
 const segMatch = (A, B) => { const t = 0.09, m = (a, b) => (Math.hypot(a[0] - b[0], a[1] - b[1]) < t && Math.hypot(a[2] - b[2], a[3] - b[3]) < t) || (Math.hypot(a[0] - b[2], a[1] - b[3]) < t && Math.hypot(a[2] - b[0], a[3] - b[1]) < t);
-  if (!A.length && !B.length) return 1; if (!A.length || !B.length) return 0; let hit = 0; for (const a of A) if (B.some(b => m(a, b))) hit++; let hit2 = 0; for (const b of B) if (A.some(a => m(a, b))) hit2++; return Math.min(hit / A.length, hit2 / B.length); };
-async function loadSymbols() { try { if (!AF.sb) return; const {data} = await AF.sb.from('airflow_symbols').select('id,name,type,kind,shape,w,d,segs').order('created_at'); symLib = data || []; symUI(); } catch (e) {} }
+  if (!A.length && !B.length) return 1; if (!A.length || !B.length) return 0; let best = 0;
+  for (const f of D8) { const A2 = A.map(a => [...f(a[0], a[1]), ...f(a[2], a[3])]); let hit = 0; for (const a of A2) if (B.some(b => m(a, b))) hit++; let hit2 = 0; for (const b of B) if (A2.some(a => m(a, b))) hit2++;
+    best = Math.max(best, 0.75 * hit / A.length + 0.25 * hit2 / B.length); } return best; };
+async function loadSymbols() { try { if (!AF.sb) return; const {data} = await AF.sb.from('airflow_symbols').select('id,name,type,kind,shape,w,d,segs,cfm').order('created_at'); symLib = data || []; symUI(); } catch (e) {} }
 function symUI() { const el = $('rSymList'); if (!el) return; el.innerHTML = symLib.length ? symLib.map(s => `<span class="chip">${esc(s.name)} · ${{sup: 'หัวจ่าย', ret: 'ลมกลับ', exh: 'EA', ignore: 'ข้าม'}[s.type]} ${f1(s.w * 1000, 0)}×${f1(s.d * 1000, 0)}<button data-symdel="${esc(s.id)}" aria-label="ลบ">×</button></span>`).join('') : '<span class="note">ยังไม่มีสัญลักษณ์ที่สอนไว้</span>'; }
 // หาสัญลักษณ์ทุกตัวที่มีรูปทรงตรงกับแม่แบบ
 function matchSymbols(V, sym, area) {
@@ -575,7 +620,7 @@ function matchSymbols(V, sym, area) {
   for (const [x0, z0, x1, z1] of list) { const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     if (area && !(cx > area.x0 && cx < area.x1 && cz > area.z0 && cz < area.z1)) continue;
     const ok = (Math.abs(w - sym.w) < 0.1 * sym.w + 0.02 && Math.abs(d - sym.d) < 0.1 * sym.d + 0.02) || (Math.abs(w - sym.d) < 0.1 * sym.d + 0.02 && Math.abs(d - sym.w) < 0.1 * sym.w + 0.02); if (!ok) continue;
-    if (sym.shape === 'rect' && segMatch(sym.segs || [], innerSegs(V, x0, z0, x1, z1)) < 0.7) continue;
+    if (sym.shape === 'rect' && segMatch(sym.segs || [], innerSegs(V, x0, z0, x1, z1)) < 0.65) continue;
     if (!res.some(o => Math.hypot(o.x - cx, o.z - cz) < 0.08)) res.push({x: cx, z: cz, w, d}); }
   return res;
 }
@@ -596,13 +641,13 @@ async function detectFromPdf() {
   const out = [], taken = [], isTaken = (x, z) => taken.some(q => Math.hypot(q[0] - x, q[1] - z) < 0.1);
   // 1) คลังสัญลักษณ์ของบริษัทก่อน (แม่นที่สุด)
   for (const sym of symLib) for (const m of matchSymbols(V, sym, area)) { if (isTaken(m.x, m.z)) continue; taken.push([m.x, m.z]); if (sym.type === 'ignore') continue;
-    const lab = readCfm(m); out.push({type: sym.type, kind: sym.kind, x: m.x, z: m.z, w: m.w, d: m.d, cfm: lab.cfm, round: sym.shape === 'circle', src: sym.name}); }
+    const lab = readCfm(m); out.push({type: sym.type, kind: sym.kind, x: m.x, z: m.z, w: m.w, d: m.d, cfm: lab.cfm || +sym.cfm || 0, cfmLab: !!lab.cfm, round: sym.shape === 'circle', src: sym.name}); }
   // 2) เดาจากรูปทรงทั่วไป: สี่เหลี่ยมมีกากบาท
   const near = (a, b, t) => Math.hypot(a[0] - b[0], a[1] - b[1]) < t, cand = [];
   for (const [x0, z0, x1, z1] of rects) { const w = x1 - x0, d = z1 - z0; if (w < 0.12 || d < 0.12 || w > 1.9 || d > 1.9 || Math.max(w, d) / Math.min(w, d) > 2.2) continue;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (!inRoom(cx, cz) || isTaken(cx, cz)) continue;
     const tol = Math.max(0.03, 0.08 * Math.min(w, d)); let dg = 0;
-    for (const [A, B] of [[[x0, z0], [x1, z1]], [[x1, z0], [x0, z1]]]) if (segs.some(sg => (near([sg[0], sg[1]], A, tol) && near([sg[2], sg[3]], B, tol)) || (near([sg[2], sg[3]], A, tol) && near([sg[0], sg[1]], B, tol)))) dg++;
+    const loc = V.near(x0, z0, x1, z1); for (const [A, B] of [[[x0, z0], [x1, z1]], [[x1, z0], [x0, z1]]]) if (loc.some(sg => (near([sg[0], sg[1]], A, tol) && near([sg[2], sg[3]], B, tol)) || (near([sg[2], sg[3]], A, tol) && near([sg[0], sg[1]], B, tol)))) dg++;
     cand.push({x: cx, z: cz, w, d, dg}); }
   cand.sort((a, b) => b.w * b.d - a.w * a.d);
   for (const c of cand) { if (out.some(o => Math.hypot(o.x - c.x, o.z - c.z) < Math.max(0.1, Math.min(c.w, c.d) * 0.4))) continue;
@@ -617,7 +662,7 @@ async function detectFromPdf() {
     if (!walls.some(o => o.h === A.h && Math.abs((A.h ? o.z1 : o.x1) - c) < 0.15 && Math.min(A.h ? o.x2 : o.z2, b) - Math.max(A.h ? o.x1 : o.z1, a) > -0.1)) walls.push(Object.assign(w, {h: A.h})); }
   detected = {items: out, walls};
   const n = k => out.filter(o => o.type === k).length, fromLib = out.filter(o => o.src).length;
-  $('rDetMsg').innerHTML = `พบ: หัวจ่าย <b>${n('sup')}</b> · ลมกลับ <b>${n('ret')}</b> · ลมดูดทิ้ง <b>${n('exh')}</b> · ผนัง <b>${walls.length}</b> (กรอบเส้นประบนผัง)${fromLib ? ` · จากคลังสัญลักษณ์ ${fromLib}` : ''} · มี CFM ในแบบ ${out.filter(o => o.cfm).length} จุด`;
+  $('rDetMsg').innerHTML = `พบ: หัวจ่าย <b>${n('sup')}</b> · ลมกลับ <b>${n('ret')}</b> · ลมดูดทิ้ง <b>${n('exh')}</b> · ผนัง <b>${walls.length}</b> (กรอบเส้นประบนผัง)${fromLib ? ` · จากคลังสัญลักษณ์ ${fromLib}` : ''} · มี CFM ${out.filter(o => o.cfm).length} จุด${out.some(o => o.cfm && o.cfmLab === false) ? ' (บางจุดใช้ค่า CFM ที่ตั้งไว้ในคลังสัญลักษณ์)' : ''}`;
   $('rDetOpts').hidden = !(out.length || walls.length); draw();
 }
 function applyDetected() {
@@ -655,26 +700,40 @@ async function autoRoom() {
   if (!best) { // สำรอง: ขอบเขตของผนังเส้นคู่
     const hz = V.segs.filter(s => Math.abs(s[1] - s[3]) < 0.02 && Math.abs(s[2] - s[0]) > 2), vt = V.segs.filter(s => Math.abs(s[0] - s[2]) < 0.02 && Math.abs(s[3] - s[1]) > 2);
     if (hz.length >= 2 && vt.length >= 2) { const zs = hz.map(s => s[1]), xs = vt.map(s => s[0]); best = {x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs)}; } }
+  // ถ้ามีสัญลักษณ์ที่สอนไว้ในแบบ ใช้ขอบเขตของหัวจ่ายทั้งหมด แล้วขยายไปชนผนังที่ใกล้ที่สุด (แม่นกว่าสำหรับแบบ CAD ที่ผนังเป็นเส้นแยก)
+  const ms = []; for (const sym of symLib) if (sym.type !== 'ignore') ms.push(...matchSymbols(V, sym, null));
+  if (ms.length >= 3) { const sb = {x0: Math.min(...ms.map(m => m.x - m.w / 2)), x1: Math.max(...ms.map(m => m.x + m.w / 2)), z0: Math.min(...ms.map(m => m.z - m.d / 2)), z1: Math.max(...ms.map(m => m.z + m.d / 2))};
+    const inside = best ? ms.filter(m => m.x > best.x0 && m.x < best.x1 && m.z > best.z0 && m.z < best.z1).length : 0;
+    if (inside < 0.8 * ms.length) { const W0 = sb.x1 - sb.x0, L0 = sb.z1 - sb.z0, lng = V.segs.filter(s => Math.hypot(s[2] - s[0], s[3] - s[1]) > 2);
+      const wall = (side) => { const hor = side === 'z0' || side === 'z1', out = side.endsWith('1') ? 1 : -1, c0 = sb[side]; let bestD = 4, pos = null;
+        for (const s of lng) { if (hor ? Math.abs(s[1] - s[3]) > 0.02 : Math.abs(s[0] - s[2]) > 0.02) continue; const c = hor ? s[1] : s[0], dd = (c - c0) * out; if (dd < 0.05 || dd > bestD) continue;
+          const a0 = Math.min(hor ? s[0] : s[1], hor ? s[2] : s[3]), a1 = Math.max(hor ? s[0] : s[1], hor ? s[2] : s[3]), lo = hor ? sb.x0 : sb.z0, hi = hor ? sb.x1 : sb.z1;
+          if (Math.min(a1, hi) - Math.max(a0, lo) < 0.4 * (hi - lo)) continue; bestD = dd; pos = c; }
+        return pos == null ? c0 + out * 1.0 : pos; };
+      best = {x0: wall('x0'), x1: wall('x1'), z0: wall('z0'), z1: wall('z1'), fromSym: ms.length}; } }
   if (!best) { $('rDetMsg').textContent = 'หากรอบห้องไม่เจอ ใช้ปุ่ม "วาดห้อง" แตะมุมห้องเองแทน'; return; }
   r.items.forEach(it => moveItem(it, -best.x0, -best.z0)); p.ox += best.x0 * p.sc; p.oy += best.z0 * p.sc;
   r.W = snap(best.x1 - best.x0); r.L = snap(best.z1 - best.z0); vecCache = null; syncRoom(); save(); fit();
-  $('rDetMsg').textContent = `ตั้งกรอบห้องจากแบบแล้ว ${f1(r.W, 2)} × ${f1(r.L, 2)} ม. ถ้ายังไม่ใช่ห้องที่ต้องการ ใช้ "วาดห้อง" แทน`;
+  $('rDetMsg').textContent = `ตั้งกรอบห้องจากแบบแล้ว ${f1(r.W, 2)} × ${f1(r.L, 2)} ม.${best.fromSym ? ` (จากตำแหน่งสัญลักษณ์ ${best.fromSym} ตัว ขยายถึงผนัง)` : ''} ถ้ายังไม่ใช่ห้องที่ต้องการ ใช้ "วาดห้อง" แทน`;
 }
 // ---------- สอนสัญลักษณ์ ----------
 async function teachAt(pt) {
   const V = await extractVec(); let hit = null;
-  for (const [list, shape] of [[V.rects, 'rect'], [V.circles, 'circle']]) for (const [x0, z0, x1, z1] of list) { const w = x1 - x0, d = z1 - z0; if (w < 0.08 || d < 0.08 || w > 2.5 || d > 2.5) continue;
-    const m = 0.15; if (pt.x < x0 - m || pt.x > x1 + m || pt.z < z0 - m || pt.z > z1 + m) continue; if (w > 2 || d > 2) continue; if (!hit || w * d > hit.w * hit.d) hit = {x0, z0, x1, z1, w, d, shape}; }
+  for (const [list, shape] of [[V.rects, 'rect'], [V.circles, 'circle']]) for (const [x0, z0, x1, z1] of list) { const w = x1 - x0, d = z1 - z0; const lo = room().pdf.cal ? 0.08 : 0.01, hi = room().pdf.cal ? 2.5 : 20; if (w < lo || d < lo || w > hi || d > hi) continue;
+    const m = 0.15; if (pt.x < x0 - m || pt.x > x1 + m || pt.z < z0 - m || pt.z > z1 + m) continue; if (room().pdf.cal && (w > 2 || d > 2)) continue; if (!hit || w * d > hit.w * hit.d) hit = {x0, z0, x1, z1, w, d, shape}; }
   if (!hit) { $('rHint').textContent = 'ไม่พบสัญลักษณ์ตรงนี้ แตะให้อยู่ในกรอบสัญลักษณ์ (สี่เหลี่ยมหรือวงกลม) ในแบบ'; return; }
   teach = Object.assign(hit, {segs: hit.shape === 'rect' ? innerSegs(V, hit.x0, hit.z0, hit.x1, hit.z1) : []});
   teach.count = matchSymbols(V, teach, null).length;
   $('rTeach').hidden = false; $('rTeachInfo').textContent = `${hit.shape === 'circle' ? 'วงกลม' : 'สี่เหลี่ยม'} ${f1(hit.w * 1000, 0)}×${f1(hit.d * 1000, 0)} มม. · ลายเส้นภายใน ${teach.segs.length} เส้น · ในแบบนี้มีตัวที่เหมือนกัน ${teach.count} ตัว`;
-  $('rTeachName').value = ''; draw();
+  $('rTeachName').value = ''; $('rTeachW').value = Math.round(hit.w * 1000); $('rTeachD').value = Math.round(hit.d * 1000); $('rTeachCfm').value = ''; draw();
 }
 async function teachSave() {
   if (!teach) return; const type = $('rTeachType').value, kind = type === 'sup' ? $('rTeachKind').value : null, name = $('rTeachName').value.trim() || ({sup: 'หัวจ่าย', ret: 'ลมกลับ', exh: 'ลมดูดทิ้ง', ignore: 'ไม่ใช่หน้ากาก'}[type] + ` ${f1(teach.w * 1000, 0)}`);
-  const row = {name, type, kind, shape: teach.shape, w: +teach.w.toFixed(4), d: +teach.d.toFixed(4), segs: teach.segs.map(s => s.map(v => +v.toFixed(3)))};
-  if (AF.sb) { const {data, error} = await AF.sb.from('airflow_symbols').insert(row).select('id,name,type,kind,shape,w,d,segs').single(); if (error) { $('rTeachInfo').textContent = 'บันทึกไม่สำเร็จ: ' + error.message; return; } symLib.push(data); } else symLib.push(row);
+  // ถ้าบอกขนาดจริงของสัญลักษณ์ ใช้ตั้งมาตราส่วนแบบให้อัตโนมัติ
+  const rw = +$('rTeachW').value / 1000, rd = +$('rTeachD').value / 1000, p = room().pdf;
+  if (rw > 0 && rd > 0) { const k = ((teach.w / rw) + (teach.d / rd)) / 2; if (Math.abs(k - 1) > 0.03 || !p.cal) { scalePdf(k); vecCache = null; $('rDetMsg').textContent = `ตั้งมาตราส่วนจากขนาดจริงของสัญลักษณ์แล้ว (1:${curRatio()})`; } teach.w = rw; teach.d = rd; }
+  const row = {name, type, kind, shape: teach.shape, w: +teach.w.toFixed(4), d: +teach.d.toFixed(4), segs: teach.segs.map(s => s.map(v => +v.toFixed(3))), cfm: +$('rTeachCfm').value > 0 ? +$('rTeachCfm').value : null};
+  if (AF.sb) { const {data, error} = await AF.sb.from('airflow_symbols').insert(row).select('id,name,type,kind,shape,w,d,segs,cfm').single(); if (error) { $('rTeachInfo').textContent = 'บันทึกไม่สำเร็จ: ' + error.message; return; } symLib.push(data); } else symLib.push(row);
   teach = null; $('rTeach').hidden = true; symUI(); setTool('sel'); await detectFromPdf();
 }
 $('rDetect').addEventListener('click', () => detectFromPdf().catch(e => { $('rDetMsg').textContent = 'อ่านแบบไม่สำเร็จ: ' + (e.message || e); }));
@@ -693,7 +752,15 @@ let worker = null;
 function runSim(quality) {
   return new Promise((ok, no) => {
     const r = room();
-    const items = r.items.map(it => {
+    const acs = [];
+    for (const it of r.items) { if (it.t !== 'ac') continue; const Q = acCfm(it), oa = Math.min(Q, Math.max(0, +it.oa || 0)), ts = acTs(it);
+      if (it.ak === 'cas') { const hole = it.w * 0.45;
+        acs.push({t: 'sup', x: +it.x, z: +it.z, w: it.w, d: it.d, mount: 'ceil', down: false, blow: 'xXzZ', hole, ak: 4 * 0.6 * it.w * 0.07, vf: 1, cfm: Q, ts, ac: 1},
+          {t: 'ret', pos: 'ceil', x: +it.x, z: +it.z, w: hole, d: hole, fix: Q - oa, ac: 1}); }
+      else { const my = +it.my || 2.3, cf = it.ak === 'cf', hs = cf ? 0.12 : 0.08;
+        acs.push({t: 'sup', x: +it.x, z: +it.z, w: it.w, d: it.w, hg: hs, my, mount: 'wall', down: false, blow: '', ak: it.w * hs * 0.85, vf: 1, cfm: Q, ts, ac: 1},
+          {t: 'ret', pos: 'high', x: +it.x, z: +it.z, w: it.w, hg: 0.12, yc: Math.min(r.H - 0.08, Math.max(0.2, cf ? my - 0.2 : my + 0.2)), fix: Q - oa, ac: 1}); } }
+    const items = r.items.filter(it => it.t !== 'ac').map(it => {
       if (it.t === 'furn') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: +it.h, q: +it.q || 0};
       if (it.t !== 'sup') return Object.assign({}, it);
       const T = TYPES[kindOf(it)], inf = supInfo(it);
@@ -709,7 +776,7 @@ function runSim(quality) {
       else { ok(wrap(m, r)); worker.terminate(); worker = null; }
     };
     worker.onerror = e => { no(new Error('ตัวคำนวณทำงานไม่ได้: ' + (e.message || ''))); };
-    worker.postMessage({W: +r.W, L: +r.L, H: +r.H, items, quality, th: r.th});
+    worker.postMessage({W: +r.W, L: +r.L, H: +r.H, items: items.concat(acs), quality, th: r.th});
   });
 }
 function wrap(m, r) {
@@ -930,6 +997,7 @@ function roomZones(F) {
 }
 const ICON_T = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M10 3a2 2 0 0 1 4 0v10.3a4.5 4.5 0 1 1-4 0z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="17" r="2" fill="currentColor"/></svg>';
 const ICON_W = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+let lastAc = 'wall';
 const ICON_V = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M8 9h8M8 12h8M8 15h8" stroke="#fff" stroke-width="2"/></svg>';
 function buildLabels(F) {
   const L = R3.lbl; L.innerHTML = ''; R3.tags = [];
@@ -994,6 +1062,12 @@ function show3d(F, lines, keepCam) {
     if (orient === 'h') m.rotation.x = -Math.PI / 2; if (orient === 'x') m.rotation.y = Math.PI / 2; m.position.copy(P(x, y, z)); sc.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: col})); e.rotation.copy(m.rotation); e.position.copy(m.position); sc.add(e); return m; };
   for (const it of F.r.items) {
+    if (it.t === 'ac') { const box = (x, y, z, a, b, c) => { const g = new THREE.BoxGeometry(a, b, c), m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: pres ? 0x9fe9e4 : 0xf2f5f7, transparent: pres, opacity: pres ? 0.6 : 1}));
+        m.position.copy(P(x, y, z)); sc.add(m); const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x0b8f8a})); e.position.copy(m.position); sc.add(e); };
+      if (it.ak === 'cas') box(it.x, F.H - 0.03, it.z, it.w, 0.05, it.w);
+      else { const wl = nearestWall(it, F.r), dep = it.ak === 'cf' ? 0.65 : 0.22, hh = it.ak === 'cf' ? 0.22 : 0.3, y = +it.my || 2.3;
+        if (wl === 'x0' || wl === 'x1') box(wl === 'x0' ? dep / 2 : F.W - dep / 2, y, it.z, dep, hh, it.w); else box(it.x, y, wl === 'z0' ? dep / 2 : F.L - dep / 2, it.w, hh, dep); }
+      continue; }
     if (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall') { const wl = nearestWall(it, F.r), hg = +it.hg || 0.2, y = +it.my || F.H - 0.4;
       if (wl === 'x0' || wl === 'x1') panel(wl === 'x0' ? 0.004 : F.W - 0.004, y, it.z, it.w, hg, 0x1f5fbf, 'x'); else panel(it.x, y, wl === 'z0' ? 0.004 : F.L - 0.004, it.w, hg, 0x1f5fbf, 'z'); }
     else if (it.t === 'sup') { panel(it.x, F.H - 0.004, it.z, it.w, it.d, 0x1f5fbf, 'h');
@@ -1145,7 +1219,7 @@ $('rRun').addEventListener('click', () => doRun());
 async function autoTune() {
   const r = room(), RHO = 1.2, CP = 1005, tset = +r.th.tset || 25, log = [], btn = $('rAuto');
   const sups = () => r.items.filter(i => i.t === 'sup' && supCfm(i) > 0);
-  if (!sups().length) { $('rMsg2').textContent = 'ยังไม่มีหัวจ่ายในห้อง'; $('rMsg2').className = 'lo'; return; }
+  if (!sups().length) { $('rMsg2').textContent = r.items.some(i => i.t === 'ac') ? 'ปรับอัตโนมัติใช้กับหัวจ่ายลม ส่วนแอร์ให้ปรับ BTU/CFM เองในช่องของแอร์' : 'ยังไม่มีหัวจ่ายในห้อง'; $('rMsg2').className = 'lo'; return; }
   const h0 = hist.length, s0 = snapNow();
   btn.disabled = true; const st = msg => { $('rMsg2').textContent = msg; $('rMsg2').className = 'note'; };
   try {
@@ -1223,7 +1297,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = {runSim, trace, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = {runSim, trace, extractVec, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
@@ -1239,6 +1313,7 @@ function buildReport() {
   const sups = r.items.filter(i => i.t === 'sup').map((it, n) => { const T = TYPES[kindOf(it)], inf = supInfo(it);
     return `<tr>${td([n + 1, esc(T.n), esc(T.slot ? `ยาว ${f1(it.len, 2)} ม. ${it.ns} ช่อง` : it.size === 'custom' ? `${f1(it.w * 1000, 0)}×${f1((T.mount === 'wall' ? it.hg : it.d) * 1000, 0)}` : it.size || '-'), f1(supCfm(it), 0), f1(supTs(it), 1), f1(inf.v0, 1) + (inf.warn ? ' ⚠' : ''), f1(inf.t25, 1), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`; }).join('');
   const rex = r.items.filter(i => i.t === 'ret' || i.t === 'exh').map((it, n) => `<tr>${td([n + 1, it.t === 'ret' ? 'ลมกลับ (RA)' : 'ลมดูดทิ้ง (EA)', esc(((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [['', '-']])[0])[1]), {low: 'ผนังต่ำ', high: 'ผนังสูง', ceil: 'ฝ้า'}[it.pos] || '-', esc(it.size || '-'), +it.cfm > 0 ? f1(+it.cfm, 0) : 'แบ่งตามพื้นที่', `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
+  const acr = r.items.filter(i => i.t === 'ac').map((it, n) => `<tr>${td([n + 1, esc((ACT[it.ak] || ACT.wall).n), f1(+it.btu || 0, 0), f1(acCfm(it), 0) + (+it.cfm > 0 ? '' : ' (ประมาณ)'), f1(acTs(it), 1), f1(+it.oa || 0, 0), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
   const furnQ = r.items.filter(i => i.t === 'obs' || i.t === 'furn').reduce((a, i) => a + (+i.q || 0), 0);
   const termRows = (S.items || []).filter(x => x.kind === 'term').map(t => { const q = R ? R.q[t.id] || 0 : 0, mm = +t.meas || 0;
     return `<tr>${td([esc(t.name), f1(+t.q, 0), f1(q, 0), f1(t.q > 0 ? q / t.q * 100 : 0, 0) + '%', f1(+t.open || 100, 0) + '%', mm > 0 ? f1(mm, 0) : '-', mm > 0 ? f1((q - mm) / mm * 100, 0) + '%' : '-'])}</tr>`; }).join('');
@@ -1256,6 +1331,7 @@ function buildReport() {
   <p>ภาระความร้อน: คน ${r.th.people || 0} คน · ไฟ ${r.th.light || 0} W/m² · ผนัง/หลังคา/กระจก ${r.th.env || 0} W · เครื่องจักรและเฟอร์นิเจอร์ ${f1(furnQ, 0)} W · รวม ${f1(m.load, 0)} W · ลมจ่าย ${f1(r.th.ts, 1)} °C · ห้องที่ต้องการ ${f1(r.th.tset, 1)} °C</p>
   <figure><img src="${imgs.plan}" alt="ผังห้อง" class="plan"><figcaption>ผังห้อง (มุมมองจากด้านบน)</figcaption></figure>
   <h2>ตารางหัวจ่ายลม</h2><table>${th(['#', 'ประเภท', 'ขนาด (มม.)', 'CFM', 'ลมจ่าย °C', 'ความเร็วหน้ากาก m/s', 'ระยะพุ่งถึง 0.25 m/s (ม.)', 'ตำแหน่ง X, Z (ม.)'])}${sups}</table>
+  ${acr ? `<h2>แอร์ (เครื่องปรับอากาศ)</h2><table>${th(['#', 'ประเภท', 'BTU', 'CFM', 'ลมออก °C', 'OA CFM', 'X, Z (ม.)'])}${acr}</table>` : ''}
   ${rex ? `<h2>ช่องลมกลับและลมดูดทิ้ง</h2><table>${th(['#', 'ชนิด', 'หน้ากาก', 'ตำแหน่ง', 'ขนาด (มม.)', 'CFM', 'X, Z (ม.)'])}${rex}</table>` : ''}
   <h2>ผลอุณหภูมิ</h2><div class="rm">${$('rTmp').innerHTML}</div>
   <h2>ความสบายและคุณภาพอากาศ</h2><div class="rm">${$('rCmf').innerHTML}</div>

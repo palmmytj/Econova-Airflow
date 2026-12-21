@@ -258,7 +258,7 @@ td.warn{color:var(--red);font-weight:600}
       <button data-tool="sel">เลือก / ลาก</button><button data-tool="wall">+ ผนัง</button><button data-tool="door">+ ประตู</button><button data-tool="furn">+ เฟอร์นิเจอร์</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
     </div>
     <div class="tools">
-      <button data-tool="sup">+ หัวจ่าย</button><button data-tool="ret">+ ลมกลับ (RA)</button><button data-tool="exh">+ ลมดูดทิ้ง (EA)</button>
+      <button data-tool="sup">+ หัวจ่าย</button><button data-tool="ac">+ แอร์</button><button data-tool="ret">+ ลมกลับ (RA)</button><button data-tool="exh">+ ลมดูดทิ้ง (EA)</button>
       <button id="rFromNet">สร้างหัวจ่ายจากระบบท่อ</button><button id="rDup">คัดลอก</button><button id="rUndo" aria-label="ย้อนกลับ">↶ ย้อน</button><button id="rRedo" aria-label="ทำซ้ำ">↷ ทำซ้ำ</button>
       <button id="rDelBtn" class="del" style="color:var(--red);border-color:var(--red)">ลบที่เลือก</button>
       <button id="rZo" aria-label="ซูมออก">−</button><button id="rZi" aria-label="ซูมเข้า">+</button><button id="rFit">พอดีจอ</button>
@@ -269,11 +269,14 @@ td.warn{color:var(--red);font-weight:600}
       <div class="row" style="margin-top:8px"><button id="rAutoRoom" style="flex:none">หากรอบห้องจากแบบ</button><button data-tool="teach" style="flex:none">สอนสัญลักษณ์</button><button class="pri" id="rDetect" style="flex:none">อ่านแบบอัตโนมัติ</button></div>
       <p id="rDetMsg" style="font-size:14px;margin:6px 0 0" role="status"></p>
       <div id="rTeach" hidden class="pn" style="margin-top:8px;padding:10px">
-        <b>สอนสัญลักษณ์</b><p id="rTeachInfo" class="note" style="margin:4px 0 8px"></p>
+        <b>สอนสัญลักษณ์</b> <span class="note">ใส่ขนาดจริงของสัญลักษณ์ (เช่น FFU 1200×600) ระบบจะใช้ตั้งมาตราส่วนแบบให้ด้วย</span><p id="rTeachInfo" class="note" style="margin:4px 0 8px"></p>
         <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
           <div><label for="rTeachType">สัญลักษณ์นี้คือ</label><select id="rTeachType"><option value="sup">หัวจ่าย</option><option value="ret">ลมกลับ</option><option value="exh">ลมดูดทิ้ง</option><option value="ignore">ไม่ใช่หน้ากาก (ให้ข้าม)</option></select></div>
           <div id="rTeachKindW"><label for="rTeachKind">ชนิดหัวจ่าย</label><select id="rTeachKind"><option value="sq">สี่เหลี่ยมฝ้า</option><option value="round">กลมฝ้า</option><option value="swirl">Swirl</option><option value="slot">Linear slot</option><option value="hepa">HEPA</option><option value="perf">Perforated</option><option value="grille">Grille ผนัง</option></select></div>
           <div><label for="rTeachName">ชื่อ (ไม่ใส่ก็ได้)</label><input id="rTeachName" maxlength="80" placeholder="เช่น SAD-600 บริษัท A"></div>
+          <div><label for="rTeachW">ขนาดจริง กว้าง มม.</label><input id="rTeachW" type="number" inputmode="numeric"></div>
+          <div><label for="rTeachD">ขนาดจริง ยาว มม.</label><input id="rTeachD" type="number" inputmode="numeric"></div>
+          <div><label for="rTeachCfm">CFM ต่อหัว (ถ้าแบบไม่ระบุ)</label><input id="rTeachCfm" type="number" inputmode="numeric" placeholder="เช่น FFU 1200×600 ≈ 600"></div>
         </div>
         <div class="row" style="margin-top:8px"><button class="pri" id="rTeachSave">บันทึกลงคลังและค้นหาทั้งแบบ</button><button id="rTeachCancel">ยกเลิก</button></div>
       </div>
@@ -680,6 +683,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612212346"></script>
+<script src="room.js?v=202612212358"></script>
 </body>
 </html>
