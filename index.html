@@ -211,7 +211,12 @@ td.warn{color:var(--red);font-weight:600}
 #rLeg{display:grid;gap:4px;margin-top:8px}.lg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}.lg b{color:var(--ink);font-weight:600;min-width:6.5em}
 .seg{display:flex;margin-top:10px;border:1px solid var(--ink);border-radius:8px;overflow:hidden}.seg button{flex:1;border:0;border-radius:0;min-height:44px;font-size:14px;padding:6px 8px}.seg button+button{border-left:1px solid var(--ink)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--pn)}
 #rLeg i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#1a40e6,#00bfe6,#1acc40,#fad91a,#e61a14)}
-#rLeg i.tg{background:linear-gradient(90deg,#2c59c7,#6badec,#f7e8c7,#f5945c,#c71f21)}
+#rLeg i.tg{background:linear-gradient(90deg,#1abf73,#73db4d,#fbeb40,#fc9e33,#ed3326)}
+.lbls{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lbls .tag{position:absolute;left:0;top:0;z-index:2;background:rgba(255,255,255,.94);color:#1d2733;border-radius:8px;padding:5px 9px;font:600 13px/1.35 Inter,"Noto Sans Thai",sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.18);display:grid;gap:1px;white-space:nowrap}
+.lbls .tag span{display:flex;align-items:center;gap:5px}.lbls .tt svg{color:#e8412c}.lbls .tv{color:#3a7bd5;font-weight:500;font-size:12px}
+.lbls .pin{position:absolute;left:0;top:0;z-index:1;opacity:.92;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.25);border:2px solid #fff}
+.lbls .pin.sup{background:#2f7de1}.lbls .pin.ret{background:#e0453a}.lbls .pin.exh{background:#8a3ffc}
 #rMet,.met{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px}
 #rMet b,.met b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}#rMet span,.met span{font-size:13px;color:var(--mut)}
 </style>
@@ -611,6 +616,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612211856"></script>
+<script src="room.js?v=202612211904"></script>
 </body>
 </html>

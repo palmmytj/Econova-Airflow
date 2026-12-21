@@ -506,6 +506,8 @@ function trace(F, all, dens = 1) {
 let R3 = null, lastF = null, pendingView = 'flow';
 const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
   for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
+const hmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.10, 0.75, 0.45]], [0.3, [0.45, 0.86, 0.30]], [0.55, [0.98, 0.92, 0.25]], [0.78, [0.99, 0.62, 0.20]], [1, [0.93, 0.20, 0.15]]];
+  for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
 const cmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.1, 0.25, 0.9]], [0.3, [0, 0.75, 0.9]], [0.5, [0.1, 0.8, 0.25]], [0.72, [0.98, 0.85, 0.1]], [1, [0.9, 0.1, 0.08]]];
   for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
 
@@ -555,7 +557,7 @@ function sliceTex(F, vert, pos) {   // vert: ระนาบแนวตั้�
     const n = i + k * nu, q = n * 4;
     if (sol[n]) { img.data[q] = img.data[q + 1] = img.data[q + 2] = 165; img.data[q + 3] = 255; continue; }
     let cc = tmode ? R3.valT(val[n]) : R3.valV(val[n]);
-    if (tmode && i + 1 < nu && k + 1 < nv && !sol[n + 1] && !sol[n + nu]) {
+    if (false) {
       const b0 = Math.floor(val[n] / step), b1 = Math.floor(val[n + 1] / step), b2 = Math.floor(val[n + nu] / step);
       if (b0 !== b1 || b0 !== b2) cc = cc.map(v => v * 0.72);
     }
@@ -572,33 +574,79 @@ function updateSlice() {
     m.visible = on; if (!on) continue;
     if (m.material.map) m.material.map.dispose();
     m.material.map = sliceTex(F, vert, p); m.material.needsUpdate = true;
-    if (vert) m.position.z = p - F.L / 2; else m.position.y = p;
+    if (vert) m.position.z = p - F.L / 2; else { const fl = R3.mode !== 'flow'; m.position.y = fl ? 0.012 : p; m.material.opacity = fl ? 1 : 0.92; }
   }
   legend();
 }
 function legend() {
   const F = R3.F, rows = [];
   if (R3.mode !== 'temp') rows.push(`<div class="lg"><b>ความเร็วลม</b><span>0</span><i></i><span>${f1(R3.vref, 2)} m/s</span></div>`);
-  if (R3.mode !== 'flow') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">สีครีม = ${f1(R3.tmid, 1)} °C (อุณหภูมิที่ต้องการ) · เส้นเข้มบนระนาบ = อุณหภูมิเท่ากันทุก ${R3.isoStep || 1} °C</p>`);
+  if (R3.mode !== 'flow') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">แผนที่สีบนพื้น = อุณหภูมิที่ความสูง ${f1(+$('rSliceY').value, 2)} ม. · ป้ายในแต่ละห้อง = อุณหภูมิเฉลี่ยโซนคน</p>`);
   else if ($('rSlice').checked || $('rVSlice').checked) {}
   $('rLeg').innerHTML = rows.join('');
 }
 function setView(mode, init) {
   if (!R3) return; R3.mode = mode;
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === mode));
-  if (!init) { $('rSlice').checked = mode !== 'flow'; $('rVSlice').checked = mode === 'temp'; }
+  if (!init) { $('rSlice').checked = mode !== 'flow'; $('rVSlice').checked = false; }
   if (R3.flowG) R3.flowG.visible = mode !== 'temp';
+  if (R3.lbl) R3.lbl.hidden = mode === 'flow';
   updateSlice();
+}
+// แบ่งห้องตามผนัง แล้วหาอุณหภูมิเฉลี่ยโซนคนของแต่ละห้อง
+function roomZones(F) {
+  const g = 0.1, nx = Math.max(2, Math.round(F.W / g)), nz = Math.max(2, Math.round(F.L / g)), bar = new Uint8Array(nx * nz), lab = new Int32Array(nx * nz).fill(-1);
+  for (const w of F.r.items.filter(i => i.t === 'wall' && !(+i.h > 0 && +i.h < 2))) {
+    const hor = wallHor(w), a = hor ? Math.min(w.x1, w.x2) : Math.min(w.z1, w.z2), b = hor ? Math.max(w.x1, w.x2) : Math.max(w.z1, w.z2), c = hor ? w.z1 : w.x1;
+    for (let t = a; t <= b + 1e-6; t += g / 2) { const i = Math.min(nx - 1, Math.max(0, Math.floor((hor ? t : c) / g))), k = Math.min(nz - 1, Math.max(0, Math.floor((hor ? c : t) / g))); bar[i + k * nx] = 1; }
+  }
+  const zones = [], o = [0, 0, 0];
+  for (let s0 = 0; s0 < nx * nz; s0++) { if (bar[s0] || lab[s0] >= 0) continue;
+    const id = zones.length, st = [s0]; lab[s0] = id; let n = 0, sx = 0, sz = 0;
+    while (st.length) { const c = st.pop(), i = c % nx, k = (c / nx) | 0; n++; sx += i; sz += k;
+      for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = k + dk; if (a < 0 || b < 0 || a >= nx || b >= nz) continue; const q = a + b * nx; if (!bar[q] && lab[q] < 0) { lab[q] = id; st.push(q); } } }
+    zones.push({n, x: (sx / n + .5) * g, z: (sz / n + .5) * g}); }
+  return zones.filter(z => z.n * g * g > 1).map((z, id) => {
+    let t = 0, v = 0, c = 0, best = null;
+    for (let k = 0; k < nz; k += 2) for (let i = 0; i < nx; i += 2) { if (lab[i + k * nx] !== zones.indexOf(z)) continue;
+      const x = (i + .5) * g, zz = (k + .5) * g;
+      for (const y of [0.6, 1.1, 1.6]) { if (F.inSolid(x, y, zz)) continue; t += F.temp(x, y, zz); F.vel(x, y, zz, o); v += Math.hypot(o[0], o[1], o[2]); c++; }
+      const d = (x - z.x) ** 2 + (zz - z.z) ** 2; if (!F.inSolid(x, 1.1, zz) && (!best || d < best.d)) best = {d, x, z: zz}; }
+    return c ? {t: t / c, v: v / c, x: best ? best.x : z.x, z: best ? best.z : z.z, a: z.n * g * g} : null;
+  }).filter(Boolean);
+}
+const ICON_T = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M10 3a2 2 0 0 1 4 0v10.3a4.5 4.5 0 1 1-4 0z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="17" r="2" fill="currentColor"/></svg>';
+const ICON_W = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICON_V = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M8 9h8M8 12h8M8 15h8" stroke="#fff" stroke-width="2"/></svg>';
+function buildLabels(F) {
+  const L = R3.lbl; L.innerHTML = ''; R3.tags = [];
+  const add = (x, y, z, html, cls) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; L.appendChild(d); R3.tags.push({d, p: new THREE.Vector3(x - F.W / 2, y, z - F.L / 2)}); };
+  const multi = F.r.items.some(i => i.t === 'wall');
+  for (const z of roomZones(F)) add(z.x, 2.0, z.z, `<span class="tt">${ICON_T}${f1(z.t, 1)} °C</span><span class="tv">${ICON_W}${f1(z.v, 2)} m/s</span>`, 'tag');
+  for (const it of F.r.items) {
+    if (it.t !== 'sup' && it.t !== 'ret' && it.t !== 'exh') continue;
+    const wallm = onWall(it), y = it.t === 'sup' && wallm ? (+it.my || F.H - 0.4) : wallm ? (it.pos === 'high' ? F.H - 0.4 : 0.3) : F.H;
+    add(it.x, y + 0.25, it.z, ICON_V, 'pin ' + it.t);
+  }
+}
+function frameUpdate() {
+  if (!R3.outer || !R3.cam) return;
+  const c = R3.cam.position;
+  for (const w of R3.outer) { const toward = w.ax === 'z' ? c.z * w.sg > 0 : c.x * w.sg > 0; w.m.scale.y = toward ? 0.35 : R3.H; }
+  if (!R3.tags || R3.lbl.hidden) return;
+  const W = R3.renderer.domElement.clientWidth, H = R3.renderer.domElement.clientHeight, v = new THREE.Vector3();
+  for (const t of R3.tags) { v.copy(t.p).project(R3.cam); const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+    t.d.style.display = on ? '' : 'none'; if (on) t.d.style.transform = `translate(${(v.x + 1) / 2 * W}px,${(1 - v.y) / 2 * H}px) translate(-50%,-100%)`; }
 }
 function show3d(F, lines, keepCam) {
   if (typeof THREE === 'undefined') { $('rMsg').textContent = 'โหลดตัวแสดงผล 3D ไม่ได้ ตรวจอินเทอร์เน็ต'; return; }
   const box = $('v3'), Wd = box.clientWidth, Ht = Math.round(Math.min(620, Math.max(340, Wd * 0.8)));
   if (!R3) {
-    const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0xf7f8fa); box.appendChild(renderer.domElement);
+    const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0xf7f8fa); box.appendChild(renderer.domElement); box.style.position = 'relative'; const lbl = document.createElement('div'); lbl.className = 'lbls'; box.appendChild(lbl);
     const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500), ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
-    R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView};
+    R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView, lbl};
     const ro = new ResizeObserver(() => { const w = box.clientWidth, h = Math.round(Math.min(620, Math.max(340, w * 0.8))); renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }); ro.observe(box);
-    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (R3.parts && !reduce && !R3.paused) stepParts(); R3.renderer.render(R3.scene, R3.cam); };
+    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (R3.parts && !reduce && !R3.paused) stepParts(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
     loop();
   }
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
@@ -607,12 +655,14 @@ function show3d(F, lines, keepCam) {
   const P = (x, y, z) => new THREE.Vector3(x - cx, y, z - cz);
   sc.add(new THREE.HemisphereLight(0xffffff, 0x99a3ad, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.55); dl.position.set(D, D * 2, D * 1.5); sc.add(dl);
   // พื้นและผนังด้านหลังโปร่งแสง
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: 0xe4e8ec})); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
-  const grid = new THREE.GridHelper(Math.max(F.W, F.L), Math.round(Math.max(F.W, F.L)), 0xb9c1c8, 0xcfd5da); grid.position.y = 0.001; sc.add(grid);
-  const wallM = new THREE.MeshLambertMaterial({color: 0xdfe4e8, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false});
-  const w1 = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.H), wallM); w1.position.copy(P(cx, F.H / 2, 0)); sc.add(w1);
-  const w2 = new THREE.Mesh(new THREE.PlaneGeometry(F.L, F.H), wallM); w2.rotation.y = Math.PI / 2; w2.position.copy(P(0, F.H / 2, cz)); sc.add(w2);
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(F.W, F.H, F.L)), new THREE.LineBasicMaterial({color: 0x2b3136})); edges.position.copy(P(cx, F.H / 2, cz)); sc.add(edges);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: 0xeef0f2})); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
+  const grid = new THREE.GridHelper(Math.max(F.W, F.L) + 4, Math.round(Math.max(F.W, F.L)) + 4, 0xdde2e6, 0xe8ecef); grid.position.y = -0.01; sc.add(grid);
+  // ผนังรอบห้องสีขาวทึบ ด้านที่หันเข้ากล้องจะเตี้ยลงอัตโนมัติ (มุมมองตัดผนังแบบ The Sims)
+  const OW = 0.15, owM = new THREE.MeshLambertMaterial({color: 0xf6f5f1}), owE = new THREE.LineBasicMaterial({color: 0xc9c5bc});
+  R3.outer = [['x0', F.W + 2 * OW, OW, -F.L / 2 - OW / 2, 'z'], ['x1', F.W + 2 * OW, OW, F.L / 2 + OW / 2, 'z'], ['z0', OW, F.L, -F.W / 2 - OW / 2, 'x'], ['z1', OW, F.L, F.W / 2 + OW / 2, 'x']].map(([k, a, b, pos, ax]) => {
+    const g = new THREE.BoxGeometry(a, 1, b); g.translate(0, 0.5, 0); const m = new THREE.Mesh(g, owM); const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), owE); m.add(e);
+    if (ax === 'z') m.position.set(0, 0, pos); else m.position.set(pos, 0, 0); m.scale.y = F.H; sc.add(m); return {m, ax, sg: Math.sign(pos)}; });
+  R3.H = F.H;
   const panel = (x, y, z, a, b, col, orient) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(a, b), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false}));
     if (orient === 'h') m.rotation.x = -Math.PI / 2; if (orient === 'x') m.rotation.y = Math.PI / 2; m.position.copy(P(x, y, z)); sc.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: col})); e.rotation.copy(m.rotation); e.position.copy(m.position); sc.add(e); return m; };
@@ -633,14 +683,14 @@ function show3d(F, lines, keepCam) {
       const pieces = []; let cur = a;
       for (const [d0, d1, dh] of ds) { if (d0 > cur) pieces.push([cur, d0, 0, top]); if (dh < top) pieces.push([d0, d1, dh, top]); cur = Math.max(cur, d1); }
       if (cur < b) pieces.push([cur, b, 0, top]);
-      const wm = new THREE.MeshLambertMaterial({color: 0xe8e2d8, transparent: true, opacity: 0.88}), em = new THREE.LineBasicMaterial({color: 0x8c857a});
+      const wm = new THREE.MeshLambertMaterial({color: 0xf6f5f1}), em = new THREE.LineBasicMaterial({color: 0xc9c5bc});
       for (const [p0, p1, y0, y1] of pieces) { if (p1 - p0 < 0.01 || y1 - y0 < 0.01) continue;
         const g = new THREE.BoxGeometry(hor ? p1 - p0 : th, y1 - y0, hor ? th : p1 - p0), m = new THREE.Mesh(g, wm);
         m.position.copy(hor ? P((p0 + p1) / 2, (y0 + y1) / 2, c) : P(c, (y0 + y1) / 2, (p0 + p1) / 2)); sc.add(m);
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), em); e.position.copy(m.position); sc.add(e); }
     } else if (it.t === 'door') { /* วาดเป็นช่องว่างในผนังแล้ว */
     } else {
-      const g = new THREE.BoxGeometry(it.w, it.h, it.d), mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xa7b0b8}));
+      const g = new THREE.BoxGeometry(it.w, it.h, it.d), mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xe9e7e2}));
       mesh.position.copy(P(it.x, it.h / 2, it.z)); sc.add(mesh);
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x5a646d})); e.position.copy(mesh.position); sc.add(e);
     }
@@ -652,7 +702,7 @@ function show3d(F, lines, keepCam) {
   const lo0 = Math.min(mt.tmin, mt.tocc - 0.5), hi0 = Math.max(mt.tmax, mt.tocc + 0.5);
   const tmid = mt.tset > lo0 && mt.tset < hi0 ? mt.tset : (lo0 + hi0) / 2, lo = Math.min(lo0, tmid - 0.5), hi = Math.max(hi0, tmid + 0.5);
   R3.vref = vref; R3.tlo = lo; R3.thi = hi; R3.tmid = tmid; R3.valV = v => cmap(v / vref);
-  R3.valT = t => t < tmid ? tmap(0.5 * (t - lo) / (tmid - lo)) : tmap(0.5 + 0.5 * (t - tmid) / (hi - tmid));
+  R3.valT = t => hmap((t - lo) / (hi - lo));
   const cf = (l, i) => R3.valV(l[i * STR + 3]);
   const rad = D * 0.0016, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
   fg.add(tubes(lines, cf, rad, cx, cz));
@@ -672,7 +722,7 @@ function show3d(F, lines, keepCam) {
   const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = new THREE.Vector3(1, 0.85, 1.15).normalize().multiplyScalar(dist);
   if (!keepCam) { R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update(); }
   $('rSliceY').max = (F.H - 0.05).toFixed(2); $('rVSliceZ').max = (F.L - 0.05).toFixed(2); if (+$('rVSliceZ').value > F.L) $('rVSliceZ').value = (F.L / 2).toFixed(2);
-  stepParts(true); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
+  stepParts(true); buildLabels(F); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
 }
 let last = performance.now();
 function stepParts(init) {
@@ -722,7 +772,7 @@ if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Rayca
     const b = R3.renderer.domElement.getBoundingClientRect(); v2.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
     ray.setFromCamera(v2, R3.cam);
     const tg = [R3.slice, R3.vslice].filter(m => m.visible); if (!tg.length) tg.push(R3.floor); const hit = ray.intersectObjects(tg)[0]; if (!hit) return;
-    const F = R3.F, x = hit.point.x + F.W / 2, z = hit.point.z + F.L / 2, y = hit.object === R3.floor ? 1.1 : hit.point.y, o = [0, 0, 0];
+    const F = R3.F, x = hit.point.x + F.W / 2, z = hit.point.z + F.L / 2, y = hit.object === R3.floor ? 1.1 : hit.object === R3.slice ? +$('rSliceY').value : hit.point.y, o = [0, 0, 0];
     if (F.inSolid(x, y, z)) { $('rProbe').textContent = 'จุดนี้อยู่ในผนังหรือสิ่งกีดขวาง'; return; }
     F.vel(x, y, z, o); R3.mark.position.set(hit.point.x, y, hit.point.z); R3.mark.visible = true;
     $('rProbe').innerHTML = `จุด X ${f1(x, 1)} · Z ${f1(z, 1)} · สูง ${f1(y, 2)} ม. → <b>${f1(F.temp(x, y, z), 1)} °C</b> · ลม <b>${f1(Math.hypot(o[0], o[1], o[2]), 2)} m/s</b>`;
