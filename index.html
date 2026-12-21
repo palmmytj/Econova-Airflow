@@ -237,6 +237,7 @@ td.warn{color:var(--red);font-weight:600}
     <div class="r2">
       <div id="rProps"></div>
       <div>
+        <div style="margin-bottom:8px"><label for="rQ">ความละเอียด</label><select id="rQ"><option value="normal">ปกติ (เร็ว)</option><option value="fine">ละเอียด (ช้ากว่า 2–3 เท่า)</option></select></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
         <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         <p class="note">ไฟล์ PDF ไม่ถูกบันทึกขึ้นระบบ สเกลและตำแหน่งจำไว้ให้ ถ้าเปิดโปรเจกต์ใหม่ให้อัปโหลดแบบไฟล์เดิมอีกครั้ง</p>
@@ -246,9 +247,11 @@ td.warn{color:var(--red);font-weight:600}
   <div class="pn" style="margin-top:12px">
     <div id="v3"></div>
     <div id="rLeg"></div>
+    <div class="row" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px;flex:none"><input type="checkbox" id="rSlice" style="width:22px;min-height:22px"> ระนาบสีความเร็วที่ความสูง</label>
+      <input type="range" id="rSliceY" min="0.1" max="2.9" step="0.05" value="1.1" style="flex:1 1 140px;min-height:auto;padding:0" aria-label="ความสูงของระนาบ"><b id="rSliceV" style="font-size:14px">1.10 ม.</b></div>
     <div class="row" style="margin-top:8px"><button id="rPause">หยุดอนุภาค</button><span id="rMsg" style="font-size:14px;color:var(--mut)">กด "จำลอง 3D" เพื่อดูเส้นลม</span></div>
     <div id="rMet"></div>
-    <p class="note">ผล 3D เป็นการจำลองแบบประมาณ (สนามความเร็วที่อนุรักษ์มวล + แบบจำลองเจ็ตของหัวจ่าย) ไม่รวมความร้อน ความปั่นป่วน และแรงลอยตัว ใช้ดูทิศทางลมและจุดอับลมเบื้องต้น ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
+    <p class="note">ผล 3D คำนวณการไหลจริงตามเวลา (สมการ Navier–Stokes แบบกริดหยาบ + ความหนืดปั่นป่วนคงที่) แล้วเฉลี่ยช่วงที่ลมคงตัว ไม่รวมความร้อนและแรงลอยตัว และกริดหยาบกว่าโปรแกรม CFD เชิงพาณิชย์ ใช้ดูทิศทางลม จุดอับลม และเปรียบเทียบตำแหน่งหัวจ่ายได้ดี แต่ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
   </div>
 </section>
 
