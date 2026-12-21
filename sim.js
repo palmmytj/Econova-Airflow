@@ -3,6 +3,8 @@
 // เฉลี่ยตามเวลาช่วงท้ายเพื่อได้สนามเฉลี่ย (คล้าย RANS แบบหยาบ)
 'use strict';
 const CFM = 0.000471947, RHO = 1.2, CP = 1005, G = 9.81;
+// พื้นที่รั่วต่อพื้นที่ผนังนอก+ฝ้า (m² ต่อ m²): คลีนรูม/แผงแซนด์วิช, อาคารทั่วไป, รั่วมาก
+const LEAK = {tight: 0.00005, normal: 0.0002, leaky: 0.0007};
 self.onmessage = e => {
   try {
     const out = run(e.data, p => self.postMessage({type: 'prog', p}));
@@ -28,8 +30,16 @@ function run(d, prog) {
   const obs = d.items.filter(i => i.t === 'obs'), sups = d.items.filter(i => i.t === 'sup' && i.cfm > 0), rets = d.items.filter(i => i.t === 'ret'), exhs = d.items.filter(i => i.t === 'exh' && +i.cfm > 0);
   const walls = d.items.filter(i => i.t === 'wall'), doors = d.items.filter(i => i.t === 'door');
   if (!sups.length) throw new Error('ยังไม่มีหัวจ่ายที่มีลม');
-  if (!rets.length && !exhs.length) throw new Error('ต้องมีช่องลมกลับหรือช่องลมดูดทิ้งอย่างน้อย 1 ช่อง ไม่อย่างนั้นลมไม่มีทางออก');
+  if (!rets.length && !exhs.length && !(th.leak && LEAK[th.leak]) && !(d.open || []).length) throw new Error('ต้องมีช่องลมกลับหรือช่องลมดูดทิ้งอย่างน้อย 1 ช่อง (หรือเลือก "ความรั่วของห้อง") ไม่อย่างนั้นลมไม่มีทางออก');
   const cl = (v, a, b) => v < a ? a : v > b ? b : v;
+  // ผนังที่อุปกรณ์ติดอยู่: ผนังรอบห้อง หรือผนังภายใน (it.iw) — คืนหน้าที่ติด ช่องอากาศด้านในห้อง ทิศเข้าห้อง และหน้าถัดเข้าไป
+  const wallSpec = it => {
+    if (it.iw) { const sd = +it.iw.side >= 0 ? 1 : -1;
+      if (it.iw.ax === 'x') { const t = cl(Math.floor(it.iw.c / hz), 0, nz - 1), r = sd < 0 ? {d: 'z', f: t, ic: t - 1, sg: -1, f2: t - 1} : {d: 'z', f: t + 1, ic: t + 1, sg: 1, f2: t + 2}; if (r.ic >= 0 && r.ic < nz && r.f2 >= 0 && r.f2 <= nz) return r; }
+      else { const t = cl(Math.floor(it.iw.c / hx), 0, nx - 1), r = sd < 0 ? {d: 'x', f: t, ic: t - 1, sg: -1, f2: t - 1} : {d: 'x', f: t + 1, ic: t + 1, sg: 1, f2: t + 2}; if (r.ic >= 0 && r.ic < nx && r.f2 >= 0 && r.f2 <= nx) return r; } }
+    const wl = nearestWall(it, W, L);
+    return wl === 'x0' ? {d: 'x', f: 0, ic: 0, sg: 1, f2: 1} : wl === 'x1' ? {d: 'x', f: nx, ic: nx - 1, sg: -1, f2: nx - 1} : wl === 'z0' ? {d: 'z', f: 0, ic: 0, sg: 1, f2: 1} : {d: 'z', f: nz, ic: nz - 1, sg: -1, f2: nz - 1};
+  };
   const span = (c, w, h, n) => { let a = Math.round((c - w / 2) / h), b = Math.round((c + w / 2) / h); a = cl(a, 0, n - 1); b = cl(b, a + 1, n); return [a, b]; };
 
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -46,6 +56,7 @@ function run(d, prog) {
   };
   for (const w of walls) { const [ax, t, a0, a1] = lineCells(w, 0), top = +w.h > 0 ? Math.min(H, +w.h) : H;
     for (let j = 0; j < ny; j++) { if ((j + .5) * hy > top) continue; for (let q = a0; q < Math.max(a1, a0 + 1); q++) solid[ax === 'x' ? C(q, j, t) : C(t, j, q)] = 1; } }
+  const closedDoors = [];
   for (const dr0 of doors) {
     // ยึดประตูเข้ากับผนังที่ใกล้ที่สุด (กันกรณีผนังถูกเลื่อนแล้วประตูไม่ตาม)
     const dr = Object.assign({}, dr0); let best = 0.5;
@@ -53,6 +64,7 @@ function run(d, prog) {
       const along = hor ? dr.x : dr.z, off = hor ? Math.abs(dr.z - w.z1) : Math.abs(dr.x - w.x1);
       if (along >= lo - 0.2 && along <= hi + 0.2 && off < best) { best = off; dr.ax = hor ? 'x' : 'z'; if (hor) dr.z = w.z1; else dr.x = w.x1; } }
     const [ax, t, a0, a1] = lineCells(dr, +dr.w || 0.9), top = +dr.h || 2.1;
+    if (dr0.closed) { const dw = +dr.w || 0.9; closedDoors.push({ax, t, a0, a1: Math.max(a1, a0 + 1), A: +dr0.gap > 0 ? +dr0.gap : dw * 0.012 + (2 * top + dw) * 0.002, x: dr.x, z: dr.z}); continue; }
     for (let j = 0; j < ny; j++) { if ((j + .5) * hy > top) continue; for (let q = a0; q < Math.max(a1, a0 + 1); q++) solid[ax === 'x' ? C(q, j, t) : C(t, j, q)] = 0; }
     for (const o of obs) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (i + .5) * hx, y = (j + .5) * hy, z = (k + .5) * hz; if (y < o.h && Math.abs(x - o.x) <= o.w / 2 && Math.abs(z - o.z) <= o.d / 2) solid[C(i, j, k)] = 1; } }
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i <= nx; i++) if (i === 0 || i === nx || solid[C(i - 1, j, k)] || solid[C(i, j, k)]) fU[IU(i, j, k)] = 1;
@@ -64,19 +76,19 @@ function run(d, prog) {
   const forceU = [], forceV = [], forceW = [], tfix = [], supOut = [], usedF = new Set();
   const vg = (Qa, Va, Ag) => Math.max(Qa / Ag, Math.min(Va, Math.sqrt(Qa * Va / Ag)));   // ความเร็วบนกริดที่ให้โมเมนตัมใกล้ของจริง
   for (const s of sups) {
-    const Q = s.cfm * CFM, Ts = +s.ts; Qs += Q; QT += Q * Ts;
+    const Q = s.cfm * CFM, Ts = +s.ts, tf0 = tfix.length; Qs += Q; QT += Q * Ts;
     const Vr = Q / Math.max(1e-4, s.ak) * (s.vf || 1);
     if (s.mount === 'wall') {
-      const wl = nearestWall(s, W, L), [j0, j1] = span(s.my, s.hg, hy, ny), out = {mount: 'wall', wl, y0: j0 * hy, y1: j1 * hy, Ts};
+      const ws = wallSpec(s), [j0, j1] = span(s.my, s.hg, hy, ny), wl = ws.d === 'x' ? (ws.sg > 0 ? 'x0' : 'x1') : (ws.sg > 0 ? 'z0' : 'z1'), out = {mount: 'wall', wl, wp: ws.d === 'x' ? ws.f * hx : ws.f * hz, y0: j0 * hy, y1: j1 * hy, Ts};
       const faces = [];
-      if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(s.z, s.w, hz, nz); out.a0 = k0 * hz; out.a1 = k1 * hz;
-        for (let j = j0; j < j1; j++) for (let k = k0; k < k1; k++) { const i = wl === 'x0' ? 0 : nx, ic = wl === 'x0' ? 0 : nx - 1; if (!solid[C(ic, j, k)]) faces.push(['U', IU(i, j, k), IU(wl === 'x0' ? 1 : nx - 1, j, k), C(ic, j, k)]); } }
+      if (ws.d === 'x') { const [k0, k1] = span(s.z, s.w, hz, nz); out.a0 = k0 * hz; out.a1 = k1 * hz;
+        for (let j = j0; j < j1; j++) for (let k = k0; k < k1; k++) if (!solid[C(ws.ic, j, k)]) faces.push(['U', IU(ws.f, j, k), IU(ws.f2, j, k), C(ws.ic, j, k)]); }
       else { const [i0, i1] = span(s.x, s.w, hx, nx); out.a0 = i0 * hx; out.a1 = i1 * hx;
-        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const k = wl === 'z0' ? 0 : nz, kc = wl === 'z0' ? 0 : nz - 1; if (!solid[C(i, j, kc)]) faces.push(['W', IW(i, j, k), IW(i, j, wl === 'z0' ? 1 : nz - 1), C(i, j, kc)]); } }
+        for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (!solid[C(i, j, ws.ic)]) faces.push(['W', IW(i, j, ws.f), IW(i, j, ws.f2), C(i, j, ws.ic)]); }
       if (!faces.length) throw new Error(`หัวจ่ายติดผนังที่ X ${s.x.toFixed(1)} Z ${s.z.toFixed(1)} ถูกผนังหรือสิ่งกีดขวางบังทั้งหมด ย้ายตำแหน่งหน่อย`);
-      const Ag = faces.length * (faces[0][0] === 'U' ? hy * hz : hx * hy), vin = Q / Ag, sg = wl === 'x0' || wl === 'z0' ? 1 : -1, g = vg(Q, Vr, Ag);
+      const Ag = faces.length * (faces[0][0] === 'U' ? hy * hz : hx * hy), vin = Q / Ag, sg = ws.sg, g = vg(Q, Vr, Ag);
       for (const [t, id, id2, c] of faces) { usedF.add(t + id); if (t === 'U') { U[id] = sg * vin; forceU.push(id2, sg * g); } else { Wv[id] = sg * vin; forceW.push(id2, sg * g); } tfix.push(c, Ts); }
-      vref = Math.max(vref, g); supOut.push(out); continue;
+      vref = Math.max(vref, g); supOut.push(out); s._out = out; s._tf = [tf0, tfix.length]; continue;
     }
     let [i0, i1] = span(s.x, s.w, hx, nx), [k0, k1] = span(s.z, s.d, hz, nz);
     // แอร์ 4 ทิศทาง: ลมออกรอบขอบ ช่องดูดกลับตรงกลาง (ถ้ากริดหยาบจนไม่เหลือขอบ ขยายขอบออกไป 1 ช่อง)
@@ -104,57 +116,100 @@ function run(d, prog) {
       if (sides.includes('z') && L3.length) add(forceW, L3, -1, hx * hy);
       if (sides.includes('Z') && L4.length) add(forceW, L4, 1, hx * hy);
     }
-    supOut.push(out);
+    supOut.push(out); s._out = out; s._tf = [tf0, tfix.length];
   }
-  const Tsup = QT / Qs;
+  let Tsup = QT / Qs;
   // ---- ช่องลมกลับ ----
   const retCells = [], exhCells = [];
   const facesOf = (rt, cellsOut) => {
     const f = [];
     if (rt.pos === 'low' || rt.pos === 'high') {
-      const wl = nearestWall(rt, W, L), hg = +rt.hg || 0.3, yc0 = rt.yc != null ? +rt.yc : rt.pos === 'low' ? 0.1 + hg / 2 : H - 0.25 - hg / 2;
+      const ws = wallSpec(rt), hg = +rt.hg || 0.3, yc0 = rt.yc != null ? +rt.yc : rt.pos === 'low' ? 0.1 + hg / 2 : H - 0.25 - hg / 2;
       for (const dy of [0, hy, -hy, 2 * hy, -2 * hy]) { const yc = Math.min(H - hg / 2, Math.max(hg / 2, yc0 + dy)), [j0, j1] = span(yc, hg, hy, ny);
       for (let j = j0; j < j1; j++) {
-        if (wl === 'x0' || wl === 'x1') { const [k0, k1] = span(rt.z, rt.w, hz, nz), i = wl === 'x0' ? 0 : nx; for (let k = k0; k < k1; k++) { const c = C(wl === 'x0' ? 0 : nx - 1, j, k); if (solid[c] || usedF.has('U' + IU(i, j, k))) continue; f.push(['U', IU(i, j, k), wl === 'x0' ? -1 : 1, hy * hz]); cellsOut.push(c); } }
-        else { const [i0, i1] = span(rt.x, rt.w, hx, nx), k = wl === 'z0' ? 0 : nz; for (let i = i0; i < i1; i++) { const c = C(i, j, wl === 'z0' ? 0 : nz - 1); if (solid[c] || usedF.has('W' + IW(i, j, k))) continue; f.push(['W', IW(i, j, k), wl === 'z0' ? -1 : 1, hx * hy]); cellsOut.push(c); } }
+        if (ws.d === 'x') { const [k0, k1] = span(rt.z, rt.w, hz, nz); for (let k = k0; k < k1; k++) { const c = C(ws.ic, j, k); if (solid[c] || usedF.has('U' + IU(ws.f, j, k))) continue; f.push(['U', IU(ws.f, j, k), -ws.sg, hy * hz, c]); cellsOut.push(c); } }
+        else { const [i0, i1] = span(rt.x, rt.w, hx, nx); for (let i = i0; i < i1; i++) { const c = C(i, j, ws.ic); if (solid[c] || usedF.has('W' + IW(i, j, ws.f))) continue; f.push(['W', IW(i, j, ws.f), -ws.sg, hx * hy, c]); cellsOut.push(c); } }
       }
       if (f.length || rt.yc == null) break; }
     } else {
       const [i0, i1] = span(rt.x, rt.w, hx, nx), [k0, k1] = span(rt.z, rt.d, hz, nz);
-      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const c = C(i, ny - 1, k); if (solid[c] || usedF.has('V' + IV(i, ny, k))) continue; f.push(['V', IV(i, ny, k), 1, hx * hz]); cellsOut.push(c); }
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const c = C(i, ny - 1, k); if (solid[c] || usedF.has('V' + IV(i, ny, k))) continue; f.push(['V', IV(i, ny, k), 1, hx * hz, c]); cellsOut.push(c); }
     }
     if (!f.length) throw new Error(`ช่อง${rt.t === 'exh' ? 'ลมดูดทิ้ง' : 'ลมกลับ'}ที่ X ${rt.x.toFixed(1)} Z ${rt.z.toFixed(1)} ถูกผนังหรือสิ่งกีดขวางบังทั้งหมด ย้ายตำแหน่งหน่อย`);
     return f;
   };
+  const pm = !!(th.leak && LEAK[th.leak]) || closedDoors.length > 0 || (d.open || []).length > 0;   // โหมดคิดแรงดันห้อง
+  const retFixed = rt => rt.fix != null || (pm && +rt.cfm > 0);
   const retFaces = rets.map(rt => facesOf(rt, retCells)), exhFaces = exhs.map(e => facesOf(e, exhCells));
+  const setF = (fs, q) => { const A = fs.reduce((a, f) => a + f[3], 0) || 1, v = q / A; for (const f of fs) (f[0] === 'U' ? U : f[0] === 'V' ? Vv : Wv)[f[1]] = f[2] * v; vref = Math.max(vref, Math.abs(v)); };
   const Qe = exhs.reduce((a, e) => a + e.cfm * CFM, 0);
-  if (Qe > Qs * 1.001) throw new Error(`ลมดูดทิ้งรวม ${Math.round(Qe / CFM)} CFM มากกว่าลมจ่าย ${Math.round(Qs / CFM)} CFM ห้องจะเป็นแรงดันลบ ลด exhaust หรือเพิ่มลมจ่าย`);
-  const fixed = rets.filter(rt => rt.fix != null), free = rets.filter(rt => rt.fix == null), Qfix = fixed.reduce((a, rt) => a + Math.max(0, +rt.fix) * CFM, 0);
-  if (Qe + Qfix > Qs * 1.001) throw new Error(`ห้องเป็นแรงดันลบ ${Math.round((Qe + Qfix - Qs) / CFM)} CFM: แอร์แบบหมุนเวียนดูดลมกลับเท่าที่เป่าออก จึงไม่ได้เติมลมเข้าห้อง ต้องมีหัวจ่ายลมเติม หรือใส่ CFM เติมอากาศภายนอก (OA) ของแอร์ ให้พอกับลมดูดทิ้ง`);
-  if (!free.length && Qs - Qe - Qfix > Qs * 0.001) throw new Error(`ลมเข้าห้องมากกว่าลมออก ${Math.round((Qs - Qe - Qfix) / CFM)} CFM (ห้องเป็นแรงดันบวก) ต้องมีช่องลมกลับ ช่องลมดูดทิ้ง หรือช่องระบายรับส่วนที่เกินนี้`);
-  exhs.forEach((e, n) => { const A = exhFaces[n].reduce((a, f) => a + f[3], 0) || 1, v = e.cfm * CFM / A;
-    for (const [t, id, sg] of exhFaces[n]) (t === 'U' ? U : t === 'V' ? Vv : Wv)[id] = sg * v; vref = Math.max(vref, v); });
-  const Qr = Math.max(0, Qs - Qe - Qfix);
-  fixed.forEach(rt => { const fs = retFaces[rets.indexOf(rt)], A = fs.reduce((a, f) => a + f[3], 0) || 1, v = Math.max(0, +rt.fix) * CFM / A; for (const [t, id, sg] of fs) (t === 'U' ? U : t === 'V' ? Vv : Wv)[id] = sg * v; vref = Math.max(vref, v); });
-  const wts = free.map(rt => (+rt.cfm > 0 ? +rt.cfm : retFaces[rets.indexOf(rt)].reduce((a, f) => a + f[3], 0)));
-  const wsum = wts.reduce((a, b) => a + b, 0) || 1;
-  free.forEach((rt, m) => { const n = rets.indexOf(rt), A = retFaces[n].reduce((a, f) => a + f[3], 0) || 1, v = Qr * wts[m] / wsum / A;
-    for (const [t, id, sg] of retFaces[n]) (t === 'U' ? U : t === 'V' ? Vv : Wv)[id] = sg * v; vref = Math.max(vref, v); });
+  exhs.forEach((e, n) => setF(exhFaces[n], e.cfm * CFM));
+  const fixed = rets.filter(retFixed), free = rets.filter(rt => !retFixed(rt));
+  const Qfix = fixed.reduce((a, rt) => a + Math.max(0, rt.fix != null ? +rt.fix : +rt.cfm) * CFM, 0);
+  fixed.forEach(rt => setF(retFaces[rets.indexOf(rt)], Math.max(0, rt.fix != null ? +rt.fix : +rt.cfm) * CFM));
+  const usedR = new Set(); for (const fs of retFaces.concat(exhFaces)) for (const f of fs) usedR.add(f[0] + f[1]);
 
-  // ---- ตรวจห้องย่อยที่ปิดสนิท ----
-  { const comp = new Int32Array(N).fill(-1), net = [], stack = [];
-    const out = (i, j, k) => { let f = 0; // ลมออกสุทธิผ่านหน้าตายตัวของช่องนี้
+  // ---- แบ่งห้องย่อย (ผนัง/ประตูปิดกั้น) แล้วหาลมส่วนเกินของแต่ละห้อง ----
+  const comp = new Int32Array(N).fill(-1), net0 = [];
+  { const stack = [];
+    const out = (i, j, k) => { let f = 0;
       if (fU[IU(i, j, k)]) f -= U[IU(i, j, k)] * hy * hz; if (fU[IU(i + 1, j, k)]) f += U[IU(i + 1, j, k)] * hy * hz;
       if (fV[IV(i, j, k)]) f -= Vv[IV(i, j, k)] * hx * hz; if (fV[IV(i, j + 1, k)]) f += Vv[IV(i, j + 1, k)] * hx * hz;
       if (fW[IW(i, j, k)]) f -= Wv[IW(i, j, k)] * hx * hy; if (fW[IW(i, j, k + 1)]) f += Wv[IW(i, j, k + 1)] * hx * hy; return f; };
-    for (let c0 = 0; c0 < N; c0++) { if (solid[c0] || comp[c0] >= 0) continue; const id = net.length; net.push(0); comp[c0] = id; stack.push(c0);
-      while (stack.length) { const c = stack.pop(), i = c % nx, j = ((c / nx) | 0) % ny, k = (c / (nx * ny)) | 0; net[id] += out(i, j, k);
+    for (let c0 = 0; c0 < N; c0++) { if (solid[c0] || comp[c0] >= 0) continue; const id = net0.length; net0.push(0); comp[c0] = id; stack.push(c0);
+      while (stack.length) { const c = stack.pop(), i = c % nx, j = ((c / nx) | 0) % ny, k = (c / (nx * ny)) | 0; net0[id] += out(i, j, k);
         const nbs = [[i > 0 && !fU[IU(i, j, k)], c - 1], [i < nx - 1 && !fU[IU(i + 1, j, k)], c + 1], [j > 0 && !fV[IV(i, j, k)], c - nx], [j < ny - 1 && !fV[IV(i, j + 1, k)], c + nx], [k > 0 && !fW[IW(i, j, k)], c - nx * ny], [k < nz - 1 && !fW[IW(i, j, k + 1)], c + nx * ny]];
-        for (const [ok, n] of nbs) if (ok && !solid[n] && comp[n] < 0) { comp[n] = id; stack.push(n); } } }
-    const bad = net.findIndex(v => Math.abs(v) > Qs * 0.02);
-    if (bad >= 0) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let c = 0; c < N; c++) if (comp[c] === bad) { const i = c % nx, k = (c / (nx * ny)) | 0; x0 = Math.min(x0, i * hx); x1 = Math.max(x1, (i + 1) * hx); z0 = Math.min(z0, k * hz); z1 = Math.max(z1, (k + 1) * hz); }
-      const v = Math.round(net[bad] / CFM);
-      throw new Error(`ห้องย่อยช่วง X ${x0.toFixed(1)}–${x1.toFixed(1)} ม. Z ${z0.toFixed(1)}–${z1.toFixed(1)} ม. ถูกผนังปิดสนิท แต่ลม${v < 0 ? 'เข้า' : 'ออก'}มากกว่า ${Math.abs(v)} CFM ใส่ประตู/ช่องเปิดเชื่อมห้อง หรือเพิ่มช่องลมกลับในห้องนั้น`); } }
+        for (const [ok, n] of nbs) if (ok && !solid[n] && comp[n] < 0) { comp[n] = id; stack.push(n); } } } }
+  const NR = net0.length, sur = net0.map(v => -v);   // ลมเข้า − ลมออก (ที่กำหนดตายตัว) ของแต่ละห้องย่อย
+  const box = net0.map(() => [1e9, -1e9, 1e9, -1e9]), vol = new Float64Array(NR);
+  for (let c = 0; c < N; c++) { const r = comp[c]; if (r < 0) continue; const i = c % nx, k = (c / (nx * ny)) | 0, b = box[r]; b[0] = Math.min(b[0], i * hx); b[1] = Math.max(b[1], (i + 1) * hx); b[2] = Math.min(b[2], k * hz); b[3] = Math.max(b[3], (k + 1) * hz); vol[r] += Vc; }
+  const regOf = fs => { for (const f of fs) if (f[4] != null && comp[f[4]] >= 0) return comp[f[4]]; return -1; };
+  // ช่องรั่วผ่านผนังนอก/ฝ้า (ตามระดับความรั่ว) และช่องเปิดของโซนที่ตัดออกมาจำลอง
+  const leakF = net0.map(() => []), openF = net0.map(() => []), wallA = new Float64Array(NR), envA = new Float64Array(NR);
+  const openS = new Set(d.open || []), lk = LEAK[th.leak] || 0, nOd = Math.max(0, +th.odoor || 0);
+  const addB = (side, t, id, sgOut, A, c) => { const r = comp[c]; if (r < 0 || usedF.has(t + id) || usedR.has(t + id)) return; const f = [t, id, sgOut, A, c];
+    if (openS.has(side)) openF[r].push(f); else { if (side !== 'top') { wallA[r] += A; if (lk || nOd) leakF[r].push(f); } envA[r] += A; } };
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { if (!solid[C(0, j, k)]) addB('x0', 'U', IU(0, j, k), -1, hy * hz, C(0, j, k)); if (!solid[C(nx - 1, j, k)]) addB('x1', 'U', IU(nx, j, k), 1, hy * hz, C(nx - 1, j, k)); }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (!solid[C(i, j, 0)]) addB('z0', 'W', IW(i, j, 0), -1, hx * hy, C(i, j, 0)); if (!solid[C(i, j, nz - 1)]) addB('z1', 'W', IW(i, j, nz), 1, hx * hy, C(i, j, nz - 1)); }
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) if (!solid[C(i, ny - 1, k)]) addB('top', 'V', IV(i, ny, k), 1, hx * hz, C(i, ny - 1, k));
+  const totWallA = wallA.reduce((a, b) => a + b, 0) || 1;
+  const leakArea = net0.map((_, r) => lk * envA[r] + nOd * 0.02 * wallA[r] / totWallA);
+  // ประตูปิด: ลมผ่านร่องใต้ประตู (แถวล่างสุดของช่อง) เชื่อมห้องสองฝั่ง
+  const links = [];
+  for (const dc of closedDoors) { const fa = [], fb = []; let ra = -1, rb = -1;
+    for (let q = dc.a0; q < dc.a1; q++) { const j = 0;
+      if (dc.ax === 'x') { if (dc.t - 1 >= 0 && !solid[C(q, j, dc.t - 1)]) { fa.push(['W', IW(q, j, dc.t), 1, hx * hy, C(q, j, dc.t - 1)]); ra = comp[C(q, j, dc.t - 1)]; } if (dc.t + 1 < nz && !solid[C(q, j, dc.t + 1)]) { fb.push(['W', IW(q, j, dc.t + 1), 1, hx * hy, C(q, j, dc.t + 1)]); rb = comp[C(q, j, dc.t + 1)]; } }
+      else { if (dc.t - 1 >= 0 && !solid[C(dc.t - 1, j, q)]) { fa.push(['U', IU(dc.t, j, q), 1, hy * hz, C(dc.t - 1, j, q)]); ra = comp[C(dc.t - 1, j, q)]; } if (dc.t + 1 < nx && !solid[C(dc.t + 1, j, q)]) { fb.push(['U', IU(dc.t + 1, j, q), 1, hy * hz, C(dc.t + 1, j, q)]); rb = comp[C(dc.t + 1, j, q)]; } } }
+    if (ra >= 0 && rb >= 0 && ra !== rb && fa.length && fb.length) links.push({a: ra, b: rb, A: dc.A, fa, fb, x: dc.x, z: dc.z}); }
+  // ช่องลมกลับที่ไม่กำหนด CFM รับลมส่วนเกินของห้องตัวเอง ส่วนที่เหลือ (หรือขาด) ไหลผ่านช่องรั่ว/ร่องประตู/ช่องเปิดโซน
+  const freeIn = net0.map(() => []); free.forEach(rt => { const r = regOf(retFaces[rets.indexOf(rt)]); if (r >= 0) freeIn[r].push(rt); });
+  const retQ = net0.map((_, r) => freeIn[r].length && !openF[r].length ? Math.max(0, sur[r]) : 0), resid = net0.map((_, r) => openF[r].length ? 0 : sur[r] - retQ[r]);
+  const CD = 0.61, qOf = (A, dp) => CD * A * Math.sign(dp) * Math.sqrt(2 * Math.abs(dp) / RHO), P = new Float64Array(NR), fixedP = net0.map((_, r) => openF[r].length > 0);
+  const adj = net0.map(() => []); links.forEach((l, n) => { adj[l.a].push([n, l.b, 1]); adj[l.b].push([n, l.a, -1]); });
+  const capR = r => leakArea[r] + adj[r].reduce((a, [n]) => a + links[n].A, 0);
+  for (let r = 0; r < NR; r++) if (!fixedP[r] && capR(r) <= 0 && Math.abs(resid[r]) > Math.max(Qs * 0.02, 1e-4)) { const b = box[r], v = Math.round(resid[r] / CFM);
+    throw new Error(`ห้องย่อยช่วง X ${b[0].toFixed(1)}–${b[1].toFixed(1)} ม. Z ${b[2].toFixed(1)}–${b[3].toFixed(1)} ม. ลม${v > 0 ? 'เข้า' : 'ออก'}มากกว่า ${Math.abs(v)} CFM แต่ไม่มีทางให้ลมไหล${v > 0 ? 'ออก' : 'เข้า'} ใส่ช่องลมกลับ/ลมเติม เปิดประตู หรือเลือก "ความรั่วของห้อง" เพื่อคิดแรงดันห้อง`); }
+  for (let sweep = 0; sweep < 300; sweep++) { let ch = 0;
+    for (let r = 0; r < NR; r++) { if (fixedP[r] || capR(r) <= 0) continue;
+      const f = x => resid[r] - qOf(leakArea[r], x) - adj[r].reduce((a, [n, o]) => a + qOf(links[n].A, x - P[o]), 0);
+      let lo = -5000, hi = 5000; for (let it = 0; it < 70; it++) { const m = (lo + hi) / 2; if (f(m) > 0) lo = m; else hi = m; }
+      const nv = (lo + hi) / 2; ch = Math.max(ch, Math.abs(nv - P[r])); P[r] = nv; }
+    if (ch < 1e-4) break; }
+  // ใส่ลมผ่านหน้าต่าง ๆ ลงกริด
+  let infil = 0; const infC = [], leakQ = new Float64Array(NR), doorQ = links.map(l => qOf(l.A, P[l.a] - P[l.b]));
+  for (let r = 0; r < NR; r++) {
+    if (freeIn[r].length) { const ws = freeIn[r].map(rt => +rt.cfm > 0 ? +rt.cfm : retFaces[rets.indexOf(rt)].reduce((a, f) => a + f[3], 0)), wsum = ws.reduce((a, b) => a + b, 0) || 1;
+      freeIn[r].forEach((rt, m) => setF(retFaces[rets.indexOf(rt)], retQ[r] * ws[m] / wsum)); }
+    if (leakF[r].length && leakArea[r] > 0) { leakQ[r] = qOf(leakArea[r], P[r]); setF(leakF[r], leakQ[r]); if (leakQ[r] < 0) { infil -= leakQ[r]; for (const f of leakF[r]) infC.push(f[4]); } }
+    else if (!leakF[r].length && leakArea[r] > 0) { leakQ[r] = qOf(leakArea[r], P[r]); }
+  }
+  links.forEach((l, n) => { setF(l.fa, doorQ[n]); setF(l.fb, doorQ[n]); });
+  const openQ = new Float64Array(NR);
+  for (let r = 0; r < NR; r++) if (openF[r].length) { const q = sur[r] - adj[r].reduce((a, [n, o, sg]) => a + sg * doorQ[n], 0); openQ[r] = q;
+    const A = openF[r].reduce((a, f) => a + f[3], 0) || 1, v = q / A; for (const f of openF[r]) (f[0] === 'U' ? U : f[0] === 'V' ? Vv : Wv)[f[1]] = f[2] * v; vref = Math.max(vref, Math.abs(v)); if (q < 0) { infil -= 0; } }
+  const Qr = retQ.reduce((a, b) => a + b, 0);
+  const press = {on: !!(lk || nOd || closedDoors.length), rooms: net0.map((_, r) => ({p: P[r], x0: box[r][0], x1: box[r][1], z0: box[r][2], z1: box[r][3], vol: vol[r], extra: sur[r] / CFM, leak: leakQ[r] / CFM, open: openQ[r] / CFM, area: leakArea[r], fixed: fixedP[r]})).filter(o => o.vol > 0.5),
+    doors: links.map((l, n) => ({x: l.x, z: l.z, q: doorQ[n] / CFM, dp: P[l.a] - P[l.b], A: l.A})), infil: infil / CFM};
 
   // ---- แหล่งความร้อน (W ต่อช่อง) ----
   const q = new Float64Array(N);
@@ -180,6 +235,15 @@ function run(d, prog) {
     }
     load += spread(cells, +o.q);
   }
+  const tout = +th.tout || 33, tsetR = +th.tset || 25;
+  if (infil > 0 && infC.length) load += spread(infC, RHO * CP * infil * Math.max(0, tout - tsetR));   // อากาศร้อนรั่วเข้าห้อง
+  // แอร์ที่ไม่ได้กำหนดอุณหภูมิลมออกเอง: ทำงานตามเทอร์โมสตัท ลดความเย็นลงเมื่อโหลดน้อยกว่าความสามารถเครื่อง
+  let acLoad = null;
+  { const acA = sups.filter(s => s.acAuto);
+    if (acA.length) { let capO = 0; for (const s of sups) if (!s.acAuto) capO += RHO * CP * s.cfm * CFM * (tsetR - +s.ts);
+      const capF = acA.reduce((a, s) => a + RHO * CP * s.cfm * CFM * Math.max(0, tsetR - +s.ts), 0), phi = cl((load - capO) / Math.max(1, capF), 0.05, 1); acLoad = phi;
+      for (const s of acA) { const nt = tsetR - phi * (tsetR - +s.ts); QT += s.cfm * CFM * (nt - +s.ts); for (let n = s._tf[0]; n < s._tf[1]; n += 2) tfix[n + 1] = nt; if (s._out) s._out.Ts = nt; s.ts = nt; }
+      Tsup = QT / Qs; } }
   const Tmix = Tsup + load / (RHO * CP * Qs);
   T.fill(Tmix);
   for (let n = 0; n < tfix.length; n += 2) T[tfix[n]] = tfix[n + 1];
@@ -318,8 +382,15 @@ function run(d, prog) {
     }
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) Age[C(i, j, k)] = tri(A, mx, my, mz, (i + .5) * hx / gx - .5, (j + .5) * hy / gy - .5, (k + .5) * hz / gz - .5);
   }
+  // ---- ความชื้น (สมดุลไอน้ำแบบผสมทั่วห้อง) ----
+  const pws = T0 => 610.94 * Math.exp(17.625 * T0 / (T0 + 243.04)), wOf = (T0, rh0) => { const pw = rh0 / 100 * pws(T0); return 0.622 * pw / (101325 - pw); };
+  let toccM = 0, nO = 0; for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const c = C(i, j, k), y = (j + .5) * hy; if (!solid[c] && y >= 0.1 && y <= 1.8) { toccM += T[c]; nO++; } }
+  toccM = nO ? toccM / nO : Tmix;
+  const wSup = sups.reduce((a, s) => a + s.cfm * CFM * wOf(+s.ts, +s.ts < tsetR - 2 ? 92 : 55), 0) / Qs, gen = (+th.people || 0) * (45 + 30 * Math.max(0, (+th.met || 1.1) - 1.1)) / 2.45e6;
+  const wOut = wOf(tout, +th.rhout || 65), wRoom = (RHO * Qs * wSup + gen + RHO * infil * wOut) / (RHO * Qs + RHO * infil);
+  const rhCalc = Math.min(100, wRoom * 101325 / (0.622 + wRoom) / pws(toccM) * 100);
   // ---- ความสบาย ISO 7730 ----
-  const met = +th.met || 1.1, clo = +th.clo || 0.5, rh = +th.rh || 50, tsetC = +th.tset || 25;
+  const met = +th.met || 1.1, clo = +th.clo || 0.5, rh = +th.rh > 0 ? +th.rh : rhCalc, tsetC = +th.tset || 25;
   function pmvCalc(ta, tr, vel) {
     const pa = rh * 10 * Math.exp(16.6536 - 4030.183 / (ta + 235)), icl = 0.155 * clo, m = met * 58.15, mw = m;
     const fcl = icl <= 0.078 ? 1 + 1.29 * icl : 1.05 + 0.645 * icl, hcf = 12.1 * Math.sqrt(Math.max(vel, 0.05)), taa = ta + 273, tra = tr + 273;
@@ -355,9 +426,9 @@ function run(d, prog) {
     if (j === 0) { h0s += T[c]; n0++; }
     if (sp > vmax) vmax = sp;
   }
-  let tr = 0; const rc = retCells.length ? retCells : exhCells; for (const c of rc) tr += T[c]; tr /= rc.length || 1;
+  let tr = 0; const rc = retCells.length ? retCells : exhCells; for (const c of rc) tr += T[c]; tr = rc.length ? tr / rc.length : null;
   const tset = +th.tset || 25;
   return {RW: W, RL: L, RH: H, nx, ny, nz, hx, hy, hz, U: new Float32Array(U), V: new Float32Array(Vv), Wf: new Float32Array(Wv), T: new Float32Array(T), Age: new Float32Array(Age), solid, comfort, sups: supOut, Qs, time: steps * dt,
     met: {ach: Qs * 3600 / V, mean: cnt ? sum / cnt : 0, still: cnt ? still / cnt : 0, draft: cnt ? draft / cnt : 0, vmax,
-      tocc: cnt ? tsum / cnt : Tmix, qe: Qe / CFM, qr: (Qr + Qfix) / CFM, tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset}};
+      tocc: cnt ? tsum / cnt : Tmix, qe: Qe / CFM, qr: (Qr + Qfix) / CFM, tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset, rhCalc, wRoom, acLoad, press}};
 }

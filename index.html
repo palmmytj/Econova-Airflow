@@ -245,9 +245,19 @@ td.warn{color:var(--red);font-weight:600}
         <div><label for="rEnv">ความร้อนผ่านผนัง/หลังคา/กระจก W</label><input id="rEnv" type="number" inputmode="decimal" step="any"></div>
         <div><label for="rMet">กิจกรรมของคน (met)</label><select id="rMet"><option value="1">1.0 นั่งพัก</option><option value="1.1">1.1 นั่งทำงานออฟฟิศ</option><option value="1.4">1.4 ยืน/เดินเบาๆ</option><option value="1.7">1.7 งานเบา เช่น ห้องแล็บ</option><option value="2">2.0 งานหนักปานกลาง</option></select></div>
         <div><label for="rClo">เสื้อผ้า (clo)</label><select id="rClo"><option value="0.5">0.5 ชุดทำงานบาง</option><option value="0.7">0.7 ชุดคลีนรูม/ยาว</option><option value="1">1.0 ชุดสูท</option></select></div>
-        <div><label for="rRh">ความชื้นสัมพัทธ์ %</label><input id="rRh" type="number" inputmode="decimal" step="any"></div>
+        <div><label for="rRh">ความชื้นสัมพัทธ์ % (เว้นว่าง = คำนวณ)</label><input id="rRh" type="number" inputmode="decimal" step="any" placeholder="คำนวณให้"></div>
+        <div><label for="rOa">อากาศภายนอก (OA) ที่หัวจ่ายเติม CFM</label><input id="rOa" type="number" inputmode="decimal" step="any" placeholder="0"></div>
+        <div><label for="rTout">อุณหภูมิภายนอก °C</label><input id="rTout" type="number" inputmode="decimal" step="any" placeholder="33"></div>
+        <div><label for="rRhout">ความชื้นภายนอก %</label><input id="rRhout" type="number" inputmode="decimal" step="any" placeholder="65"></div>
       </div>
-      <p class="note">คนละ 75 W (ความร้อนสัมผัส) · ความร้อนเครื่องจักรใส่ที่สิ่งกีดขวางแต่ละชิ้น · ไม่ได้คิดความชื้น (latent)</p>
+      <p class="note">คนละ 75 W (ความร้อนสัมผัส) · ความร้อนเครื่องจักรใส่ที่สิ่งกีดขวางแต่ละชิ้น · ความชื้นคิดแบบผสมทั่วห้อง: ไอน้ำจากคน + อากาศรั่วเข้า − ลมเย็นจากคอยล์ (ลมจ่ายเย็นถือว่าอิ่มตัว ~92%)</p>
+    </details>
+    <details style="margin-top:8px"><summary>แรงดันห้อง (Pa)</summary>
+      <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <div><label for="rLeak">ความรั่วของห้อง</label><select id="rLeak"><option value="">ไม่คิดแรงดัน</option><option value="tight">แน่นมาก (คลีนรูม/แผงแซนด์วิช)</option><option value="normal">ปกติ (อาคารทั่วไป)</option><option value="leaky">รั่วมาก (อาคารเก่า/ฝ้าทีบาร์)</option></select></div>
+        <div><label for="rOdoor">ประตูออกนอกห้อง (ปิดอยู่) จำนวน</label><input id="rOdoor" type="number" inputmode="numeric" step="1" placeholder="0"></div>
+      </div>
+      <p class="note">เมื่อคิดแรงดัน ช่องลมกลับที่กรอก CFM จะดูดเท่าที่กรอกตายตัว ลมจ่ายที่เกินจะรั่วออกทางร่องประตูและรอยต่อ ทำให้ห้องเป็นบวก (ช่องลมกลับที่ไม่กรอก CFM จะรับลมส่วนเกินทั้งหมด ห้องจึงไม่มีแรงดัน) · ประตูระหว่างห้องตั้งเป็น "ปิด" ได้ เพื่อดูแรงดันไล่ระดับระหว่างห้อง</p>
     </details>
     <div class="tools">
       <label class="file">อัปโหลด PDF<input id="rPdf" type="file" accept="application/pdf"></label>
@@ -255,7 +265,7 @@ td.warn{color:var(--red);font-weight:600}
       <button data-tool="scale">ตั้งสเกล</button><button data-tool="room">วาดห้อง</button>
     </div>
     <div class="tools">
-      <button data-tool="sel">เลือก / ลาก</button><button data-tool="wall">+ ผนัง</button><button data-tool="door">+ ประตู</button><button data-tool="furn">+ เฟอร์นิเจอร์</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
+      <button data-tool="sel">เลือก / ลาก</button><button data-tool="wall">+ ผนัง</button><button data-tool="door">+ ประตู</button><button data-tool="furn">+ เฟอร์นิเจอร์</button><button data-tool="void">+ พื้นที่นอกห้อง</button><button data-tool="zone">เลือกโซนจำลอง</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
     </div>
     <div class="tools">
       <button data-tool="sup">+ หัวจ่าย</button><button data-tool="ac">+ แอร์</button><button data-tool="ret">+ ลมกลับ (RA)</button><button data-tool="exh">+ ลมดูดทิ้ง (EA)</button>
@@ -298,6 +308,7 @@ td.warn{color:var(--red);font-weight:600}
         <div style="margin-bottom:8px"><label for="rDens">จำนวนเส้นลม</label><select id="rDens"><option value="0.7">น้อย (ดูง่าย)</option><option value="1" selected>ปกติ</option><option value="1.6">มาก</option></select></div>
         <div style="margin-bottom:8px"><label for="rQ">ความละเอียด</label><select id="rQ"><option value="normal">ปกติ (เร็ว)</option><option value="fine">ละเอียด (ช้ากว่า 2–3 เท่า)</option></select></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
+        <label id="rZoneW" hidden style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rZoneOn" checked style="width:22px;min-height:22px"> จำลองเฉพาะโซนที่เลือก (ละเอียดกว่า) <button id="rZoneDel" style="min-height:34px;padding:2px 10px;font-size:13px">ลบโซน</button></label>
         <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rReport">รายงาน PDF</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         <p id="rMsg2" class="note" style="font-weight:600;font-size:15px" role="status"></p>
         <div id="rAutoLog" class="pn" hidden style="background:var(--soft);margin-top:8px;font-size:14px"></div>
@@ -320,6 +331,7 @@ td.warn{color:var(--red);font-weight:600}
     <div id="rStd" class="pn" hidden style="background:var(--soft);margin-top:12px;font-size:14px"></div>
     <h3 style="font-size:17px;margin-top:14px">ความสบายและคุณภาพอากาศ</h3><div id="rCmf" class="met"></div>
     <h3 style="font-size:17px;margin-top:14px">การกระจายลม</h3><div id="rMet"></div>
+    <div id="rPressW" hidden><h3 style="font-size:17px;margin-top:14px">แรงดันห้อง</h3><div id="rPress"></div></div>
     <p class="note">ผล 3D คำนวณการไหลและอุณหภูมิตามเวลา (Navier–Stokes แบบกริดหยาบ + ความหนืดปั่นป่วนคงที่ + แรงลอยตัวของอากาศร้อน) แล้วเฉลี่ยช่วงที่คงตัว ผนังถือว่าไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก ระยะพุ่งของหน้ากากเป็นค่าประมาณจากสูตรทั่วไป ควรเทียบกับแคตตาล็อกผู้ผลิต และกริดหยาบกว่าโปรแกรม CFD เชิงพาณิชย์ ใช้ดูทิศทางลม จุดอับลม และเปรียบเทียบตำแหน่งหัวจ่ายได้ดี แต่ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
   </div>
 </section>
@@ -501,7 +513,7 @@ function syncFan(){$('fMode').value=S.fan.mode;$('fP0').value=S.fan.p0;$('fQm').
 const nid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const lastDuct=()=>{const d=ducts();return d.length?d[d.length-1].id:'fan'};
 const all=()=>{$('pName').value=S.name||'';syncFan();renderEd();compute();$('msg').textContent='';window.AF.onLoad&&window.AF.onLoad()};
-window.AF={get S(){return S},get R(){return R},changed:()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},onLoad:null};
+window.AF={get ME(){return ME},get S(){return S},get R(){return R},changed:()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},onLoad:null};
 
 function start(d){
  if(d&&d.items)S=d;else{try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.items&&v.fan)S=v}catch(e){}}
@@ -529,7 +541,7 @@ function start(d){
 // ===== Supabase: บันทึก/เปิดโปรเจกต์ (ใช้บัญชีเดียวกับระบบเบิกค่าเดินทาง) =====
 const SB_URL='https://qpbagdjxcerrgbgcdovd.supabase.co',SB_KEY='sb_publishable_vlPefCe_DP4Xo8UEbniq-w_pXa33aIP',LOGIN_DOMAIN='trip.econovaengineer.com',PKEY='ductsim.pid';
 const toEmail=u=>{u=String(u||'').trim().toLowerCase();return u.includes('@')?u:u+'@'+LOGIN_DOMAIN};
-let sb=null,ME=null,PID=null;try{PID=localStorage.getItem(PKEY)}catch(e){}
+let sb=null,ME=null,PID=null,POWN=null;try{PID=localStorage.getItem(PKEY)}catch(e){}
 const setPid=v=>{PID=v;try{v?localStorage.setItem(PKEY,v):localStorage.removeItem(PKEY)}catch(e){}};
 const modal=h=>{$('modB').innerHTML=h;$('mod').hidden=!h};
 const tfmt=t=>new Date(t).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});
@@ -623,26 +635,31 @@ async function save(){
  if(!sb){whoUI('เชื่อมต่อฐานข้อมูลไม่ได้ ตรวจอินเทอร์เน็ต');return}
  if(!ME){loginForm(save);return}
  const name=(S.name||'').trim()||'โปรเจกต์ไม่มีชื่อ';S.name=name;$('pName').value=name;
- let r=PID?await sb.from('airflow_projects').update({name,data:S}).eq('id',PID).select('id,updated_at'):null;
- if(!r||!r.data||!r.data.length)r=await sb.from('airflow_projects').insert({name,data:S}).select('id,updated_at');
+ let r=PID?await sb.from('airflow_projects').update({name,data:S}).eq('id',PID).select('id,updated_at'):null,copy=false;
+ if(!r||!r.data||!r.data.length){copy=!!(PID&&POWN!==ME.id);r=await sb.from('airflow_projects').insert({name:copy?name+' (สำเนา)':name,data:S,owner_name:ME.name}).select('id,updated_at');if(copy&&!r.error){S.name=name+' (สำเนา)';$('pName').value=S.name}POWN=ME.id}
  if(r.error||!r.data||!r.data.length){whoUI('บันทึกไม่สำเร็จ: '+(r.error?r.error.message:'ไม่มีสิทธิ์'));return}
- setPid(r.data[0].id);compute();whoUI(`บันทึก "${name}" แล้ว ${tfmt(r.data[0].updated_at)}`);
+ setPid(r.data[0].id);compute();whoUI(copy?`โปรเจกต์นี้ทีมแชร์ให้ดูอย่างเดียว จึงบันทึกเป็นสำเนาของคุณ "${S.name}" แล้ว`:`บันทึก "${name}" แล้ว ${tfmt(r.data[0].updated_at)}`);
 }
 async function list(){
  if(!sb){whoUI('เชื่อมต่อฐานข้อมูลไม่ได้');return}
  if(!ME){loginForm(list);return}
- modal('<h3>โปรเจกต์ของฉัน</h3><p class="note">กำลังโหลด…</p>');
- const{data,error}=await sb.from('airflow_projects').select('id,name,updated_at').order('updated_at',{ascending:false}).limit(200);
- if(error){modal(`<h3>โปรเจกต์ของฉัน</h3><p class="err">${esc(error.message)}</p>`);return}
- modal(`<h3>โปรเจกต์ของฉัน</h3><div class="pl">${data.length?data.map(p=>`<div class="pi"><div><b>${esc(p.name)}</b><small>แก้ล่าสุด ${esc(tfmt(p.updated_at))}</small></div><button data-open="${esc(p.id)}">เปิด</button><button class="del" data-rm="${esc(p.id)}">ลบ</button></div>`).join(''):'<p class="note">ยังไม่มีโปรเจกต์ที่บันทึกไว้</p>'}</div>`);
+ modal('<h3>โปรเจกต์</h3><p class="note">กำลังโหลด…</p>');
+ const{data,error}=await sb.from('airflow_projects').select('id,name,updated_at,owner,owner_name,share').order('updated_at',{ascending:false}).limit(300);
+ if(error){modal(`<h3>โปรเจกต์</h3><p class="err">${esc(error.message)}</p>`);return}
+ const mine=data.filter(p=>p.owner===ME.id),team=data.filter(p=>p.owner!==ME.id);
+ const SH=[['none','ไม่แชร์'],['view','ทีมดูได้'],['edit','ทีมแก้ไขได้']];
+ const row=p=>`<div class="pi"><div><b>${esc(p.name)}</b><small>แก้ล่าสุด ${esc(tfmt(p.updated_at))}${p.owner!==ME.id?' · ของ '+esc(p.owner_name||'เพื่อนร่วมทีม')+' · '+(p.share==='edit'?'แก้ไขได้':'ดูอย่างเดียว'):''}</small>${p.owner===ME.id?`<select data-share="${esc(p.id)}" aria-label="การแชร์" style="margin-top:4px;min-height:36px;width:auto">${SH.map(([v,n])=>`<option value="${v}"${p.share===v?' selected':''}>${n}</option>`).join('')}</select>`:''}</div><button data-open="${esc(p.id)}" data-own="${esc(p.owner)}">เปิด</button>${p.owner===ME.id?`<button class="del" data-rm="${esc(p.id)}">ลบ</button>`:''}</div>`;
+ modal(`<h3>โปรเจกต์ของฉัน</h3><div class="pl">${mine.length?mine.map(row).join(''):'<p class="note">ยังไม่มีโปรเจกต์ที่บันทึกไว้</p>'}</div>${team.length?`<h3 style="margin-top:14px">ทีมแชร์ให้</h3><div class="pl">${team.map(row).join('')}</div>`:''}<p class="note" style="margin-top:10px">ตั้ง "ทีมดูได้" หรือ "ทีมแก้ไขได้" เพื่อให้ทุกคนที่มีสิทธิ์ใช้ Airflow เปิดโปรเจกต์นี้ได้ ถ้าดูอย่างเดียวแล้วกดบันทึก ระบบจะบันทึกเป็นสำเนาของคนนั้น</p>`);
 }
 $('modB').addEventListener('click',async e=>{
  const o=e.target.dataset.open,rm=e.target.dataset.rm;
  if(o){const{data,error}=await sb.from('airflow_projects').select('name,data').eq('id',o).single();if(error||!data)return;
-  S=data.data;S.name=data.name;setPid(o);modal('');all();whoUI(`เปิด "${data.name}" แล้ว`)}
+  S=data.data;S.name=data.name;setPid(o);POWN=e.target.dataset.own||null;modal('');all();whoUI(`เปิด "${data.name}" แล้ว`)}
  if(rm){if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='กดอีกครั้งเพื่อลบ';return}
   const{error}=await sb.from('airflow_projects').delete().eq('id',rm);if(!error&&rm===PID)setPid(null);list()}
 });
+$('modB').addEventListener('change',async e=>{const id=e.target.dataset.share;if(!id)return;e.target.disabled=true;
+ const{error}=await sb.from('airflow_projects').update({share:e.target.value}).eq('id',id);e.target.disabled=false;if(error)whoUI('ตั้งค่าการแชร์ไม่สำเร็จ: '+error.message)});
 $('modX').addEventListener('click',()=>modal(''));
 $('bSave').addEventListener('click',save);$('bList').addEventListener('click',list);
 $('bNew').addEventListener('click',()=>{S=ex();S.name='';setPid(null);all();whoUI()});
@@ -683,6 +700,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612220005"></script>
+<script src="room.js?v=202612220031"></script>
 </body>
 </html>
