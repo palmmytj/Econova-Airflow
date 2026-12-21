@@ -1436,6 +1436,6 @@ const checkUpdate = async () => { try { const t = await (await fetch('index.html
   if (!t.includes('room.js?v=' + VER) && !document.getElementById('updBar')) { const d = document.createElement('div'); d.id = 'updBar';
     d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:60;background:#0f172a;color:#fff;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:15px';
     d.innerHTML = '<span>มีเวอร์ชันใหม่ของโปรแกรม</span><button style="background:#fff;color:#0f172a;border:0">โหลดใหม่</button>';
-    d.querySelector('button').onclick = () => location.reload(); document.body.appendChild(d); } } catch (e) {} };
+    d.querySelector('button').onclick = () => { const u = new URL(location.href); u.searchParams.set('r', Date.now()); location.replace(u.toString()); }; document.body.appendChild(d); } } catch (e) {} };
 setTimeout(checkUpdate, 4000); setInterval(checkUpdate, 120000);
 })();
