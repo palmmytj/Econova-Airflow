@@ -8,16 +8,30 @@ const f1 = (x, d = 1) => isFinite(x) ? (+x).toLocaleString('en-US', {maximumFrac
 const nid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const exRoom = () => ({W: 8, L: 6, H: 3, items: [
-  {id: 's1', t: 'sup', x: 2, z: 1.6, w: 1.2, d: 0.6, cfm: 450, mode: 'down', term: ''},
-  {id: 's2', t: 'sup', x: 6, z: 1.6, w: 1.2, d: 0.6, cfm: 450, mode: 'down', term: ''},
-  {id: 's3', t: 'sup', x: 2, z: 4.4, w: 1.2, d: 0.6, cfm: 450, mode: 'down', term: ''},
-  {id: 's4', t: 'sup', x: 6, z: 4.4, w: 0.6, d: 0.6, cfm: 300, mode: '4way', term: ''},
-  {id: 'r1', t: 'ret', x: 0, z: 3, w: 1.2, d: 0.3, hg: 0.3, pos: 'low', cfm: 0},
-  {id: 'r2', t: 'ret', x: 8, z: 1.5, w: 1.2, d: 0.3, hg: 0.3, pos: 'low', cfm: 0},
-  {id: 'o1', t: 'obs', x: 4, z: 3, w: 1.6, d: 0.8, h: 0.9}
+const TYPES = {
+  sq: {n: 'หน้ากากสี่เหลี่ยมฝ้า (Square ceiling diffuser)', mount: 'ceil', free: 0.3, K: 2.5, blow: 1, sizes: ['225x225', '300x300', '375x375', '450x450', '525x525', '600x600']},
+  round: {n: 'หน้ากากกลมฝ้า (Round ceiling diffuser)', mount: 'ceil', free: 0.3, K: 2.2, sizes: ['Ø200', 'Ø250', 'Ø300', 'Ø350', 'Ø400', 'Ø500']},
+  swirl: {n: 'Swirl diffuser (ลมหมุนวน)', mount: 'ceil', free: 0.25, K: 1.0, vf: 0.45, sizes: ['400x400', '500x500', '600x600', 'Ø400', 'Ø600']},
+  slot: {n: 'Linear slot diffuser (สล็อต)', mount: 'ceil', K: 1.5, slot: 1},
+  hepa: {n: 'HEPA / Laminar flow (ลงตรง)', mount: 'ceil', free: 0.85, K: 2.0, down: 1, sizes: ['600x600', '600x1200', '1200x600', '1200x1200', '1200x1800']},
+  perf: {n: 'Perforated (หน้ากากรูพรุน ลงตรง)', mount: 'ceil', free: 0.25, K: 1.2, down: 1, sizes: ['300x300', '450x450', '600x600']},
+  grille: {n: 'Supply grille ติดผนัง (Double deflection)', mount: 'wall', free: 0.7, K: 2.6, sizes: ['200x100', '300x150', '400x200', '600x200', '800x300', '1000x300']},
+  nozzle: {n: 'Jet nozzle ติดผนัง (พ่นไกล)', mount: 'wall', free: 1, K: 3.2, sizes: ['Ø100', 'Ø160', 'Ø200', 'Ø250', 'Ø315']}
+};
+const RSIZES = ['300x150', '300x300', '450x300', '600x300', '600x600', '900x300', '1200x300'];
+const parseSize = s => { s = String(s || ''); if (s[0] === 'Ø') { const d = +s.slice(1) / 1000; return d > 0 ? {w: d, d, round: 1} : null; } const m = s.split('x').map(Number); return m.length === 2 && m[0] > 0 && m[1] > 0 ? {w: m[0] / 1000, d: m[1] / 1000} : null; };
+const kindOf = it => TYPES[it.kind] ? it.kind : (it.mode === 'down' ? 'hepa' : 'sq');
+const isWall = it => (it.t === 'ret' && (it.pos === 'low' || it.pos === 'high')) || (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall');
+const exRoom = () => ({W: 8, L: 6, H: 3, th: {ts: 14, tset: 25, people: 6, light: 12, env: 4000}, items: [
+  {id: 's1', t: 'sup', kind: 'hepa', size: '1200x600', x: 2, z: 1.6, w: 1.2, d: 0.6, cfm: 450, term: '', ts: ''},
+  {id: 's2', t: 'sup', kind: 'hepa', size: '1200x600', x: 6, z: 1.6, w: 1.2, d: 0.6, cfm: 450, term: '', ts: ''},
+  {id: 's3', t: 'sup', kind: 'sq', size: '600x600', x: 2, z: 4.4, w: 0.6, d: 0.6, cfm: 450, blow: 'xXzZ', term: '', ts: ''},
+  {id: 's4', t: 'sup', kind: 'grille', size: '600x200', x: 8, z: 4.4, w: 0.6, hg: 0.2, my: 2.6, cfm: 300, term: '', ts: ''},
+  {id: 'r1', t: 'ret', size: '1200x300', x: 0, z: 3, w: 1.2, d: 0.3, hg: 0.3, pos: 'low', cfm: 0},
+  {id: 'r2', t: 'ret', size: '600x600', x: 5, z: 3, w: 0.6, d: 0.6, hg: 0.3, pos: 'ceil', cfm: 0},
+  {id: 'o1', t: 'obs', x: 4, z: 3, w: 1.6, d: 0.8, h: 0.9, q: 2500}
 ]});
-const room = () => { const s = AF.S; if (!s.room || !Array.isArray(s.room.items)) s.room = exRoom(); return s.room; };
+const room = () => { const s = AF.S; if (!s.room || !Array.isArray(s.room.items)) s.room = exRoom(); if (!s.room.th) s.room.th = {ts: 14, tset: 25, people: 0, light: 10, env: 0}; return s.room; };
 const save = () => AF.changed();
 
 // ---------- ผัง 2D ----------
@@ -35,13 +49,14 @@ const toWorld = e => { const b = cv.getBoundingClientRect(); return {x: (e.clien
 const sx = x => x * view.s + view.ox, sz = z => z * view.s + view.oy;
 const snap = v => Math.round(v * 20) / 20;
 
+function snapWall(it) { const r = room(), wl = nearestWall(it, r); if (wl === 'x0') it.x = 0; if (wl === 'x1') it.x = r.W; if (wl === 'z0') it.z = 0; if (wl === 'z1') it.z = r.L; }
 function nearestWall(it, r) {
   const c = [[Math.abs(it.x), 'x0'], [Math.abs(r.W - it.x), 'x1'], [Math.abs(it.z), 'z0'], [Math.abs(r.L - it.z), 'z1']];
   c.sort((a, b) => a[0] - b[0]); return c[0][1];
 }
 // สี่เหลี่ยมบนผังของแต่ละรายการ [x0,z0,x1,z1]
 function rectOf(it, r) {
-  if (it.t === 'ret' && it.pos === 'low') {
+  if (isWall(it)) {
     const wl = nearestWall(it, r), t = 0.18, hw = it.w / 2;
     if (wl === 'x0') return [0, it.z - hw, t, it.z + hw];
     if (wl === 'x1') return [r.W - t, it.z - hw, r.W, it.z + hw];
@@ -84,7 +99,7 @@ function draw() {
     const col = it.t === 'sup' ? '#1f5fbf' : it.t === 'ret' ? '#d81f14' : '#7a848c';
     ctx.fillStyle = col; ctx.globalAlpha = it.t === 'obs' ? 0.25 : 0.35; ctx.fillRect(X, Z, Wd, Dp); ctx.globalAlpha = 1;
     ctx.strokeStyle = col; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
-    if (it.t === 'sup' && it.mode === '4way') { ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); }
+    if (it.t === 'sup' && !TYPES[kindOf(it)].down && TYPES[kindOf(it)].mount === 'ceil') { ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); }
     ctx.fillStyle = col; ctx.font = '600 11px Inter, sans-serif';
     const lab = it.t === 'sup' ? `${f1(supCfm(it), 0)}` : it.t === 'ret' ? 'RA' : `h ${f1(it.h)}`;
     ctx.fillText(lab, X + 2, Z + Dp + 12);
@@ -113,12 +128,12 @@ cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId); draw(); return;
   }
   if (tool === 'sup') {
-    const it = {id: nid('s'), t: 'sup', x: snap(p.x), z: snap(p.z), w: 0.6, d: 0.6, cfm: 300, mode: '4way', term: ''};
+    const it = {id: nid('s'), t: 'sup', kind: 'sq', size: '600x600', x: snap(p.x), z: snap(p.z), w: 0.6, d: 0.6, cfm: 300, blow: 'xXzZ', term: '', ts: ''};
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'ret') {
     const tmp = {x: p.x, z: p.z}, wl = nearestWall(tmp, r), dist = Math.min(Math.abs(p.x), Math.abs(r.W - p.x), Math.abs(p.z), Math.abs(r.L - p.z));
-    const low = dist < 0.8, it = {id: nid('r'), t: 'ret', x: snap(p.x), z: snap(p.z), w: 0.6, d: low ? 0.3 : 0.6, hg: 0.3, pos: low ? 'low' : 'ceil', cfm: 0};
+    const low = dist < 0.8, it = {id: nid('r'), t: 'ret', size: low ? '600x300' : '600x600', x: snap(p.x), z: snap(p.z), w: 0.6, d: low ? 0.3 : 0.6, hg: 0.3, pos: low ? 'low' : 'ceil', cfm: 0};
     if (low) { if (wl === 'x0') it.x = 0; if (wl === 'x1') it.x = r.W; if (wl === 'z0') it.z = 0; if (wl === 'z1') it.z = r.L; }
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
@@ -126,7 +141,7 @@ cv.addEventListener('pointerdown', e => {
   if (pend.length < 2) return;
   const [a, b] = pend;
   if (tool === 'obs') {
-    const it = {id: nid('o'), t: 'obs', x: snap((a.x + b.x) / 2), z: snap((a.z + b.z) / 2), w: snap(Math.abs(b.x - a.x)) || 0.5, d: snap(Math.abs(b.z - a.z)) || 0.5, h: 1};
+    const it = {id: nid('o'), t: 'obs', x: snap((a.x + b.x) / 2), z: snap((a.z + b.z) / 2), w: snap(Math.abs(b.x - a.x)) || 0.5, d: snap(Math.abs(b.z - a.z)) || 0.5, h: 1, q: 0};
     r.items.push(it); sel = it; setTool('sel'); props(); save();
   } else if (tool === 'room') {
     const ox = Math.min(a.x, b.x), oz = Math.min(a.z, b.z), W = Math.abs(b.x - a.x), L = Math.abs(b.z - a.z);
@@ -145,7 +160,7 @@ cv.addEventListener('pointermove', e => {
   if (drag.pan) { view.ox = drag.ox + e.clientX - drag.cx; view.oy = drag.oy + e.clientY - drag.cy; draw(); return; }
   const p = toWorld(e), r = room(), it = drag.it;
   it.x = snap(Math.min(r.W, Math.max(0, p.x - drag.dx))); it.z = snap(Math.min(r.L, Math.max(0, p.z - drag.dz)));
-  if (it.t === 'ret' && it.pos === 'low') { const wl = nearestWall(it, r); if (wl === 'x0') it.x = 0; if (wl === 'x1') it.x = r.W; if (wl === 'z0') it.z = 0; if (wl === 'z1') it.z = r.L; }
+  if (isWall(it)) snapWall(it);
   draw(); props(true);
 });
 const endDrag = () => { if (drag && drag.it) save(); drag = null; };
@@ -167,38 +182,84 @@ $('rApplyScale').addEventListener('click', () => {
 // ---------- ช่องกรอกค่า ----------
 const terms = () => (AF.S.items || []).filter(x => x.kind === 'term');
 function supCfm(it) { if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
-function syncRoom() { const r = room(); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; }
+const THK = {rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEnv: 'env'};
+function syncRoom() { const r = room(); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
+for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
 for (const k of ['W', 'L', 'H']) $('r' + k).addEventListener('input', e => { const v = +e.target.value; if (v > 0.5 && v < 200) { room()[k] = v; save(); draw(); } });
 $('rFit').addEventListener('click', fit);
 $('rZi').addEventListener('click', () => zoomAt(1.25, cv.clientWidth / 2, cv.clientHeight / 2));
 $('rZo').addEventListener('click', () => zoomAt(0.8, cv.clientWidth / 2, cv.clientHeight / 2));
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 
+const supTs = it => (it.ts !== '' && it.ts != null && isFinite(+it.ts) && +it.ts > 0) ? +it.ts : +(room().th.ts || 14);
+function supInfo(it) {   // พื้นที่ลมผ่านจริง ความเร็วที่หน้ากาก ระยะพุ่งโดยประมาณ
+  const k = kindOf(it), T = TYPES[k], Q = supCfm(it) * CFM;
+  let ak;
+  if (T.slot) ak = (+it.len || 1.2) * (+it.ns || 2) * 0.012;
+  else { const a = +it.w, b = T.mount === 'wall' ? +it.hg : +it.d; ak = (it.round ? Math.PI / 4 * a * a : a * b) * T.free; }
+  ak = Math.max(1e-4, ak || 1e-4);
+  const nb = T.down || T.mount === 'wall' ? 1 : (T.blow || T.slot) ? Math.max(1, (it.blow || '').length) : 4;
+  const v0 = Q / ak * (T.vf || 1), thr = vt => T.K * (Q / nb) / (vt * Math.sqrt(ak / nb));
+  return {ak, v0, t50: thr(0.5), t25: thr(0.25), warn: v0 > (k === 'nozzle' ? 12 : T.mount === 'wall' ? 5 : 4)};
+}
+function derive(it, changed) {
+  if (it.t === 'sup') {
+    const T = TYPES[kindOf(it)]; it.kind = kindOf(it); delete it.mode;
+    if (changed === 'kind') {
+      if (T.sizes) it.size = T.sizes[Math.min(2, T.sizes.length - 1)];
+      if (T.slot) { it.len = it.len || 1.2; it.ns = it.ns || 2; it.ax = it.ax || 'x'; it.blow = it.ax === 'z' ? 'xX' : 'zZ'; } else it.blow = 'xXzZ';
+      if (T.mount === 'wall') { it.my = it.my || Math.max(0.5, room().H - 0.4); snapWall(it); }
+    }
+    if (T.slot) {
+      const len = +it.len || 1.2, wd = (+it.ns || 2) * 0.025 + 0.03; it.round = 0;
+      if (it.ax === 'z') { it.w = wd; it.d = len; if (!/[xX]/.test(it.blow || '') || /[zZ]/.test(it.blow)) it.blow = (it.blow || '').replace(/[zZ]/g, '') || 'xX'; }
+      else { it.w = len; it.d = wd; if (!/[zZ]/.test(it.blow || '') || /[xX]/.test(it.blow)) it.blow = (it.blow || '').replace(/[xX]/g, '') || 'zZ'; }
+    } else if (it.size && it.size !== 'custom') { const p = parseSize(it.size); if (p) { it.w = p.w; if (T.mount === 'wall') it.hg = p.d; else it.d = p.d; it.round = p.round ? 1 : 0; } }
+    if (T.blow && !it.blow) it.blow = 'xXzZ';
+  } else if (it.t === 'ret') {
+    if (it.size && it.size !== 'custom') { const p = parseSize(it.size); if (p) { it.w = p.w; if (it.pos === 'ceil') it.d = p.d; else it.hg = p.d; } }
+    if (it.pos !== 'ceil') snapWall(it);
+  }
+}
 function props(onlyVals) {
   const el = $('rProps');
   if (!sel) { el.innerHTML = '<p class="note">ยังไม่ได้เลือกรายการ แตะหัวจ่าย ช่องลมกลับ หรือสิ่งกีดขวางบนผังเพื่อแก้ค่า</p>'; return; }
   if (onlyVals) { for (const k of ['x', 'z']) { const i = $('rp-' + k); if (i && document.activeElement !== i) i.value = sel[k]; } return; }
-  const inp = (k, l, step = 'any') => `<div><label for="rp-${k}">${l}</label><input id="rp-${k}" data-k="${k}" type="number" inputmode="decimal" step="${step}" value="${esc(sel[k])}"></div>`;
-  const selF = (k, l, opts) => `<div><label for="rp-${k}">${l}</label><select id="rp-${k}" data-k="${k}">${opts.map(([v, n]) => `<option value="${esc(v)}"${String(sel[k]) === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+  const inp = (k, l, ph = '') => `<div><label for="rp-${k}">${l}</label><input id="rp-${k}" data-k="${k}" type="number" inputmode="decimal" step="any" placeholder="${esc(ph)}" value="${esc(sel[k] ?? '')}"></div>`;
+  const selF = (k, l, opts, cur = sel[k]) => `<div><label for="rp-${k}">${l}</label><select id="rp-${k}" data-k="${k}">${opts.map(([v, n]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
   let h = '';
   if (sel.t === 'sup') {
-    h = `<h3>หัวจ่ายลม</h3><div class="g">${selF('mode', 'ชนิด', [['down', 'ลงตรง (HEPA / laminar)'], ['4way', 'กระจาย 4 ทาง (ceiling diffuser)']])}
+    const k = kindOf(sel), T = TYPES[k], inf = supInfo(sel);
+    const sizeF = T.slot ? inp('len', 'ความยาว m') + selF('ns', 'จำนวนช่อง (slot)', [1, 2, 3, 4].map(n => [n, n + ' ช่อง'])) + selF('ax', 'แนวยาวตาม', [['x', 'แกน X'], ['z', 'แกน Z']])
+      : selF('size', 'ขนาดหน้ากาก (มม.)', [...T.sizes.map(z => [z, z]), ['custom', 'กำหนดเอง']]);
+    const custom = !T.slot && sel.size === 'custom' ? (T.mount === 'wall' ? inp('w', 'กว้าง m') + inp('hg', 'สูง m') : inp('w', 'กว้าง (X) m') + inp('d', 'ยาว (Z) m')) : '';
+    const sides = T.blow ? [['x', 'ซ้าย −X'], ['X', 'ขวา +X'], ['z', 'บน −Z'], ['Z', 'ล่าง +Z']] : T.slot ? (sel.ax === 'z' ? [['x', 'ซ้าย −X'], ['X', 'ขวา +X']] : [['z', 'บน −Z'], ['Z', 'ล่าง +Z']]) : null;
+    h = `<h3>หัวจ่ายลม</h3><div class="g">${selF('kind', 'ประเภทหน้ากาก', Object.entries(TYPES).map(([v, t]) => [v, t.n]), k)}${sizeF}${custom}
+      ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง (กึ่งกลาง) m') : ''}
       ${selF('term', 'CFM มาจาก', [['', 'กรอกเอง'], ...terms().map(t => [t.id, 'หัว ' + t.name + ' จากระบบท่อ'])])}
       ${sel.term ? `<div><label>CFM (จากระบบท่อ)</label><input disabled value="${f1(supCfm(sel), 0)}"></div>` : inp('cfm', 'CFM')}
-      ${inp('w', 'กว้าง (แกน X) m')}${inp('d', 'ยาว (แกน Z) m')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
+      ${inp('ts', 'อุณหภูมิลมจ่าย °C', 'ใช้ค่าห้อง ' + f1(room().th.ts, 1))}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
+      ${sides ? `<label style="margin-top:8px">ทิศทางพ่นลม</label><div class="row">${sides.map(([c, n]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink);min-height:40px"><input type="checkbox" data-blow="${c}" ${(sel.blow || '').includes(c) ? 'checked' : ''} style="width:20px;min-height:20px">${n}</label>`).join('')}</div>` : ''}
+      <p class="note" style="font-size:14px">พื้นที่ลมผ่านจริง ${f1(inf.ak, 3)} m² · ความเร็วที่หน้ากาก <b class="${inf.warn ? 'lo' : ''}">${f1(inf.v0, 1)} m/s</b> · ระยะพุ่งถึง 0.5 m/s ≈ ${f1(inf.t50, 1)} m · ถึง 0.25 m/s ≈ ${f1(inf.t25, 1)} m${inf.warn ? ' · <b class="lo">ลมแรง อาจมีเสียงดัง ลองเพิ่มขนาด</b>' : ''}</p>`;
   } else if (sel.t === 'ret') {
-    h = `<h3>ช่องลมกลับ</h3><div class="g">${selF('pos', 'ตำแหน่ง', [['low', 'ผนัง ระดับต่ำ'], ['ceil', 'บนฝ้า']])}
-      ${inp('cfm', 'CFM (0 = แบ่งตามพื้นที่)')}${inp('w', sel.pos === 'low' ? 'ยาวตามผนัง m' : 'กว้าง (X) m')}
-      ${sel.pos === 'low' ? inp('hg', 'สูงช่อง m') : inp('d', 'ยาว (Z) m')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
+    const wall = sel.pos !== 'ceil';
+    h = `<h3>ช่องลมกลับ (Return grille)</h3><div class="g">${selF('pos', 'ตำแหน่ง', [['low', 'ผนัง ระดับต่ำ'], ['high', 'ผนัง ระดับสูง'], ['ceil', 'บนฝ้า']])}
+      ${selF('size', 'ขนาดหน้ากาก (มม.)', [...RSIZES.map(z => [z, z]), ['custom', 'กำหนดเอง']])}
+      ${sel.size === 'custom' ? inp('w', wall ? 'ยาวตามผนัง m' : 'กว้าง (X) m') + (wall ? inp('hg', 'สูง m') : inp('d', 'ยาว (Z) m')) : ''}
+      ${inp('cfm', 'CFM (0 = แบ่งตามพื้นที่)')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
   } else {
-    h = `<h3>สิ่งกีดขวาง</h3><div class="g">${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('h', 'สูง m')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
+    h = `<h3>สิ่งกีดขวาง / เครื่องจักร</h3><div class="g">${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('h', 'สูง m')}${inp('q', 'ความร้อนที่ปล่อย W')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
   }
   el.innerHTML = h + `<button class="del" id="rDel" style="margin-top:10px">ลบรายการนี้</button>`;
 }
 $('rProps').addEventListener('input', e => {
-  const k = e.target.dataset.k; if (!k || !sel) return;
-  sel[k] = e.target.tagName === 'SELECT' ? e.target.value : +e.target.value;
-  if (e.target.tagName === 'SELECT') props();
+  if (!sel) return;
+  if (e.target.dataset.blow !== undefined) { sel.blow = [...$('rProps').querySelectorAll('[data-blow]')].filter(c => c.checked).map(c => c.dataset.blow).join(''); if (!sel.blow) { e.target.checked = true; sel.blow = e.target.dataset.blow; } save(); draw(); props(); return; }
+  const k = e.target.dataset.k; if (!k) return;
+  const isSel = e.target.tagName === 'SELECT';
+  sel[k] = isSel ? (['ns'].includes(k) ? +e.target.value : e.target.value) : (k === 'ts' && e.target.value === '' ? '' : +e.target.value);
+  if (isSel || ['len', 'w', 'd', 'hg', 'cfm'].includes(k)) derive(sel, k);
+  if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
   save(); draw();
 });
 $('rProps').addEventListener('click', e => { if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
@@ -242,7 +303,12 @@ let worker = null;
 function runSim(quality) {
   return new Promise((ok, no) => {
     const r = room();
-    const items = r.items.map(it => Object.assign({}, it, it.t === 'sup' ? {cfm: supCfm(it)} : {}));
+    const items = r.items.map(it => {
+      if (it.t !== 'sup') return Object.assign({}, it);
+      const T = TYPES[kindOf(it)], inf = supInfo(it);
+      return {t: 'sup', x: +it.x, z: +it.z, w: +it.w, d: +it.d || +it.w, hg: +it.hg || 0.2, my: +it.my || Math.max(0.5, r.H - 0.4), mount: T.mount, down: !!T.down,
+        blow: T.down || T.mount === 'wall' ? '' : (T.blow || T.slot ? (it.blow || 'xXzZ') : 'xXzZ'), ak: inf.ak, vf: T.vf || 1, cfm: supCfm(it), ts: supTs(it)};
+    });
     if (worker) worker.terminate();
     worker = new Worker('sim.js');
     worker.onmessage = e => {
@@ -252,11 +318,11 @@ function runSim(quality) {
       else { ok(wrap(m, r)); worker.terminate(); worker = null; }
     };
     worker.onerror = e => { no(new Error('ตัวคำนวณทำงานไม่ได้: ' + (e.message || ''))); };
-    worker.postMessage({W: +r.W, L: +r.L, H: +r.H, items, quality});
+    worker.postMessage({W: +r.W, L: +r.L, H: +r.H, items, quality, th: r.th});
   });
 }
 function wrap(m, r) {
-  const {nx, ny, nz, hx, hy, hz, U, V: Vv, Wf: Wv, solid} = m, W = m.RW, L = m.RL, H = m.RH;
+  const {nx, ny, nz, hx, hy, hz, U, V: Vv, Wf: Wv, T: Tt, solid} = m, W = m.RW, L = m.RL, H = m.RH;
   const cl = (v, a, b) => v < a ? a : v > b ? b : v;
   function tri(A, ni, nj, nk, fi, fj, fk) {
     fi = cl(fi, 0, ni - 1); fj = cl(fj, 0, nj - 1); fk = cl(fk, 0, nk - 1);
@@ -271,30 +337,38 @@ function wrap(m, r) {
     out[2] = tri(Wv, nx, ny, nz + 1, x / hx - .5, y / hy - .5, z / hz);
   };
   const inSolid = (x, y, z) => { const i = Math.floor(x / hx), j = Math.floor(y / hy), k = Math.floor(z / hz); return i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && solid[i + nx * (j + ny * k)] === 1; };
-  return {r, W, L, H, hx, hy, hz, nx, ny, nz, vel, inSolid, sups: m.sups, Qs: m.Qs, met: m.met, time: m.time};
+  const temp = (x, y, z) => tri(Tt, nx, ny, nz, x / hx - .5, y / hy - .5, z / hz - .5);
+  return {r, W, L, H, hx, hy, hz, nx, ny, nz, vel, temp, inSolid, sups: m.sups, Qs: m.Qs, met: m.met, time: m.time};
 }
 
+const STR = 5;   // x,y,z,speed,temp
 function trace(F, all) {
   const lines = [], o = [0, 0, 0], m = [0, 0, 0], ds = 0.3 * Math.min(F.hx, F.hy, F.hz), maxLen = 3 * (F.W + F.L + F.H);
   const run = (x, y, z) => {
     const pts = [];
     for (let n = 0, len = 0; n < 3000 && len < maxLen; n++) {
       F.vel(x, y, z, o); const sp = Math.hypot(o[0], o[1], o[2]);
-      pts.push(x, y, z, sp);
+      pts.push(x, y, z, sp, F.temp(x, y, z));
       if (sp < 0.003) break;
       const k = ds / sp;
       F.vel(x + o[0] * k / 2, y + o[1] * k / 2, z + o[2] * k / 2, m); const s2 = Math.hypot(m[0], m[1], m[2]) || sp;
       x += m[0] * ds / s2; y += m[1] * ds / s2; z += m[2] * ds / s2; len += ds;
       if (x < 0 || y < 0 || z < 0 || x > F.W || y > F.H || z > F.L || F.inSolid(x, y, z)) break;
     }
-    if (pts.length >= 16) lines.push(pts);
+    if (pts.length >= 4 * STR) lines.push(pts);
   };
   for (const s of F.sups) {
+    if (s.mount === 'wall') {
+      const n = 4, e = Math.min(F.hx, F.hz) * 0.6;
+      for (let a = 0; a < n; a++) for (let b = 0; b < 3; b++) { const t = s.a0 + (s.a1 - s.a0) * (a + .5) / n, y = s.y0 + (s.y1 - s.y0) * (b + .5) / 3;
+        if (s.wl === 'x0') run(e, y, t); else if (s.wl === 'x1') run(F.W - e, y, t); else if (s.wl === 'z0') run(t, y, e); else run(t, y, F.L - e); }
+      continue;
+    }
     const w = s.x1 - s.x0, d = s.z1 - s.z0;
-    if (s.mode === '4way') {
-      const n = 5, y = F.H - F.hy * 0.5, e = Math.min(F.hx, F.hz) * 0.6;
+    if (!s.down) {
+      const n = 5, y = F.H - F.hy * 0.5, e = Math.min(F.hx, F.hz) * 0.6, b = s.blow || 'xXzZ';
       for (let a = 0; a < n; a++) { const fx = s.x0 + w * (a + .5) / n, fz = s.z0 + d * (a + .5) / n;
-        run(fx, y, s.z0 - e); run(fx, y, s.z1 + e); run(s.x0 - e, y, fz); run(s.x1 + e, y, fz); }
+        if (b.includes('z')) run(fx, y, s.z0 - e); if (b.includes('Z')) run(fx, y, s.z1 + e); if (b.includes('x')) run(s.x0 - e, y, fz); if (b.includes('X')) run(s.x1 + e, y, fz); }
     } else {
       const n = Math.max(3, Math.min(6, Math.round(Math.sqrt(w * d) * 7)));
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) run(s.x0 + w * (a + .5) / n, F.H - 0.02, s.z0 + d * (b + .5) / n);
@@ -310,46 +384,46 @@ let R3 = null, lastF = null;
 const cmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.1, 0.25, 0.9]], [0.3, [0, 0.75, 0.9]], [0.5, [0.1, 0.8, 0.25]], [0.72, [0.98, 0.85, 0.1]], [1, [0.9, 0.1, 0.08]]];
   for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
 
-function tubes(lines, vref, rad, cx, cz) {
+function tubes(lines, cf, rad, cx, cz) {
   // ท่อเส้นลม 5 เหลี่ยม สีตามความเร็ว
   const seg = 5, pos = [], col = [], idx = [];
   const T = new THREE.Vector3(), N1 = new THREE.Vector3(), N2 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0);
   for (const l of lines) {
-    const n = l.length / 4, stp = 2, pts = [];
+    const n = l.length / STR, stp = 2, pts = [];
     for (let i = 0; i < n; i += stp) pts.push(i); if (pts[pts.length - 1] !== n - 1) pts.push(n - 1);
     if (pts.length < 2) continue;
     const base = pos.length / 3;
     pts.forEach((i, q) => {
       const a = pts[Math.max(0, q - 1)], b = pts[Math.min(pts.length - 1, q + 1)];
-      T.set(l[b * 4] - l[a * 4], l[b * 4 + 1] - l[a * 4 + 1], l[b * 4 + 2] - l[a * 4 + 2]).normalize();
+      T.set(l[b * STR] - l[a * STR], l[b * STR + 1] - l[a * STR + 1], l[b * STR + 2] - l[a * STR + 2]).normalize();
       N1.crossVectors(T, Math.abs(T.y) > 0.9 ? ax : up).normalize(); N2.crossVectors(T, N1);
-      const c = cmap(l[i * 4 + 3] / vref);
+      const c = cf(l, i);
       for (let s = 0; s < seg; s++) { const th = s / seg * Math.PI * 2, cs = Math.cos(th) * rad, sn = Math.sin(th) * rad;
-        pos.push(l[i * 4] - cx + N1.x * cs + N2.x * sn, l[i * 4 + 1] + N1.y * cs + N2.y * sn, l[i * 4 + 2] - cz + N1.z * cs + N2.z * sn); col.push(c[0], c[1], c[2]); }
+        pos.push(l[i * STR] - cx + N1.x * cs + N2.x * sn, l[i * STR + 1] + N1.y * cs + N2.y * sn, l[i * STR + 2] - cz + N1.z * cs + N2.z * sn); col.push(c[0], c[1], c[2]); }
       if (q > 0) for (let s = 0; s < seg; s++) { const a0 = base + (q - 1) * seg + s, a1 = base + (q - 1) * seg + (s + 1) % seg, b0 = a0 + seg, b1 = a1 + seg; idx.push(a0, b0, a1, a1, b0, b1); }
     });
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors: true}));
 }
-function arrows(lines, vref, rad, cx, cz, every) {
+function arrows(lines, cf, rad, cx, cz, every) {
   const marks = [];
-  for (const l of lines) { const n = l.length / 4; let acc = 0;
-    for (let i = 1; i < n; i++) { acc += Math.hypot(l[i * 4] - l[i * 4 - 4], l[i * 4 + 1] - l[i * 4 - 3], l[i * 4 + 2] - l[i * 4 - 2]);
-      if (acc >= every || i === n - 1) { acc = 0; const a = Math.max(0, i - 2); marks.push([l[i * 4], l[i * 4 + 1], l[i * 4 + 2], l[i * 4] - l[a * 4], l[i * 4 + 1] - l[a * 4 + 1], l[i * 4 + 2] - l[a * 4 + 2], l[i * 4 + 3]]); } } }
+  for (const l of lines) { const n = l.length / STR; let acc = 0;
+    for (let i = 1; i < n; i++) { const o = i * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]);
+      if (acc >= every || i === n - 1) { acc = 0; const a = Math.max(0, i - 2) * STR; marks.push([l[o], l[o + 1], l[o + 2], l[o] - l[a], l[o + 1] - l[a + 1], l[o + 2] - l[a + 2], cf(l, i)]); } } }
   const cone = new THREE.ConeGeometry(rad * 2.6, rad * 7, 8); cone.translate(0, rad * 2, 0);
-  const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial(), marks.length);
+  const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial(), Math.max(1, marks.length)); mesh.count = marks.length;
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), D = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(), Cc = new THREE.Color();
-  marks.forEach((k, i) => { D.set(k[3], k[4], k[5]).normalize(); Q.setFromUnitVectors(Y, D); P.set(k[0] - cx, k[1], k[2] - cz); M.compose(P, Q, S); mesh.setMatrixAt(i, M); const c = cmap(k[6] / vref); mesh.setColorAt(i, Cc.setRGB(c[0], c[1], c[2])); });
+  marks.forEach((k, i) => { D.set(k[3], k[4], k[5]).normalize(); Q.setFromUnitVectors(Y, D); P.set(k[0] - cx, k[1], k[2] - cz); M.compose(P, Q, S); mesh.setMatrixAt(i, M); mesh.setColorAt(i, Cc.setRGB(k[6][0], k[6][1], k[6][2])); });
   return mesh;
 }
-function sliceTex(F, y, vref) {
+function sliceTex(F, y) {
   const nx = F.nx * 2, nz = F.nz * 2, c = document.createElement('canvas'); c.width = nx; c.height = nz;
   const g = c.getContext('2d'), img = g.createImageData(nx, nz), o = [0, 0, 0];
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
     const x = (i + .5) / nx * F.W, z = (k + .5) / nz * F.L, q = (i + k * nx) * 4;
     if (F.inSolid(x, y, z)) { img.data[q] = img.data[q + 1] = img.data[q + 2] = 150; img.data[q + 3] = 255; continue; }
-    F.vel(x, y, z, o); const cc = cmap(Math.hypot(o[0], o[1], o[2]) / vref);
+    F.vel(x, y, z, o); const cc = R3.val(Math.hypot(o[0], o[1], o[2]), F.temp(x, y, z));
     img.data[q] = cc[0] * 255; img.data[q + 1] = cc[1] * 255; img.data[q + 2] = cc[2] * 255; img.data[q + 3] = 255;
   }
   g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; return t;
@@ -359,10 +433,9 @@ function updateSlice() {
   const on = $('rSlice').checked, y = +$('rSliceY').value; $('rSliceV').textContent = f1(y, 2) + ' ม.';
   R3.slice.visible = on; if (!on) return;
   if (R3.slice.material.map) R3.slice.material.map.dispose();
-  R3.slice.material.map = sliceTex(lastF, y, R3.vref); R3.slice.material.needsUpdate = true; R3.slice.position.y = y;
+  R3.slice.material.map = sliceTex(lastF, y); R3.slice.material.needsUpdate = true; R3.slice.position.y = y;
 }
-
-function show3d(F, lines) {
+function show3d(F, lines, keepCam) {
   if (typeof THREE === 'undefined') { $('rMsg').textContent = 'โหลดตัวแสดงผล 3D ไม่ได้ ตรวจอินเทอร์เน็ต'; return; }
   const box = $('v3'), Wd = box.clientWidth, Ht = Math.round(Math.min(620, Math.max(340, Wd * 0.8)));
   if (!R3) {
@@ -389,11 +462,13 @@ function show3d(F, lines) {
     if (orient === 'h') m.rotation.x = -Math.PI / 2; if (orient === 'x') m.rotation.y = Math.PI / 2; m.position.copy(P(x, y, z)); sc.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: col})); e.rotation.copy(m.rotation); e.position.copy(m.position); sc.add(e); return m; };
   for (const it of F.r.items) {
-    if (it.t === 'sup') { panel(it.x, F.H - 0.004, it.z, it.w, it.d, 0x1f5fbf, 'h');
-      if (it.mode === '4way') { const g = new THREE.BufferGeometry().setFromPoints([P(it.x - it.w / 2, F.H - 0.006, it.z - it.d / 2), P(it.x + it.w / 2, F.H - 0.006, it.z + it.d / 2), P(it.x + it.w / 2, F.H - 0.006, it.z - it.d / 2), P(it.x - it.w / 2, F.H - 0.006, it.z + it.d / 2)]); sc.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({color: 0x0d3a80}))); } }
+    if (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall') { const wl = nearestWall(it, F.r), hg = +it.hg || 0.2, y = +it.my || F.H - 0.4;
+      if (wl === 'x0' || wl === 'x1') panel(wl === 'x0' ? 0.004 : F.W - 0.004, y, it.z, it.w, hg, 0x1f5fbf, 'x'); else panel(it.x, y, wl === 'z0' ? 0.004 : F.L - 0.004, it.w, hg, 0x1f5fbf, 'z'); }
+    else if (it.t === 'sup') { panel(it.x, F.H - 0.004, it.z, it.w, it.d, 0x1f5fbf, 'h');
+      if (!TYPES[kindOf(it)].down) { const g = new THREE.BufferGeometry().setFromPoints([P(it.x - it.w / 2, F.H - 0.006, it.z - it.d / 2), P(it.x + it.w / 2, F.H - 0.006, it.z + it.d / 2), P(it.x + it.w / 2, F.H - 0.006, it.z - it.d / 2), P(it.x - it.w / 2, F.H - 0.006, it.z + it.d / 2)]); sc.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({color: 0x0d3a80}))); } }
     else if (it.t === 'ret') {
       if (it.pos === 'ceil') panel(it.x, F.H - 0.004, it.z, it.w, it.d, 0xd81f14, 'h');
-      else { const wl = nearestWall(it, F.r), hg = +it.hg || 0.3, y = 0.1 + hg / 2;
+      else { const wl = nearestWall(it, F.r), hg = +it.hg || 0.3, y = it.pos === 'high' ? F.H - 0.25 - hg / 2 : 0.1 + hg / 2;
         if (wl === 'x0' || wl === 'x1') panel(wl === 'x0' ? 0.004 : F.W - 0.004, y, it.z, it.w, hg, 0xd81f14, 'x');
         else panel(it.x, y, wl === 'z0' ? 0.004 : F.L - 0.004, it.w, hg, 0xd81f14, 'z'); }
     } else {
@@ -402,34 +477,38 @@ function show3d(F, lines) {
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x5a646d})); e.position.copy(mesh.position); sc.add(e);
     }
   }
-  const sp = []; lines.forEach(l => { for (let i = 3; i < l.length; i += 4) sp.push(l[i]); }); sp.sort((a, b) => a - b);
-  const vref = Math.max(0.05, sp[Math.floor(sp.length * 0.97)] || 0.5); R3.vref = vref;
+  const sp = []; lines.forEach(l => { for (let i = 3; i < l.length; i += STR) sp.push(l[i]); }); sp.sort((a, b) => a - b);
+  const vref = Math.max(0.05, sp[Math.floor(sp.length * 0.97)] || 0.5), mt = F.met;
+  const tlo = Math.min(mt.tsup, mt.tmin), thi = Math.max(tlo + 1, mt.tmax, mt.tret), tm = $('rColor').value === 't';
+  R3.val = (v, t) => tm ? cmap((t - tlo) / (thi - tlo)) : cmap(v / vref);
+  const cf = (l, i) => R3.val(l[i * STR + 3], l[i * STR + 4]);
   const rad = D * 0.0035;
-  sc.add(tubes(lines, vref, rad, cx, cz));
-  sc.add(arrows(lines, vref, rad, cx, cz, Math.max(1, D * 0.18)));
+  sc.add(tubes(lines, cf, rad, cx, cz));
+  sc.add(arrows(lines, cf, rad, cx, cz, Math.max(1, D * 0.18)));
   // ระนาบความเร็ว
   const sl = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshBasicMaterial({transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false}));
   sl.rotation.x = -Math.PI / 2; sl.position.y = 1.1; sl.visible = false; sc.add(sl); R3.slice = sl;
   // อนุภาค
   const per = 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
-  lines.forEach(l => { for (let q = 0; q < per; q++) st.push({l, i: Math.random() * (l.length / 4)}); });
+  lines.forEach(l => { for (let q = 0; q < per; q++) st.push({l, i: Math.random() * (l.length / STR)}); });
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
   sc.add(new THREE.Points(pg, new THREE.PointsMaterial({size: rad * 5, vertexColors: true})));
-  R3.parts = {st, pp, pc, pg, cx, cz, vref, ds: 0.3 * Math.min(F.hx, F.hy, F.hz)};
+  R3.parts = {st, pp, pc, pg, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz)};
+  const mk = new THREE.Mesh(new THREE.SphereGeometry(rad * 4, 16, 12), new THREE.MeshBasicMaterial({color: 0x111111})); mk.visible = false; sc.add(mk); R3.mark = mk; R3.floor = floor; R3.F = F; R3.lines = lines;
   R3.scene = sc;
   const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = new THREE.Vector3(1, 0.85, 1.15).normalize().multiplyScalar(dist);
-  R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update();
+  if (!keepCam) { R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update(); }
   $('rSliceY').max = (F.H - 0.05).toFixed(2); stepParts(true); updateSlice();
-  $('rLeg').innerHTML = `<span>0</span><i></i><span>${f1(vref, 2)} m/s</span>`;
+  $('rLeg').innerHTML = tm ? `<span>${f1(tlo, 1)} °C</span><i></i><span>${f1(thi, 1)} °C</span>` : `<span>0</span><i></i><span>${f1(vref, 2)} m/s</span>`;
 }
 let last = performance.now();
 function stepParts(init) {
   const P = R3.parts, now = performance.now(), dt = init ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
   P.st.forEach((s, n) => {
-    const l = s.l, cnt = l.length / 4; let i = Math.floor(s.i);
-    s.i += Math.max(0.2, l[i * 4 + 3] * dt * 2.5 / P.ds) * (init ? 0 : 1);
+    const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
+    s.i += Math.max(0.2, l[i * STR + 3] * dt * 2.5 / P.ds) * (init ? 0 : 1);
     if (s.i >= cnt - 1) s.i = 0; i = Math.floor(s.i);
-    P.pp[n * 3] = l[i * 4] - P.cx; P.pp[n * 3 + 1] = l[i * 4 + 1]; P.pp[n * 3 + 2] = l[i * 4 + 2] - P.cz;
+    P.pp[n * 3] = l[i * STR] - P.cx; P.pp[n * 3 + 1] = l[i * STR + 1]; P.pp[n * 3 + 2] = l[i * STR + 2] - P.cz;
     P.pc[n * 3] = P.pc[n * 3 + 1] = P.pc[n * 3 + 2] = 1;
   });
   P.pg.attributes.position.needsUpdate = true; P.pg.attributes.color.needsUpdate = true;
@@ -443,6 +522,13 @@ $('rRun').addEventListener('click', async () => {
     const lines = trace(F, $('rAll').checked);
     show3d(F, lines);
     const m = F.met;
+    const ok = m.load <= m.cap;
+    $('rTmp').innerHTML = [
+      [f1(m.tocc, 1) + ' °C', 'อุณหภูมิเฉลี่ยโซนคน 0.1–1.8 ม.'], [`${f1(m.tmin, 1)}–${f1(m.tmax, 1)} °C`, 'ต่ำสุด–สูงสุดในโซนคน'],
+      [f1(m.tret, 1) + ' °C', 'อุณหภูมิลมกลับ'], [f1(m.grad, 1) + ' °C', 'ความต่างระดับศีรษะ 1.1 ม. กับพื้น' + (m.grad > 3 ? ' (เกิน 3 °C)' : '')],
+      [f1(m.load, 0) + ' W', 'ความร้อนรวมในห้อง'], [f1(m.cap, 0) + ' W', `ทำความเย็นได้ (sensible) ที่ห้อง ${f1(m.tset, 0)} °C`]
+    ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('') +
+      `<p style="grid-column:1/-1;margin:0;font-weight:600" class="${ok ? '' : 'lo'}">${ok ? `ลมพอสำหรับความร้อนนี้ ห้องเฉลี่ยราว ${f1(m.tmix, 1)} °C ตามสมดุลพลังงาน` : `ลมไม่พอ ห้องจะอุ่นกว่า ${f1(m.tset, 0)} °C (เฉลี่ยราว ${f1(m.tmix, 1)} °C) เพิ่ม CFM หรือลดอุณหภูมิลมจ่าย`}</p>`;
     $('rMet').innerHTML = [
       [f1(F.Qs / CFM, 0) + ' CFM', 'ลมจ่ายรวม'], [f1(m.ach, 1), 'อัตราเปลี่ยนอากาศ ACH (ครั้ง/ชม.)'],
       [f1(m.mean, 2) + ' m/s', 'ความเร็วเฉลี่ยโซนคน 0.1–1.8 ม.'], [f1(m.still * 100, 0) + '%', 'โซนคนที่ลมนิ่ง < 0.05 m/s'],
@@ -453,6 +539,20 @@ $('rRun').addEventListener('click', async () => {
   $('rRun').disabled = false;
 });
 $('rSlice').addEventListener('change', updateSlice);
+$('rColor').addEventListener('change', () => { if (R3 && R3.F) { show3d(R3.F, R3.lines, true); } });
+if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
+  $('v3').addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  $('v3').addEventListener('pointerup', e => {
+    if (!down || !R3 || !R3.F || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+    const b = R3.renderer.domElement.getBoundingClientRect(); v2.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
+    ray.setFromCamera(v2, R3.cam);
+    const tg = R3.slice.visible ? [R3.slice] : [R3.floor], hit = ray.intersectObjects(tg)[0]; if (!hit) return;
+    const F = R3.F, x = hit.point.x + F.W / 2, z = hit.point.z + F.L / 2, y = R3.slice.visible ? R3.slice.position.y : 1.1, o = [0, 0, 0];
+    if (F.inSolid(x, y, z)) { $('rProbe').textContent = 'จุดนี้อยู่ในสิ่งกีดขวาง'; return; }
+    F.vel(x, y, z, o); R3.mark.position.set(hit.point.x, y, hit.point.z); R3.mark.visible = true;
+    $('rProbe').innerHTML = `จุด X ${f1(x, 1)} · Z ${f1(z, 1)} · สูง ${f1(y, 2)} ม. → <b>${f1(F.temp(x, y, z), 1)} °C</b> · ลม <b>${f1(Math.hypot(o[0], o[1], o[2]), 2)} m/s</b>`;
+  });
+}
 $('rSliceY').addEventListener('input', updateSlice);
 $('rClear').addEventListener('click', () => { const r = room(); if ($('rClear').dataset.sure !== '1') { $('rClear').dataset.sure = '1'; $('rClear').textContent = 'กดอีกครั้งเพื่อล้าง'; return; } $('rClear').dataset.sure = ''; $('rClear').textContent = 'ล้างผังทั้งหมด'; r.items = []; sel = null; props(); save(); draw(); });
 $('rPause').addEventListener('click', () => { if (R3) { R3.paused = !R3.paused; $('rPause').textContent = R3.paused ? 'เล่นอนุภาค' : 'หยุดอนุภาค'; } });

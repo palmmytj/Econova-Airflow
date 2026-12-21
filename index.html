@@ -210,8 +210,8 @@ td.warn{color:var(--red);font-weight:600}
 #v3 canvas{display:block;touch-action:none}
 #rLeg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin-top:8px}
 #rLeg i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#1a40e6,#00bfe6,#1acc40,#fad91a,#e61a14)}
-#rMet{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px}
-#rMet b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}#rMet span{font-size:13px;color:var(--mut)}
+#rMet,.met{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px}
+#rMet b,.met b{display:block;font:700 22px/1.2 "Inter Tight",sans-serif}#rMet span,.met span{font-size:13px;color:var(--mut)}
 </style>
 <section class="wrap sec" id="room3d">
   <h2>จำลองลมในห้อง 3D</h2>
@@ -222,6 +222,16 @@ td.warn{color:var(--red);font-weight:600}
       <div><label for="rL">ยาว (Z) m</label><input id="rL" type="number" inputmode="decimal" step="any"></div>
       <div><label for="rH">สูงฝ้า m</label><input id="rH" type="number" inputmode="decimal" step="any"></div>
     </div>
+    <details style="margin-top:8px" open><summary>อุณหภูมิและความร้อนในห้อง</summary>
+      <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+        <div><label for="rTs">อุณหภูมิลมจ่าย °C</label><input id="rTs" type="number" inputmode="decimal" step="any"></div>
+        <div><label for="rTset">อุณหภูมิห้องที่ต้องการ °C</label><input id="rTset" type="number" inputmode="decimal" step="any"></div>
+        <div><label for="rPeople">จำนวนคน</label><input id="rPeople" type="number" inputmode="numeric" step="1"></div>
+        <div><label for="rLight">ไฟแสงสว่าง W/m²</label><input id="rLight" type="number" inputmode="decimal" step="any"></div>
+        <div><label for="rEnv">ความร้อนผ่านผนัง/หลังคา/กระจก W</label><input id="rEnv" type="number" inputmode="decimal" step="any"></div>
+      </div>
+      <p class="note">คนละ 75 W (ความร้อนสัมผัส) · ความร้อนเครื่องจักรใส่ที่สิ่งกีดขวางแต่ละชิ้น · ไม่ได้คิดความชื้น (latent)</p>
+    </details>
     <div class="tools">
       <label class="file">อัปโหลด PDF<input id="rPdf" type="file" accept="application/pdf"></label>
       <select id="rPage" hidden style="width:auto;min-height:40px" aria-label="หน้าของ PDF"></select>
@@ -246,12 +256,15 @@ td.warn{color:var(--red);font-weight:600}
   </div>
   <div class="pn" style="margin-top:12px">
     <div id="v3"></div>
+    <div class="row" style="margin-top:8px"><label for="rColor" style="flex:none;margin:0">สีเส้นลมและระนาบ</label><select id="rColor" style="width:auto;flex:1 1 160px"><option value="v">ความเร็วลม</option><option value="t">อุณหภูมิ</option></select></div>
     <div id="rLeg"></div>
     <div class="row" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px;flex:none"><input type="checkbox" id="rSlice" style="width:22px;min-height:22px"> ระนาบสีความเร็วที่ความสูง</label>
       <input type="range" id="rSliceY" min="0.1" max="2.9" step="0.05" value="1.1" style="flex:1 1 140px;min-height:auto;padding:0" aria-label="ความสูงของระนาบ"><b id="rSliceV" style="font-size:14px">1.10 ม.</b></div>
     <div class="row" style="margin-top:8px"><button id="rPause">หยุดอนุภาค</button><span id="rMsg" style="font-size:14px;color:var(--mut)">กด "จำลอง 3D" เพื่อดูเส้นลม</span></div>
-    <div id="rMet"></div>
-    <p class="note">ผล 3D คำนวณการไหลจริงตามเวลา (สมการ Navier–Stokes แบบกริดหยาบ + ความหนืดปั่นป่วนคงที่) แล้วเฉลี่ยช่วงที่ลมคงตัว ไม่รวมความร้อนและแรงลอยตัว และกริดหยาบกว่าโปรแกรม CFD เชิงพาณิชย์ ใช้ดูทิศทางลม จุดอับลม และเปรียบเทียบตำแหน่งหัวจ่ายได้ดี แต่ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
+    <p id="rProbe" style="font-size:15px;margin:8px 0 0">แตะบนพื้นหรือบนระนาบสีในภาพ 3D เพื่ออ่านอุณหภูมิและความเร็วลมที่จุดนั้น</p>
+    <h3 style="font-size:17px;margin-top:14px">อุณหภูมิ</h3><div id="rTmp" class="met"></div>
+    <h3 style="font-size:17px;margin-top:14px">การกระจายลม</h3><div id="rMet"></div>
+    <p class="note">ผล 3D คำนวณการไหลและอุณหภูมิตามเวลา (Navier–Stokes แบบกริดหยาบ + ความหนืดปั่นป่วนคงที่ + แรงลอยตัวของอากาศร้อน) แล้วเฉลี่ยช่วงที่คงตัว ผนังถือว่าไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก ระยะพุ่งของหน้ากากเป็นค่าประมาณจากสูตรทั่วไป ควรเทียบกับแคตตาล็อกผู้ผลิต และกริดหยาบกว่าโปรแกรม CFD เชิงพาณิชย์ ใช้ดูทิศทางลม จุดอับลม และเปรียบเทียบตำแหน่งหัวจ่ายได้ดี แต่ไม่ใช้แทน CFD สำหรับรับรองห้องสะอาด</p>
   </div>
 </section>
 
