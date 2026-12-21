@@ -894,7 +894,7 @@ function stepParts(init) {
   P.pg.attributes.position.needsUpdate = true; P.pg.attributes.color.needsUpdate = true;
 }
 
-$('rRun').addEventListener('click', async () => {
+async function doRun(quiet) {
   $('rMsg').textContent = 'กำลังเตรียมการคำนวณ…'; $('rMsg2').textContent = 'กำลังคำนวณ… ผลจะแสดงในกรอบด้านล่าง'; $('rMsg2').className = 'note'; $('rRun').disabled = true;
   const t0 = performance.now();
   try {
@@ -926,10 +926,63 @@ $('rRun').addEventListener('click', async () => {
       [f1(m.draft * 100, 0) + '%', 'โซนคนที่ลมแรง > 0.25 m/s (เสี่ยงรู้สึกลมโกรก)'], [`${F.nx}×${F.ny}×${F.nz}`, 'จำนวนช่องคำนวณ']
     ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
     $('rMsg').textContent = `คำนวณเสร็จใน ${f1((performance.now() - t0) / 1000, 1)} วินาที (จำลองเวลาจริง ${f1(F.time, 0)} วินาที) · ลากเพื่อหมุน บีบเพื่อซูม`;
-    $('rMsg2').textContent = 'เสร็จแล้ว เลื่อนลงดูผล 3D'; $('v3').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center'});
-  } catch (err) { const m = err.message || String(err); $('rMsg').textContent = m; $('rMsg2').textContent = '⚠ ' + m; $('rMsg2').className = 'lo'; console.error(err); }
-  $('rRun').disabled = false;
-});
+    if (!quiet) { $('rMsg2').textContent = 'เสร็จแล้ว เลื่อนลงดูผล 3D'; $('v3').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center'}); }
+    $('rRun').disabled = false; return F;
+  } catch (err) { const m = err.message || String(err); $('rMsg').textContent = m; $('rMsg2').textContent = '⚠ ' + m; $('rMsg2').className = 'lo'; console.error(err); $('rRun').disabled = false; if (quiet) throw err; }
+}
+$('rRun').addEventListener('click', () => doRun());
+
+// ---------- ปรับแก้อัตโนมัติ ----------
+// เป้าหมาย: อุณหภูมิโซนคน ≈ อุณหภูมิที่ต้องการ, ลมไม่แรงจนมีเสียง, ใช้ลมไม่เกินจำเป็น
+async function autoTune() {
+  const r = room(), RHO = 1.2, CP = 1005, tset = +r.th.tset || 25, log = [], btn = $('rAuto');
+  const sups = () => r.items.filter(i => i.t === 'sup' && supCfm(i) > 0);
+  if (!sups().length) { $('rMsg2').textContent = 'ยังไม่มีหัวจ่ายในห้อง'; $('rMsg2').className = 'lo'; return; }
+  const h0 = hist.length, s0 = snapNow();
+  btn.disabled = true; const st = msg => { $('rMsg2').textContent = msg; $('rMsg2').className = 'note'; };
+  try {
+    st('ปรับแก้อัตโนมัติ: คำนวณสภาพปัจจุบัน…');
+    let F = await doRun(true); const before = {tocc: F.met.tocc, pmv: F.cmf.pmv, adpi: F.cmf.adpi, ppd: F.cmf.ppd, cfm: F.Qs / CFM, ts: +r.th.ts};
+    // 1) สมดุลพลังงาน: หาอุณหภูมิลมจ่าย หรือปริมาณลมที่ต้องใช้
+    const load = F.met.load, Qs = F.Qs;
+    let ts = tset - load / (RHO * CP * Qs) - 0.5, f = 1;
+    const free = sups().filter(i => !i.term);
+    if (ts < 12.5) { ts = 13; f = load / (RHO * CP * Qs * (tset - 0.5 - ts)); }
+    else if (ts > 18.5) { ts = 17; f = Math.max(0.35, load / (RHO * CP * Qs * (tset - 0.5 - ts))); }
+    if (Math.abs(f - 1) > 0.03 && free.length) { const fixedQ = sups().filter(i => i.term).reduce((a, i) => a + supCfm(i), 0), totQ = Qs / CFM, need = totQ * f - fixedQ, curFree = free.reduce((a, i) => a + +i.cfm, 0);
+      const k = Math.max(0.3, need / Math.max(1, curFree)); free.forEach(i => { i.cfm = Math.round(i.cfm * k / 5) * 5; });
+      log.push(`ปรับลมจ่ายหัวที่กรอกเอง ×${f1(k, 2)} (รวม ${f1(before.cfm, 0)} → ${f1(free.reduce((a, i) => a + +i.cfm, 0) + fixedQ, 0)} CFM)`); }
+    else if (Math.abs(f - 1) > 0.03) log.push('หัวจ่ายทุกหัวผูกกับระบบท่อ จึงไม่ปรับ CFM ให้ (ปรับที่ระบบท่อแทน)');
+    r.th.ts = Math.round(ts * 2) / 2; r.items.forEach(i => { if (i.t === 'sup') i.ts = ''; });
+    if (r.th.ts !== before.ts) log.push(`ตั้งอุณหภูมิลมจ่ายจากสมดุลพลังงาน ${f1(before.ts, 1)} → ${f1(r.th.ts, 1)} °C`);
+    // 2) ขนาดหน้ากากให้ลมไม่แรงจนมีเสียง
+    let rs = 0; for (const it of sups()) { const sg = suggestSize(it); if (sg && sg !== it.size && TYPES[kindOf(it)].sizes) { it.size = sg; derive(it, 'size'); rs++; } }
+    if (rs) log.push(`เปลี่ยนขนาดหน้ากาก ${rs} หัว ให้ความเร็วลมเหมาะสม`);
+    syncRoom(); save(); draw(); props();
+    // 3) จำลองซ้ำแล้วแก้อุณหภูมิลมจ่ายจากผลจริง
+    for (let it = 1; it <= 3; it++) {
+      st(`ปรับแก้อัตโนมัติ: จำลองรอบที่ ${it}…`);
+      F = await doRun(true); const err = tset - F.met.tocc;
+      if (Math.abs(err) <= 0.4) break;
+      const nts = Math.min(19, Math.max(12, r.th.ts + 0.85 * err)); if (Math.abs(nts - r.th.ts) < 0.25) break;
+      r.th.ts = Math.round(nts * 2) / 2; syncRoom(); save(); log.push(`รอบ ${it}: โซนคนได้ ${f1(F.met.tocc, 1)} °C → ปรับลมจ่ายเป็น ${f1(r.th.ts, 1)} °C`);
+    }
+    const a = F.cmf, ok = Math.abs(tset - F.met.tocc) <= 0.6;
+    const tips = [];
+    if (a.drBad > 0.2) tips.push('ยังมีลมโกรกบางจุด ลองย้ายหัวจ่ายออกจากตำแหน่งที่คนนั่ง หรือใช้หน้ากากแบบ swirl/perforated');
+    if (a.adpi < 0.7) tips.push('ADPI ยังต่ำ ลองกระจายหัวจ่ายให้ทั่วห้องมากขึ้น');
+    if (a.eff < 0.4) tips.push('อากาศหมุนวนไม่ทั่ว ลองย้ายช่องลมกลับให้ห่างจากหัวจ่าย');
+    $('rAutoLog').innerHTML = `<b>${ok ? 'ปรับเสร็จ ห้องใกล้อุณหภูมิที่ต้องการแล้ว' : 'ปรับได้ใกล้ที่สุดเท่าที่ทำได้'}</b><table class="stack"><thead><tr><th>ค่า</th><th>ก่อน</th><th>หลัง</th></tr></thead><tbody>${[
+      ['อุณหภูมิโซนคน', f1(before.tocc, 1) + ' °C', f1(F.met.tocc, 1) + ' °C'], ['PMV', f1(before.pmv, 2), f1(a.pmv, 2)], ['PPD', f1(before.ppd, 0) + '%', f1(a.ppd, 0) + '%'],
+      ['ADPI', f1(before.adpi * 100, 0) + '%', f1(a.adpi * 100, 0) + '%'], ['ลมจ่ายรวม', f1(before.cfm, 0) + ' CFM', f1(F.Qs / CFM, 0) + ' CFM'], ['อุณหภูมิลมจ่าย', f1(before.ts, 1) + ' °C', f1(r.th.ts, 1) + ' °C']
+    ].map(row => `<tr><td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td></tr>`).join('')}</tbody></table>
+      <ul>${log.map(l => `<li>${esc(l)}</li>`).join('')}${tips.map(t => `<li><b>คำแนะนำ:</b> ${esc(t)}</li>`).join('')}</ul><p class="note">ไม่พอใจผล กด "↶ ย้อน" เพื่อกลับค่าเดิมได้</p>`;
+    $('rAutoLog').hidden = false; st('ปรับแก้อัตโนมัติเสร็จแล้ว ดูสรุปด้านล่างปุ่ม'); $('rAutoLog').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center'});
+  } catch (e) { $('rMsg2').textContent = '⚠ ' + (e.message || e); $('rMsg2').className = 'lo'; }
+  if (snapNow() !== s0) { hist.length = h0; hist.push(s0); fut = []; lastSnap = snapNow(); undoUI(); }
+  btn.disabled = false;
+}
+$('rAuto').addEventListener('click', autoTune);
 $('rSlice').addEventListener('change', updateSlice);
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (R3 && R3.F) setView(b.dataset.view); else { document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (R3) R3.mode = b.dataset.view; else pendingView = b.dataset.view; } }));
 $('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });
