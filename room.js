@@ -259,6 +259,7 @@ function draw() {
   if (teach) { ctx.strokeStyle = '#d98a00'; ctx.lineWidth = 3; ctx.strokeRect(sx(teach.x0) - 3, sz(teach.z0) - 3, teach.w * view.s + 6, teach.d * view.s + 6); }
   if (detected) { ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
     for (const o of detected.items) { ctx.strokeStyle = COL[o.type]; ctx.strokeRect(sx(o.x - o.w / 2), sz(o.z - o.d / 2), o.w * view.s, o.d * view.s); if (o.cfm) { ctx.fillStyle = COL[o.type]; ctx.font = '600 10px Inter, sans-serif'; ctx.fillText(o.cfm, sx(o.x + o.w / 2) + 2, sz(o.z)); } }
+    for (const d of detected.ducts || []) { const D2 = DK[d.dk] || DK.oth; ctx.strokeStyle = D2.c; ctx.globalAlpha = 0.8; ctx.lineWidth = Math.max(3, d.dw / 1000 * view.s); ctx.beginPath(); d.pts.forEach(([x, z], k) => k ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 2; }
     ctx.strokeStyle = '#d98a00'; for (const w of detected.walls) { ctx.beginPath(); ctx.moveTo(sx(w.x1), sz(w.z1)); ctx.lineTo(sx(w.x2), sz(w.z2)); ctx.stroke(); }
     ctx.setLineDash([]); }
   if (sel && tool === 'sel') for (const hd of handles(sel)) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1f5fbf'; ctx.lineWidth = 2; ctx.fillRect(sx(hd.x) - 6, sz(hd.z) - 6, 12, 12); ctx.strokeRect(sx(hd.x) - 6, sz(hd.z) - 6, 12, 12); }
@@ -491,6 +492,7 @@ $('rPreset').addEventListener('change', e => { const r = room(), k = e.target.va
 for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
 for (const k of ['W', 'L', 'H']) $('r' + k).addEventListener('input', e => { const v = +e.target.value; if (v > 0.5 && v < 200) { room()[k] = v; save(); draw(); } });
 $('rDuctDone').addEventListener('click', ductDone);
+$('rDuctCol').addEventListener('change', e => { e.target.dataset.v = e.target.value; const r = room(); if (r.pdf) r.pdf.dcol = e.target.value; if (!e.target.value && detected) detected.dcol = null; detectFromPdf(); });
 $('rDuctUndo').addEventListener('click', () => { if (ductPts && ductPts.length) { ductPts.pop(); ductBar(); draw(); } });
 $('rDuctCancel').addEventListener('click', () => { ductPts = null; ductBar(); setTool('sel'); });
 $('rLeak').addEventListener('change', e => { room().th.leak = e.target.value; save(); });
@@ -595,7 +597,7 @@ function props(onlyVals) {
     h = `<h3>ท่อลม</h3><div class="g">${selF('dk', 'ชนิดท่อ', Object.entries(DK).map(([v, t]) => [v, t.n]))}${sel.dk === 'oth' ? `<div><label for="rp-dname">ชื่อท่อ</label><input id="rp-dname" data-txt="name" maxlength="40" value="${esc(sel.name || '')}" placeholder="เช่น ท่อดูดฝุ่น"></div>` : ''}
       ${selF('shape', 'รูปทรง', [['rect', 'สี่เหลี่ยม'], ['round', 'กลม']], sel.shape || 'rect')}
       ${sel.shape === 'round' ? inp('dd', 'เส้นผ่านศูนย์กลาง มม.') : inp('dw', 'กว้าง มม.') + inp('dh', 'สูง มม.')}
-      ${inp('cfm', 'ลมในท่อ CFM')}${inp('elev', 'ระดับท้องท่อจากพื้น m')}</div>
+      ${inp('cfm', 'ลมในท่อ CFM')}${inp('elev', 'ระดับท้องท่อจากพื้น m')}</div>${sel.hEst ? '<p class="note lo" style="font-size:13px">ความสูงท่ออ่านจากแบบไม่ได้ ระบบใส่ค่าประมาณไว้ ตรวจกับป้ายขนาดในแบบแล้วแก้ช่อง "สูง มม."</p>' : ''}
       <p class="note" id="rDuctNote" style="font-size:14px">${ductNote(sel)}</p>
       <button id="rDuctFit">ใช้ขนาดแนะนำ</button>
       <button id="rDuctRev">กลับทิศทางลม</button>
@@ -610,6 +612,7 @@ function props(onlyVals) {
 $('rProps').addEventListener('input', e => {
   if (!sel) return;
   if (e.target.dataset.blow !== undefined) { sel.blow = [...$('rProps').querySelectorAll('[data-blow]')].filter(c => c.checked).map(c => c.dataset.blow).join(''); if (!sel.blow) { e.target.checked = true; sel.blow = e.target.dataset.blow; } save(); draw(); props(); return; }
+  if (sel && sel.t === 'duct' && e.target.dataset.k === 'dh') sel.hEst = 0;
   if (e.target.dataset.txt !== undefined) { sel[e.target.dataset.txt] = e.target.value.slice(0, 60); save(); draw(); return; }
   const k = e.target.dataset.k; if (!k) return;
   const isSel = e.target.tagName === 'SELECT';
@@ -687,15 +690,20 @@ async function extractVec() {
   const ol = await page.getOperatorList(), tc = await page.getTextContent();
   const toW = (x, y) => { const q = U.applyTransform([x, y], vp.transform); return [(q[0] - p.ox) / p.sc, (q[1] - p.oy) / p.sc]; };
   // เส้นสั้นกว่า ~0.5 pt บนกระดาษ (จุด/เส้นเสีย/ลายแรเงา) ไม่ใช้ในการอ่านแบบ ตัดทิ้งเพื่อลดหน่วยความจำบนมือถือ
-  const tiny = 0.5 * p.rs / p.sc, sg = (a, b, c, d) => { if (Math.abs(c - a) + Math.abs(d - b) > tiny) segs.push([a, b, c, d]); };
+  // เก็บสีเส้นของแต่ละเส้น (แยกท่อลมออกจากผนัง/เส้นสถาปัตย์ที่มักเป็นสีเทา)
+  const styles = [], sidOf = {}, sty = c => { const k = c.join(','); if (sidOf[k] == null) { sidOf[k] = styles.length; styles.push({k, c: c.slice(), n: 0, L: 0}); } return sidOf[k]; };
+  let sid = sty([0, 0, 0]);
+  const tiny = 0.5 * p.rs / p.sc, sg = (a, b, c, d) => { const L = Math.abs(c - a) + Math.abs(d - b); if (L > tiny) { segs.push([a, b, c, d, sid]); styles[sid].n++; styles[sid].L += L; } };
   const segs = [], rects = [], circles = []; let ctm = [1, 0, 0, 1, 0, 0]; const stack = [];
   const T = (x, y) => toW(...U.applyTransform([x, y], ctm));
   for (let i = 0; i < ol.fnArray.length; i++) {
     const fn = ol.fnArray[i], a = ol.argsArray[i];
-    if (fn === OPS.save) stack.push(ctm.slice()); else if (fn === OPS.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    if (fn === OPS.save) stack.push([ctm.slice(), sid]); else if (fn === OPS.restore) { const q = stack.pop(); if (q) [ctm, sid] = q; else ctm = [1, 0, 0, 1, 0, 0]; }
+    else if (fn === OPS.setStrokeRGBColor) sid = sty([a[0], a[1], a[2]].map(v => Math.round(+v)));
+    else if (fn === OPS.setStrokeGray) sid = sty([0, 0, 0].map(() => Math.round(+a[0] * (a[0] <= 1 ? 255 : 1))));
     else if (fn === OPS.transform) ctm = U.transform(ctm, a);
-    else if (fn === OPS.paintFormXObjectBegin) { stack.push(ctm.slice()); if (a && a[0]) ctm = U.transform(ctm, a[0]); }
-    else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+    else if (fn === OPS.paintFormXObjectBegin) { stack.push([ctm.slice(), sid]); if (a && a[0]) ctm = U.transform(ctm, a[0]); }
+    else if (fn === OPS.paintFormXObjectEnd) { const q = stack.pop(); if (q) [ctm, sid] = q; }
     else if (fn === OPS.constructPath) {
       const ops = a[0], co = a[1]; let k = 0, cur = null, start = null, poly = [], curv = [], nCurve = 0;
       const flush = () => {
@@ -725,7 +733,7 @@ async function extractVec() {
   const G = 0.5, grid = new Map();
   segs.forEach((s, i) => { const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L > 6) return; const gx = Math.floor((s[0] + s[2]) / 2 / G), gz = Math.floor((s[1] + s[3]) / 2 / G), k = gx + ',' + gz; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
   const near = (x0, z0, x1, z1) => { const out = []; for (let gx = Math.floor(x0 / G) - 1; gx <= Math.floor(x1 / G) + 1; gx++) for (let gz = Math.floor(z0 / G) - 1; gz <= Math.floor(z1 / G) + 1; gz++) { const L = grid.get(gx + ',' + gz); if (L) for (const i of L) out.push(segs[i]); } return out; };
-  return vecCache = {key, segs, rects, circles, texts, near, page: {x0: o.x, z0: o.z, x1: o.x + pw, z1: o.z + ph}};
+  return vecCache = {key, segs, rects, circles, texts, near, styles, page: {x0: o.x, z0: o.z, x1: o.x + pw, z1: o.z + ph}};
 }
 // ลายเส้นภายในกรอบ (normalize 0..1) ใช้จับคู่สัญลักษณ์
 function innerSegs(V, x0, z0, x1, z1) {
@@ -754,6 +762,104 @@ function matchSymbols(V, sym, area) {
     if (sym.shape === 'rect' && segMatch(sym.segs || [], innerSegs(V, x0, z0, x1, z1)) < 0.65) continue;
     if (!res.some(o => Math.hypot(o.x - cx, o.z - cz) < 0.08)) res.push({x: cx, z: cz, w, d}); }
   return res;
+}
+// ---------- อ่านแนวท่อลมจากแบบ (ท่อเขียนเป็นเส้นคู่ขนาน ระยะห่าง = ความกว้างท่อ) ----------
+const isGrey = c => Math.abs(c[0] - c[1]) < 14 && Math.abs(c[1] - c[2]) < 14;
+function ductRuns(V, sids, box, skip) {
+  const tol = 0.02, L = [];
+  for (const sg of V.segs) { if (sids && !sids.includes(sg[4])) continue; const hz = Math.abs(sg[1] - sg[3]) < tol, vt = Math.abs(sg[0] - sg[2]) < tol; if (hz === vt) continue;
+    const a = hz ? Math.min(sg[0], sg[2]) : Math.min(sg[1], sg[3]), b = hz ? Math.max(sg[0], sg[2]) : Math.max(sg[1], sg[3]); if (b - a < 0.015) continue;   // รวมเส้นประ (ท่อเหนือฝ้ามักเขียนเป็นเส้นประ)
+    const c = hz ? (sg[1] + sg[3]) / 2 : (sg[0] + sg[2]) / 2; if (box && (hz ? c < box.z0 || c > box.z1 || b < box.x0 || a > box.x1 : c < box.x0 || c > box.x1 || b < box.z0 || a > box.z1)) continue; L.push({h: hz ? 1 : 0, c, a, b}); }
+  L.sort((p, q) => p.h - q.h || p.c - q.c || p.a - q.a);
+  const M = []; for (const l of L) { let m = null; for (let n = M.length - 1; n >= 0 && n >= M.length - 6; n--) { const o = M[n]; if (o.h === l.h && Math.abs(o.c - l.c) < tol && l.a <= o.b + 0.9) { m = o; break; } } if (m) m.b = Math.max(m.b, l.b); else M.push(Object.assign({}, l)); }
+  const E = M.filter(l => l.b - l.a >= 0.8), runs = [];
+  for (const h of [1, 0]) { const G = E.filter(l => l.h === h).sort((p, q) => p.c - q.c), cand = [];
+    for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) { const A = G[i], B = G[j], sep = B.c - A.c; if (sep < 0.14) continue; if (sep > 2.4) break;
+      const a = Math.max(A.a, B.a), b = Math.min(A.b, B.b), ov = b - a; if (ov < 0.4 || ov < 0.55 * Math.min(A.b - A.a, B.b - B.a)) continue; cand.push({A, B, sep, a, b, q: ov / Math.max(A.b - A.a, B.b - B.a) + Math.min(0.3, ov / 20) - sep * 0.05}); }
+    // คู่ที่ดีที่สุดก่อน: เส้นสองข้างยาวเท่ากันตลอดแนว (ขอบท่อจริง) ดีกว่าเส้นสั้นที่บังเอิญขนาน
+    cand.sort((p, q) => q.q - p.q);
+    for (const cd of cand) { const used = l => (l.used || []).some(([u0, u1]) => Math.min(u1, cd.b) - Math.max(u0, cd.a) > 0.2); if (used(cd.A) || used(cd.B)) continue;
+      // ตาราง/ช่องตัวอักษร: มีเส้นขนานระยะเท่ากันต่อเป็นขั้นบันได (ไม่ใช่ท่อ)
+      const lad = l => G.some(o => o !== cd.A && o !== cd.B && Math.abs(Math.abs(o.c - l.c) - cd.sep) < 0.03 && Math.min(o.b, cd.b) - Math.max(o.a, cd.a) > 0.5 * (cd.b - cd.a) && (l === cd.A ? o.c < l.c : o.c > l.c));
+      if (lad(cd.A) || lad(cd.B)) continue;
+      // ถ้ามีเส้นขนานอีกเส้นอยู่ระหว่างกลางเกือบทั้งช่วง ไม่ใช่ท่อเดียว (ข้ามไป)
+      if (G.some(l => l !== cd.A && l !== cd.B && l.c > cd.A.c + 0.03 && l.c < cd.B.c - 0.03 && Math.min(l.b, cd.b) - Math.max(l.a, cd.a) > 0.8 * (cd.b - cd.a))) continue;
+      (cd.A.used = cd.A.used || []).push([cd.a, cd.b]); (cd.B.used = cd.B.used || []).push([cd.a, cd.b]); runs.push({h, c: (cd.A.c + cd.B.c) / 2, a: cd.a, b: cd.b, w: cd.sep}); } }
+  // ต่อช่วงท่อแนวเดียวกันที่ขาดเพราะป้าย/ข้อต่อ
+  runs.sort((p, q) => p.h - q.h || p.c - q.c || p.a - q.a); const R = [];
+  for (const u of runs) { const m = R.find(o => o.h === u.h && Math.abs(o.c - u.c) < 0.05 && Math.abs(o.w - u.w) < 0.06 && u.a <= o.b + Math.max(0.8, u.w * 1.5) && u.b >= o.a - 0.05); if (m) { m.a = Math.min(m.a, u.a); m.b = Math.max(m.b, u.b); } else R.push(Object.assign({}, u)); }
+  // เส้นคู่ที่จริง ๆ คือขอบของหน้ากาก/FFU ที่เรียงกัน (ไม่ใช่ท่อ): ขอบเส้นทับขอบหน้ากากเกิน 40% ของความยาว
+  const edgeCov = u => { let cov = 0; for (const o of skip || []) { const ow = o.w || 0.6, od = o.d || 0.6;
+      for (const e of [u.c - u.w / 2, u.c + u.w / 2]) { const oc = u.h ? [o.z - od / 2, o.z + od / 2] : [o.x - ow / 2, o.x + ow / 2]; if (!oc.some(v => Math.abs(v - e) < 0.06)) continue;
+        const lo = u.h ? o.x - ow / 2 : o.z - od / 2, hi = u.h ? o.x + ow / 2 : o.z + od / 2; cov += Math.max(0, Math.min(hi, u.b) - Math.max(lo, u.a)); } } return cov; };
+  return R.filter(u => u.b - u.a >= Math.max(1.0, 1.5 * u.w) && edgeCov(u) < 0.4 * (u.b - u.a) && !(skip || []).some(o => { const mx = u.h ? (u.a + u.b) / 2 : u.c, mz = u.h ? u.c : (u.a + u.b) / 2; return Math.abs(mx - o.x) < (o.w || 0.6) / 2 + 0.05 && Math.abs(mz - o.z) < (o.d || 0.6) / 2 + 0.05 && u.b - u.a < Math.max(o.w || 0.6, o.d || 0.6) + 0.3; }));
+}
+function ductChains(R) {
+  const end = (u, e) => u.h ? [e ? u.b : u.a, u.c] : [u.c, e ? u.b : u.a], links = [];
+  for (const A of R) if (A.h) for (const B of R) { if (B.h || Math.abs(A.w - B.w) > 0.06) continue; const X = [B.c, A.c], tA = B.w / 2 + 0.35, tB = A.w / 2 + 0.35;
+    const eA = Math.abs(X[0] - A.a) < tA ? 0 : Math.abs(X[0] - A.b) < tA ? 1 : -1, eB = Math.abs(X[1] - B.a) < tB ? 0 : Math.abs(X[1] - B.b) < tB ? 1 : -1; if (eA < 0 || eB < 0) continue;
+    links.push({A, eA, B, eB, X, d: Math.abs(X[0] - (eA ? A.b : A.a)) + Math.abs(X[1] - (eB ? B.b : B.a))}); }
+  links.sort((p, q) => p.d - q.d); const slot = new Map(), key = (u, e) => R.indexOf(u) * 2 + e;
+  for (const l of links) { const ka = key(l.A, l.eA), kb = key(l.B, l.eB); if (slot.has(ka) || slot.has(kb)) continue; slot.set(ka, {u: l.B, e: l.eB, X: l.X}); slot.set(kb, {u: l.A, e: l.eA, X: l.X}); }
+  const seen = new Set(), out = [];
+  const walk = (u, eIn) => { const pts = [end(u, eIn)]; let cur = u, e = eIn; seen.add(cur);
+    for (let g = 0; g < 200; g++) { const nx = slot.get(key(cur, 1 - e)); if (!nx || seen.has(nx.u)) { pts.push(end(cur, 1 - e)); break; } pts.push(nx.X); cur = nx.u; e = nx.e; seen.add(cur); }
+    return {pts, w: u.w}; };
+  for (const u of R) { if (seen.has(u)) continue; const f0 = !slot.has(key(u, 0)), f1 = !slot.has(key(u, 1)); if (f0 || f1) out.push(walk(u, f0 ? 0 : 1)); }
+  for (const u of R) if (!seen.has(u)) out.push(walk(u, 0));
+  return out;
+}
+// ท่อแยกที่ตัดผ่านท่อที่ใหญ่กว่า (ข้อต่อสามทาง): แยกเป็น 2 ช่วง ให้แต่ละช่วงไหลออกจากจุดต่อ
+function splitTees(ch) {
+  const out = []; let q = ch.slice();
+  while (q.length) { const c = q.shift(); let done = false;
+    for (let n = 1; n < c.pts.length && !done; n++) { const [a, b] = [c.pts[n - 1], c.pts[n]], hor = Math.abs(a[1] - b[1]) < 0.01;
+      for (const o of ch) { if (o === c || o.w < c.w - 0.06) continue;
+        for (let m = 1; m < o.pts.length; m++) { const [p1, p2] = [o.pts[m - 1], o.pts[m]], oh = Math.abs(p1[1] - p2[1]) < 0.01; if (oh === hor) continue;
+          const X = hor ? [p1[0], a[1]] : [a[0], p1[1]], along = hor ? X[0] : X[1], lo = Math.min(hor ? a[0] : a[1], hor ? b[0] : b[1]), hi = Math.max(hor ? a[0] : a[1], hor ? b[0] : b[1]);
+          const olo = Math.min(oh ? p1[0] : p1[1], oh ? p2[0] : p2[1]), ohi = Math.max(oh ? p1[0] : p1[1], oh ? p2[0] : p2[1]), oc = oh ? X[0] : X[1];
+          if (along > lo + c.w && along < hi - c.w && oc >= olo - o.w / 2 && oc <= ohi + o.w / 2) {
+            q.unshift({pts: [...c.pts.slice(0, n), X], w: c.w}, {pts: [X, ...c.pts.slice(n)], w: c.w}); done = true; break; } }
+        if (done) break; } }
+    if (!done) out.push(c); }
+  return out;
+}
+const segPt = (p, a, b) => segDist({x: p[0], z: p[1]}, {x1: a[0], z1: a[1], x2: b[0], z2: b[1]}).d;
+function detectDucts(V, r, terms, colKey) {
+  const box = {x0: -0.3, z0: -0.3, x1: r.W + 0.3, z1: r.L + 0.3}, st = V.styles || [];
+  let sids = null, used = null;
+  if (colKey) { sids = st.map((o, i) => o.k === colKey ? i : -1).filter(i => i >= 0); used = colKey; }
+  else { let best = null; const pool = st.map((o, i) => [o, i]).filter(([o]) => o.n >= 4 && !(o.c[0] > 240 && o.c[1] > 240 && o.c[2] > 240));
+    for (const [o, i] of pool) { const R = ductRuns(V, [i], box, terms), tot = R.reduce((a, u) => a + (u.b - u.a >= Math.max(1.5, 3 * u.w) ? u.b - u.a : 0), 0); if (!best || tot > best.tot) best = {tot, i, k: o.k}; }
+    if (best && best.tot > 1) { sids = [best.i]; used = best.k; } }
+  if (!sids) return {ducts: [], col: null};
+  const ch = splitTees(ductChains(ductRuns(V, sids, box, terms))), RXT = /(KEA|KE|SA|RA|OA|FA|EA)?\s*(\d{2,4})\s*[xX×*]\s*(\d{2,4})/;
+  const ducts = ch.map(c => { const W = Math.round(c.w * 1000 / 50) * 50, near = (p, t) => { for (let n = 1; n < c.pts.length; n++) if (segPt(p, c.pts[n - 1], c.pts[n]) < t) return true; return false; };
+    let dk = null, dh = 0;
+    for (const t of V.texts) { const m = t.s.toUpperCase().match(RXT); if (!m || !near([t.x, t.z], Math.max(1.5, c.w * 2))) continue; const a = +m[2], b = +m[3];
+      if (Math.abs(a - W) <= 80) dh = b; else if (Math.abs(b - W) <= 80) dh = a; else continue; if (m[1]) dk = {KEA: 'kea', KE: 'kea', SA: 'sa', RA: 'ra', OA: 'oa', FA: 'oa', EA: 'ea'}[m[1]]; break; }
+    const tm = terms.filter(o => near([o.x, o.z], c.w / 2 + 0.6)), vote = {sa: 0, ra: 0, ea: 0}; tm.forEach(o => vote[o.type === 'sup' ? 'sa' : o.type === 'ret' ? 'ra' : 'ea']++);
+    if (!dk) { const v = Object.entries(vote).sort((a, b) => b[1] - a[1])[0]; dk = v[1] ? v[0] : 'sa'; }
+    const tk = {sa: 'sup', ra: 'ret', ea: 'exh'}[dk], mine = tm.filter(o => o.type === tk), cfm = Math.round(mine.reduce((a, o) => a + (+o.cfm || 0), 0));
+    let pts = c.pts.map(p => [+p[0].toFixed(3), +p[1].toFixed(3)]);
+    // ทิศลม: ลมจ่ายไหลไปหาหน้ากาก, ลมกลับ/ดูดทิ้งไหลจากหน้ากากออกไป
+    const dEnd = q => Math.min(9, ...mine.map(o => Math.hypot(o.x - q[0], o.z - q[1]))); if (mine.length && dEnd(pts[0]) < dEnd(pts[pts.length - 1])) pts.reverse(); if (dk !== 'sa' && dk !== 'oa') pts.reverse();
+    // ปลายท่อที่อยู่ตรงหน้ากาก: ต่อเข้าจุดกึ่งกลางหน้ากากพอดี
+    for (const ei of [0, pts.length - 1]) { const q = pts[ei], o = mine.filter(o => Math.hypot(o.x - q[0], o.z - q[1]) < c.w / 2 + 0.6).sort((p1, p2) => Math.hypot(p1.x - q[0], p1.z - q[1]) - Math.hypot(p2.x - q[0], p2.z - q[1]))[0]; if (!o) continue;
+      const nb = pts[ei === 0 ? 1 : ei - 1], hor = Math.abs(nb[1] - q[1]) < 0.01; if (hor) q[0] = o.x; else q[1] = o.z; if (Math.hypot(o.x - q[0], o.z - q[1]) > 0.05) { if (ei === 0) pts.unshift([o.x, o.z]); else pts.push([o.x, o.z]); } }
+    return {dk, dw: W, dh: dh || Math.min(W, 400), hEst: !dh, cfm, pts}; }).filter(d => d.pts.length >= 2);
+  // ปลายท่อที่ใกล้จุดต่อของท่ออื่น: ต่อให้ชนจุดต่อพอดี (ตามแนวท่อ)
+  for (const d of ducts) for (const ei of [0, d.pts.length - 1]) { const q = d.pts[ei], nb = d.pts[ei ? ei - 1 : 1], hor = Math.abs(nb[1] - q[1]) < 0.01, t = d.dw / 2000 + 0.35;
+    for (const o of ducts) { if (o === d) continue; const e2 = [o.pts[0], o.pts[o.pts.length - 1]].find(p => Math.hypot(p[0] - q[0], p[1] - q[1]) < t && (hor ? Math.abs(p[1] - q[1]) < 0.05 : Math.abs(p[0] - q[0]) < 0.05)); if (e2) { if (hor) q[0] = e2[0]; else q[1] = e2[1]; break; } } }
+  // ท่อที่ไม่มีหน้ากากโดยตรง (ท่อหลัก): ลม = ผลรวมของท่อแยกที่ต่อเข้ามา และหันทิศให้ไหลไปหาท่อแยก
+  const onD = (q, d) => { for (let n = 1; n < d.pts.length; n++) if (segPt(q, d.pts[n - 1], d.pts[n]) < d.dw / 2000 + 0.4) return true; return false; };
+  for (let it = 0; it < 4; it++) for (const d of ducts) { if (d.cfm) continue; const br = ducts.filter(o => o !== d && o.dk === d.dk && o.cfm && (onD(o.pts[0], d) || onD(o.pts[o.pts.length - 1], d)));
+    if (!br.length) continue; d.cfm = br.reduce((a, o) => a + o.cfm, 0); const cp = br.map(o => onD(o.pts[0], d) ? o.pts[0] : o.pts[o.pts.length - 1]);
+    const far = q => cp.reduce((a, c) => a + Math.hypot(c[0] - q[0], c[1] - q[1]), 0); if ((far(d.pts[0]) < far(d.pts[d.pts.length - 1])) === (d.dk === 'sa' || d.dk === 'oa')) d.pts.reverse(); }
+  for (const d of ducts) { let P = d.pts.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.01), Q = [];
+    // ท่อเดินตามแนวแกนเสมอ: ช่วงที่เฉียงแทรกจุดเลี้ยวมุมฉาก
+    P.forEach((p, i) => { if (i && Math.abs(p[0] - P[i - 1][0]) > 0.01 && Math.abs(p[1] - P[i - 1][1]) > 0.01) Q.push([p[0], P[i - 1][1]]); Q.push(p); }); d.pts = Q; }
+  return {ducts, col: used};
 }
 async function detectFromPdf() {
   const r = room(), p = r.pdf;
@@ -784,30 +890,37 @@ async function detectFromPdf() {
   for (const c of cand) { if (out.some(o => Math.hypot(o.x - c.x, o.z - c.z) < Math.max(0.1, Math.min(c.w, c.d) * 0.4))) continue;
     const lab = readCfm(c), type = lab.type || (c.dg === 2 ? 'sup' : c.dg === 1 ? 'ret' : null); if (!type) continue; out.push({type, x: c.x, z: c.z, w: c.w, d: c.d, cfm: lab.cfm}); }
   // 3) ผนัง: เส้นคู่ขนานแนวแกน ห่างกัน 8–30 ซม. ยาว ≥ 0.8 ม.
-  const walls = [], ax = segs.map(sg => { const hz = Math.abs(sg[1] - sg[3]) < 0.02, vt = Math.abs(sg[0] - sg[2]) < 0.02; if (!hz && !vt) return null; const L = hz ? Math.abs(sg[2] - sg[0]) : Math.abs(sg[3] - sg[1]); if (L < 0.8) return null;
+  const prevCol = detected && detected.dcol, D = detectDucts(V, r, out.concat(r.items.filter(i => ['sup', 'ret', 'exh'].includes(i.t)).map(i => ({type: i.t, x: i.x, z: i.z, w: i.w, d: i.d, cfm: i.t === 'sup' ? supCfm(i) : +i.cfm || 0}))), $('rDuctCol').value || (r.pdf && r.pdf.dcol) || prevCol || null);
+  const dSid = (V.styles || []).findIndex(o => o.k === D.col);
+  const walls = [], ax = segs.map(sg => { if (dSid >= 0 && sg[4] === dSid) return null; const hz = Math.abs(sg[1] - sg[3]) < 0.02, vt = Math.abs(sg[0] - sg[2]) < 0.02; if (!hz && !vt) return null; const L = hz ? Math.abs(sg[2] - sg[0]) : Math.abs(sg[3] - sg[1]); if (L < 0.8) return null;
     return hz ? {h: 1, c: (sg[1] + sg[3]) / 2, a: Math.min(sg[0], sg[2]), b: Math.max(sg[0], sg[2])} : {h: 0, c: (sg[0] + sg[2]) / 2, a: Math.min(sg[1], sg[3]), b: Math.max(sg[1], sg[3])}; }).filter(Boolean);
   for (let i = 0; i < ax.length; i++) for (let j = i + 1; j < ax.length; j++) { const A = ax[i], B = ax[j]; if (A.h !== B.h) continue; const g = Math.abs(A.c - B.c); if (g < 0.08 || g > 0.3) continue;
     const a = Math.max(A.a, B.a), b = Math.min(A.b, B.b); if (b - a < 0.8) continue; const c = (A.c + B.c) / 2;
     const w = A.h ? {x1: a, z1: c, x2: b, z2: c, th: g} : {x1: c, z1: a, x2: c, z2: b, th: g};
     if (!inRoom((w.x1 + w.x2) / 2, (w.z1 + w.z2) / 2, -0.25)) continue;
     if (!walls.some(o => o.h === A.h && Math.abs((A.h ? o.z1 : o.x1) - c) < 0.15 && Math.min(A.h ? o.x2 : o.z2, b) - Math.max(A.h ? o.x1 : o.z1, a) > -0.1)) walls.push(Object.assign(w, {h: A.h})); }
-  detected = {items: out, walls};
+  detected = {items: out, walls, ducts: D.ducts, dcol: D.col};
+  const cs = (V.styles || []).filter(o => o.n >= 4).sort((a, b) => b.L - a.L).slice(0, 8);
+  $('rDuctCol').innerHTML = `<option value="">อัตโนมัติ${D.col ? ' (' + D.col + ')' : ''}</option>` + cs.map(o => `<option value="${esc(o.k)}"${o.k === ($('rDuctCol').dataset.v || '') ? ' selected' : ''}>สี RGB ${esc(o.k)}${isGrey(o.c) ? ' (เทา)' : ''}</option>`).join('');
+  $('rDuctColSw').style.background = D.col ? `rgb(${D.col})` : 'transparent';
   const n = k => out.filter(o => o.type === k).length, fromLib = out.filter(o => o.src).length;
-  $('rDetMsg').innerHTML = `พบ: หัวจ่าย <b>${n('sup')}</b> · ลมกลับ <b>${n('ret')}</b> · ลมดูดทิ้ง <b>${n('exh')}</b> · ผนัง <b>${walls.length}</b> (กรอบเส้นประบนผัง)${fromLib ? ` · จากคลังสัญลักษณ์ ${fromLib}` : ''} · มี CFM ${out.filter(o => o.cfm).length} จุด${out.some(o => o.cfm && o.cfmLab === false) ? ' (บางจุดใช้ค่า CFM ที่ตั้งไว้ในคลังสัญลักษณ์)' : ''}`;
-  $('rDetOpts').hidden = !(out.length || walls.length); draw();
+  $('rDetMsg').innerHTML = `พบ: หัวจ่าย <b>${n('sup')}</b> · ลมกลับ <b>${n('ret')}</b> · ลมดูดทิ้ง <b>${n('exh')}</b> · ท่อลม <b>${D.ducts.length}</b> แนว${D.ducts.some(d => d.hEst) ? ' (ความสูงท่อบางเส้นประมาณเอง เพราะอ่านป้ายขนาดไม่ได้)' : ''} · ผนัง <b>${walls.length}</b> (กรอบเส้นประบนผัง)${fromLib ? ` · จากคลังสัญลักษณ์ ${fromLib}` : ''} · มี CFM ${out.filter(o => o.cfm).length} จุด${out.some(o => o.cfm && o.cfmLab === false) ? ' (บางจุดใช้ค่า CFM ที่ตั้งไว้ในคลังสัญลักษณ์)' : ''}`;
+  $('rDetOpts').hidden = !(out.length || walls.length || D.ducts.length); draw();
 }
 function applyDetected() {
   if (!detected) return; const r = room(), want = k => $('rDet_' + k).checked; let n = 0;
   const near = (x, z, t) => r.items.some(i => i.t === t && Math.hypot(i.x - x, i.z - z) < 0.2);
   for (const o of detected.items) { if (!want(o.type) || near(o.x, o.z, o.type)) continue; n++;
     if (o.type === 'sup') { const kind = TYPES[o.kind] ? o.kind : o.round ? 'round' : 'sq', T = TYPES[kind];
-      const it = {id: nid('s'), t: 'sup', kind, size: 'custom', x: snap(o.x), z: snap(o.z), w: snap(o.w) || 0.6, d: snap(o.d) || 0.6, round: o.round ? 1 : 0, cfm: o.cfm || 300, blow: 'xXzZ', term: '', ts: ''};
+      const it = {id: nid('s'), t: 'sup', kind, size: 'custom', x: +o.x.toFixed(3), z: +o.z.toFixed(3), w: +o.w.toFixed(3) || 0.6, d: +o.d.toFixed(3) || 0.6, round: o.round ? 1 : 0, cfm: o.cfm || 300, blow: 'xXzZ', term: '', ts: ''};
       const mt = (T.sizes || []).find(z => { const p = parseSize(z); return Math.abs(p.w - o.w) < 0.06 && Math.abs(p.d - o.d) < 0.06; }); if (mt) { it.size = mt; derive(it, 'size'); }
       if (T.slot) { it.len = snap(Math.max(o.w, o.d)); it.ns = 2; it.ax = o.w >= o.d ? 'x' : 'z'; derive(it, 'len'); }
       if (T.mount === 'wall') { it.hg = 0.2; it.my = Math.max(0.5, r.H - 0.4); snapWall(it); }
       r.items.push(it); }
-    else r.items.push({id: nid(o.type[0]), t: o.type, rt: o.type === 'ret' ? 'egg' : 'grille', size: 'custom', x: snap(o.x), z: snap(o.z), w: snap(o.w) || 0.6, d: snap(o.d) || 0.6, hg: 0.3, pos: 'ceil', cfm: o.type === 'exh' ? (o.cfm || 200) : (o.cfm || 0)});
+    else r.items.push({id: nid(o.type[0]), t: o.type, rt: o.type === 'ret' ? 'egg' : 'grille', size: 'custom', x: +o.x.toFixed(3), z: +o.z.toFixed(3), w: +o.w.toFixed(3) || 0.6, d: +o.d.toFixed(3) || 0.6, hg: 0.3, pos: 'ceil', cfm: o.type === 'exh' ? (o.cfm || 200) : (o.cfm || 0)});
   }
+  if (want('duct')) for (const d of detected.ducts || []) { n++; const it = {id: nid('du'), t: 'duct', dk: d.dk, shape: 'rect', dw: d.dw, dh: d.dh, hEst: d.hEst ? 1 : 0, cfm: d.cfm || '', elev: +(r.H + 0.1).toFixed(2), name: '', pts: d.pts.map(p => p.slice())}; r.items.push(it); }
+  if (detected.dcol && r.pdf) r.pdf.dcol = $('rDuctCol').value || '';
   if (want('wall')) for (const w of detected.walls) { n++; r.items.push({id: nid('w'), t: 'wall', x1: snap(w.x1), z1: snap(w.z1), x2: snap(w.x2), z2: snap(w.z2), th: Math.max(0.08, Math.min(0.3, snap(w.th))), h: 0}); }
   detected = null; $('rDetOpts').hidden = true; save(); draw();
   $('rDetMsg').textContent = `เพิ่มลงผัง ${n} รายการแล้ว ตรวจและแก้ที่ผิดได้ (แตะเลือกแล้วแก้ หรือกด ↶ ย้อน เพื่อยกเลิกทั้งหมด)`;
@@ -829,7 +942,8 @@ async function autoRoom() {
     if (V.texts.filter(t => t.x > x0 && t.x < x1 && t.z > z0 && t.z < z1 && /(SCALE|DRAWN|CHECK|PROJECT|DWG|SHEET|มาตราส่วน)/i.test(t.s)).length) continue;
     if (!best || w * d > best.a) best = {x0, z0, x1, z1, a: w * d}; }
   if (!best) { // สำรอง: ขอบเขตของผนังเส้นคู่
-    const hz = V.segs.filter(s => Math.abs(s[1] - s[3]) < 0.02 && Math.abs(s[2] - s[0]) > 2), vt = V.segs.filter(s => Math.abs(s[0] - s[2]) < 0.02 && Math.abs(s[3] - s[1]) > 2);
+    const eg = 0.02 * Math.max(pg.x1 - pg.x0, pg.z1 - pg.z0), inPg = s => Math.min(s[0], s[2]) > pg.x0 + eg && Math.max(s[0], s[2]) < pg.x1 - eg && Math.min(s[1], s[3]) > pg.z0 + eg && Math.max(s[1], s[3]) < pg.z1 - eg;
+    const hz = V.segs.filter(s => inPg(s) && Math.abs(s[1] - s[3]) < 0.02 && Math.abs(s[2] - s[0]) > 2), vt = V.segs.filter(s => inPg(s) && Math.abs(s[0] - s[2]) < 0.02 && Math.abs(s[3] - s[1]) > 2);
     if (hz.length >= 2 && vt.length >= 2) { const zs = hz.map(s => s[1]), xs = vt.map(s => s[0]); best = {x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs)}; } }
   // ถ้ามีสัญลักษณ์ที่สอนไว้ในแบบ ใช้ขอบเขตของหัวจ่ายทั้งหมด แล้วขยายไปชนผนังที่ใกล้ที่สุด (แม่นกว่าสำหรับแบบ CAD ที่ผนังเป็นเส้นแยก)
   const ms = []; for (const sym of symLib) if (sym.type !== 'ignore') ms.push(...matchSymbols(V, sym, null));
@@ -1602,7 +1716,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = {runSim, trace, extractVec, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = {runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
