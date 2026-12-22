@@ -266,7 +266,7 @@ td.warn{color:var(--red);font-weight:600}
       <button data-tool="scale">ตั้งสเกล</button><button data-tool="room">วาดห้อง</button>
     </div>
     <div class="tools">
-      <button data-tool="sel">เลือก / ลาก</button><button data-tool="wall">+ ผนัง</button><button data-tool="door">+ ประตู</button><button data-tool="furn">+ เฟอร์นิเจอร์</button><button data-tool="void">+ พื้นที่นอกห้อง</button><button data-tool="zone">เลือกโซนจำลอง</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
+      <button data-tool="sel">เลือก / ลาก</button><button data-tool="wall">+ ผนัง</button><button data-tool="door">+ ประตู</button><button data-tool="furn">+ เฟอร์นิเจอร์</button><button data-tool="duct">+ ท่อลม (วาดแนว)</button><button data-tool="void">+ พื้นที่นอกห้อง</button><button data-tool="zone">เลือกโซนจำลอง</button><button data-tool="obs">+ สิ่งกีดขวาง</button>
     </div>
     <div class="tools">
       <button data-tool="sup">+ หัวจ่าย</button><button data-tool="ac">+ แอร์</button><button data-tool="ret">+ ลมกลับ (RA)</button><button data-tool="exh">+ ลมดูดทิ้ง (EA)</button>
@@ -303,6 +303,7 @@ td.warn{color:var(--red);font-weight:600}
     <div id="rScale" hidden class="row" style="margin-bottom:8px"><input id="rDist" type="number" inputmode="decimal" step="any" placeholder="ระยะจริงของเส้นที่แตะ (m)" aria-label="ระยะจริง เมตร"><button class="pri" id="rApplyScale">ใช้สเกลนี้</button></div>
     <canvas id="plan" aria-label="ผังห้อง มุมมองจากด้านบน"></canvas>
     <p id="rHint"></p>
+    <div id="rDuctBar" hidden class="row" style="align-items:center;gap:8px;margin:4px 0 8px"><b id="rDuctN" style="font-size:14px"></b><button class="pri" id="rDuctDone">จบเส้น</button><button id="rDuctUndo">ย้อนจุด</button><button id="rDuctCancel">ยกเลิก</button></div>
     <div class="r2">
       <div id="rProps"></div>
       <div>
@@ -701,6 +702,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612220120"></script>
+<script src="room.js?v=202612220852"></script>
 </body>
 </html>
