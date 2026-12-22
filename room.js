@@ -453,12 +453,16 @@ function delSel() {
   r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw();
 }
 
-const ptrs = new Map();
+const ptrs = new Map(); let penOn = false;
 cv.addEventListener('pointerdown', e => {
+  // ปากกา (Apple Pencil / ปากกา Surface): ให้ปากกามาก่อนเสมอ ฝ่ามือที่วางบนจอไม่นับเป็นนิ้วที่สอง
+  if (e.pointerType === 'pen') { penOn = true; ptrs.clear(); if (drag && drag.mode === 'pinch') drag = null; }
+  else if (e.pointerType === 'touch' && penOn) return;
+  if (e.isPrimary) ptrs.clear();   // ล้างนิ้วค้าง (บางเครื่องไม่ส่ง pointerup) ไม่ให้แตะครั้งต่อไปกลายเป็นซูมสองนิ้ว
   ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = {mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2}; ghost = null; pend = []; try { cv.setPointerCapture(e.pointerId); } catch (x) {} draw(); return; }
   if (ptrs.size > 2) return;
-  const p = toWorld(e), r = room(); cv.setPointerCapture(e.pointerId);
+  const p = toWorld(e), r = room(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
   if (tool === 'sel') {
     if (sel) { const hd = handles(sel).find(hd => Math.hypot(sx(hd.x) - sx(p.x), sz(hd.z) - sz(p.z)) < 14); if (hd) { drag = {mode: 'handle', it: sel, k: hd.k}; return; } }
     const it = hit(p);
@@ -476,7 +480,7 @@ cv.addEventListener('pointerdown', e => {
     const [w, q] = ws, hor = wallHor(w), it = {id: nid('dr'), t: 'door', ax: hor ? 'x' : 'z', x: hor ? snap(q.x) : w.x1, z: hor ? w.z1 : snap(q.z), w: 0.9, h: 2.1};
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
-  if (tool === 'duct') { ductTap(p); return; }
+  if (tool === 'duct') { ductTap(p); if (ductPts) drag = {mode: 'ductdraw', path: [[p.x, p.z]], cx: e.clientX, cy: e.clientY, moved: false}; return; }
   if (tool === 'fan') { const T = FANT.fcu, it = {id: nid('fn'), t: 'fan', fk: 'fcu', qr: 1000, esp: 50, p0: '', spd: 'hi', dp: 0, x: snap(p.x), z: snap(p.z), w: T.w, d: T.d, elev: +(r.H + 0.1).toFixed(2), name: ''};
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return; }
   if (tool === 'furn') {
@@ -522,6 +526,7 @@ cv.addEventListener('pointerdown', e => {
   }
 });
 cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' && penOn) return;
   if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (!drag) return;
   if (drag.mode === 'pinch') { if (ptrs.size < 2) return; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, bb = cv.getBoundingClientRect();
@@ -529,6 +534,8 @@ cv.addEventListener('pointermove', e => {
   const p = toWorld(e), r = room();
   if (drag.mode === 'pan') { view.ox = drag.ox + e.clientX - drag.cx; view.oy = drag.oy + e.clientY - drag.cy; draw(); return; }
   if (drag.mode === 'pdf') { const pd = r.pdf; pd.ox -= (p.x - drag.lx) * pd.sc; pd.oy -= (p.z - drag.lz) * pd.sc; drag.lx = p.x; drag.lz = p.z; draw(); return; }
+  if (drag.mode === 'ductdraw') { if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 10) return; drag.moved = true;
+    const l = drag.path[drag.path.length - 1]; if (Math.hypot(p.x - l[0], p.z - l[1]) > 0.05) drag.path.push([p.x, p.z]); ghost = null; drawDuctSketch(drag.path); return; }
   if (drag.mode === 'wallnew') { const b = axisSnap(drag.a, p); ghost = {x1: drag.a.x, z1: drag.a.z, x2: b.x, z2: b.z}; draw(); return; }
   if (drag.mode === 'edge') {
     const e2 = drag.e;
@@ -568,7 +575,18 @@ cv.addEventListener('pointermove', e => {
     draw(); props(); return;
   }
 });
+// ลากปากกา/นิ้ววาดแนวท่อ: ลดรูปเส้น (Ramer–Douglas–Peucker) แล้วจัดเป็นมุมฉากตามแกน
+function rdp(P, eps) { if (P.length < 3) return P; const [a, b] = [P[0], P[P.length - 1]]; let mi = 0, md = 0;
+  for (let i = 1; i < P.length - 1; i++) { const d = segDist({x: P[i][0], z: P[i][1]}, {x1: a[0], z1: a[1], x2: b[0], z2: b[1]}).d; if (d > md) { md = d; mi = i; } }
+  return md > eps ? [...rdp(P.slice(0, mi + 1), eps).slice(0, -1), ...rdp(P.slice(mi), eps)] : [a, b]; }
+function drawDuctSketch(path) { draw(); ctx.save(); ctx.strokeStyle = (DK[lastDk] || DK.sa).c; ctx.globalAlpha = 0.6; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); path.forEach(([x, z], i) => i ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke(); ctx.restore(); }
+function ductSketchEnd(path) { const s2 = rdp(path, Math.max(0.2, 12 / view.s)).slice(1); let prev = ductPts && ductPts.length ? ductPts[ductPts.length - 1].slice() : path[0].slice();
+  for (const q of s2) { const dx = q[0] - prev[0], dz = q[1] - prev[1]; if (Math.hypot(dx, dz) < Math.max(0.15, 14 / view.s) + 0.02) continue; const o = Math.abs(dx) >= Math.abs(dz) ? [q[0], prev[1]] : [prev[0], q[1]];
+    const before = ductPts ? ductPts.length : 0; ductTap({x: o[0], z: o[1]}); if (!ductPts || ductPts.length === before) break; prev = ductPts[ductPts.length - 1].slice(); } draw(); }
 const endDrag = e => {
+  if (drag && drag.mode === 'ductdraw') { const d0 = drag; drag = null; if (e && e.pointerId != null) ptrs.delete(e.pointerId); if (e && e.pointerType === 'pen') penOn = false; if (d0.moved && ductPts) ductSketchEnd(d0.path); return; }
+  if (e && e.pointerType === 'touch' && penOn) { ptrs.delete(e.pointerId); return; }
+  if (e && e.pointerType === 'pen') penOn = false;
   if (e && e.pointerId != null) ptrs.delete(e.pointerId);
   if (drag && drag.mode === 'pinch') { if (ptrs.size < 2) drag = null; return; }
   if (drag && drag.mode === 'wallnew' && ghost) {
@@ -578,7 +596,7 @@ const endDrag = e => {
   } else if (drag && drag.mode !== 'pan') { save(); if (drag.mode === 'edge') fit(); if (drag.mode === 'pdf') { room().pdf.cal = 1; save(); } }
   drag = null;
 };
-cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag); cv.addEventListener('lostpointercapture', e => { if (ptrs.has(e.pointerId)) endDrag(e); });
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.offsetX, e.offsetY); }, {passive: false});
 function zoomAt(k, px, py) { view.ox = px - (px - view.ox) * k; view.oy = py - (py - view.oy) * k; view.s *= k; draw(); }
 $('rDelBtn').addEventListener('click', () => { if (sel) delSel(); else clearDialog(); });
