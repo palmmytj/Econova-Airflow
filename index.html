@@ -203,7 +203,8 @@ td.warn{color:var(--red);font-weight:600}
 .tools button[aria-pressed=true]{background:var(--ink);color:var(--pn)}
 .file{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border:1px solid var(--ink);border-radius:6px;font-weight:600;font-size:14px;cursor:pointer;color:var(--ink);background:var(--pn)}
 .file input{position:absolute;opacity:0;width:1px;height:1px}
-#plan{width:100%;display:block;touch-action:none;background:var(--soft);border-radius:8px}
+#plan{width:100%;display:block;touch-action:none;background:var(--soft);border-radius:8px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.cadcv,.cadwork{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.cadprop{-webkit-user-select:text;user-select:text}
 #rHint{font-size:14px;margin:6px 0 0}
 .r2{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:12px}
 @media(min-width:900px){.r2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
@@ -768,6 +769,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612221316"></script>
+<script src="room.js?v=202612221437"></script>
 </body>
 </html>

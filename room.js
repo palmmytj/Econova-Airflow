@@ -596,6 +596,11 @@ const endDrag = e => {
   } else if (drag && drag.mode !== 'pan') { save(); if (drag.mode === 'edge') fit(); if (drag.mode === 'pdf') { room().pdf.cal = 1; save(); } }
   drag = null;
 };
+// iPad (Safari/Chrome ใช้ WebKit): Apple Pencil ส่ง touch event ด้วย ถ้าไม่กันไว้ ระบบจะเลื่อนหน้า/เลือกข้อความ/แว่นขยาย แล้วยกเลิกการวาดกลางทาง
+for (const t of ['touchstart', 'touchmove', 'touchend']) cv.addEventListener(t, e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
+cv.addEventListener('contextmenu', e => e.preventDefault());
+// ปากกายกออกนอกผัง/ระบบยกเลิกการแตะ: ปลดสถานะปากกา ไม่ให้นิ้วใช้ไม่ได้ค้างไว้
+for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, e => { if (e.pointerType === 'pen') { penOn = false; ptrs.delete(e.pointerId); } });
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag); cv.addEventListener('lostpointercapture', e => { if (ptrs.has(e.pointerId)) endDrag(e); });
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.offsetX, e.offsetY); }, {passive: false});
 function zoomAt(k, px, py) { view.ox = px - (px - view.ox) * k; view.oy = py - (py - view.oy) * k; view.s *= k; draw(); }
