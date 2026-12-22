@@ -61,7 +61,10 @@ function ductCalc(it, cfm = +it.cfm || 0) {
 // เลือกขนาดท่อมาตรฐาน: ความเร็วไม่เกินเกณฑ์ของชนิดท่อ และแรงเสียดทานไม่เกิน ~0.8 Pa/m (วิธี equal friction), สี่เหลี่ยมสัดส่วนไม่เกิน 4:1
 function ductSize(it) { const cfm = +it.cfm || 0; if (cfm <= 0) return null; const vmax = (DK[it.dk] || DK.oth).vmax, ok = o => o.V <= vmax && o.dpm <= 0.8;
   if (it.shape === 'round') { for (const d of DUCT_D) if (ok(ductCalc({shape: 'round', dd: d}, cfm))) return {dd: d}; return {dd: DUCT_D[DUCT_D.length - 1]}; }
-  for (let h = Math.max(150, +it.dh || 250); h <= 800; h += 50) for (let w = Math.max(150, Math.round(h / 4 / 50) * 50); w <= h * 4 && w <= 2400; w += 50) if (ok(ductCalc({dw: w, dh: h}, cfm))) return {dw: w, dh: h};
+  // ความสูงท่อไม่เกินค่าที่ตั้งไว้ (ช่องว่างเหนือฝ้า) ความกว้าง ≥ ความสูง เลือกขนาดที่เส้นรอบรูปน้อยสุด (ใช้แผ่นเหล็กน้อย ราคาต่ำ)
+  const hmax = Math.max(150, +it.dh || 300); let best = null;
+  for (let h = 150; h <= hmax; h += 50) for (let w = h; w <= Math.min(h * 4, 2400); w += 50) if (ok(ductCalc({dw: w, dh: h}, cfm))) { if (!best || w + h < best.dw + best.dh) best = {dw: w, dh: h}; break; }
+  if (best) return best; for (let h = hmax; h <= 800; h += 50) for (let w = h; w <= Math.min(h * 4, 2400); w += 50) if (ok(ductCalc({dw: w, dh: h}, cfm))) return {dw: w, dh: h};
   return {dw: 2400, dh: 800}; }
 const ductLabel = it => `${(DK[it.dk] || DK.oth).s}${it.dk === 'oth' && it.name ? ' ' + it.name : ''} ${it.shape === 'round' ? 'Ø' + (+it.dd || 300) : (+it.dw || 300) + '×' + (+it.dh || 250)}${+it.cfm > 0 ? ' · ' + Math.round(+it.cfm).toLocaleString('en-US') + ' CFM' : ''}`;
 let lastDk = 'sa', ductPts = null;
@@ -126,6 +129,7 @@ function fanNet(f, r) {
     const out = {duct: new Map(), term: new Map()};
     for (const n of supT) flow(n, Math.sqrt(Rs * Q * Q / n.R), out); for (const n of suc) flow(n, Math.sqrt(Rr * Q * Q / n.R), out);
     prevF = out.duct; res = {Q, P: (Rs + Rr) * Q * Q + Rint * Q * Q, pS: Rs * Q * Q, pR: Rr * Q * Q, C, duct: out.duct, term: out.term, nS: supT.length, nR: suc.length}; }
+  if (res) res.trees = {sup: supT, suc};
   return res;
 }
 function ductNote(sel) { const D = DK[sel.dk] || DK.oth, c = ductCalc(sel), vOk = c.V <= D.vmax, fOk = c.dpm <= 1.0;
@@ -156,7 +160,7 @@ const PRESETS = {
   or: {oach: 4, n: 'ห้องผ่าตัด', ap: 5, light: 25, eq: 50, tset: 21, tr: [20, 24], rh: 50, rhr: [20, 60], met: 1.4, clo: 0.7, ach: 20, adpi: 0, down: 1, std: 'ASHRAE 170'},
   patient: {oach: 2, n: 'ห้องผู้ป่วย', ap: 10, light: 8, eq: 5, tset: 24, tr: [21, 24], rh: 50, rhr: [30, 60], met: 1.1, clo: 0.7, ach: 6, adpi: 1, std: 'ASHRAE 170'}
 };
-const RSIZES = ['300x150', '300x300', '450x300', '600x300', '600x600', '900x300', '1200x300'];
+const RSIZES = ['300x150', '300x300', '450x300', '450x450', '600x300', '600x600', '900x300', '900x600', '1200x300', '1200x600'];
 const parseSize = s => { s = String(s || ''); if (s[0] === 'Ø') { const d = +s.slice(1) / 1000; return d > 0 ? {w: d, d, round: 1} : null; } const m = s.split('x').map(Number); return m.length === 2 && m[0] > 0 && m[1] > 0 ? {w: m[0] / 1000, d: m[1] / 1000} : null; };
 const kindOf = it => TYPES[it.kind] ? it.kind : (it.mode === 'down' ? 'hepa' : 'sq');
 const onWall = it => (it.t === 'ac' && (ACT[it.ak] || ACT.wall).mount === 'wall') || ((it.t === 'ret' || it.t === 'exh') && (it.pos === 'low' || it.pos === 'high')) || (it.t === 'sup' && TYPES[kindOf(it)].mount === 'wall');
@@ -349,6 +353,30 @@ function hitEdge(p) {
   if (inZ && Math.abs(p.x - r.W) < m) return 'R'; if (inX && Math.abs(p.z - r.L) < m) return 'B';
   if (inZ && Math.abs(p.x) < m) return 'L'; if (inX && Math.abs(p.z) < m) return 'T'; return null;
 }
+// ---------- ออกแบบขนาดท่อและหน้ากากจากเครื่องส่งลม ----------
+const RSZ2 = RSIZES;
+// ช่องลมกลับ/ดูดทิ้ง: ความเร็วผ่านพื้นที่ช่องลมจริงไม่เกิน 2.0 m/s (ลมกลับ) / 2.5 m/s (ดูดทิ้ง) เพื่อไม่ให้เสียงดัง
+function retSize(t, cfm) { const vmax = t.t === 'exh' ? 2.5 : 2.0, fa = rFree(t) || 0.8; for (const z of RSZ2) { const [a, b] = z.split('x').map(v => +v / 1000); if (cfm * CFM / (a * b * fa) <= vmax) return z; } return RSZ2[RSZ2.length - 1]; }
+// mode 'fromFan': แบ่ง CFM พิกัดของเครื่องเท่า ๆ กันให้หน้ากากที่ต่ออยู่ แล้วเลือกขนาดหน้ากากและท่อ
+// mode 'fromTerms': ใช้ CFM หน้ากากที่มีอยู่ เลือกขนาดท่อ แล้วบอกว่าเครื่องต้องได้กี่ CFM ที่แรงดันเท่าไร
+function fanDesign(f, mode) {
+  const r = room(), res0 = fanNet(f, r), T = res0 && res0.trees; if (!T || !(T.sup.length || T.suc.length)) return {err: (res0 && res0.err) || 'ยังไม่มีท่อต่อกับเครื่อง'};
+  const termsOf = n => { const o = []; const w = x => { for (const e of x.ev) { if (e.kid) w(e.kid); else o.push(e.term); } }; w(n); return o; };
+  const supTs = T.sup.flatMap(termsOf), sucTs = T.suc.flatMap(termsOf), side = (FANT[f.fk] || FANT.fcu).side, Q = +f.qr || 1000, oaQ = T.suc.some(n => n.v.d.dk === 'oa') ? Math.max(0, +r.th.oa || 0) : 0;
+  let nT = 0, nD = 0, linked = 0;
+  if (mode === 'fromFan') {
+    const sF = supTs.filter(t => !(t.t === 'sup' && t.term)); linked = supTs.length - sF.length; const lq = supTs.filter(t => t.t === 'sup' && t.term).reduce((a, t) => a + supCfm(t), 0);
+    sF.forEach(t => { t.cfm = Math.max(20, Math.round((Q - lq) / Math.max(1, sF.length) / 5) * 5); });
+    const qr = side === 'ea' ? Q : Math.max(0, Q - oaQ); sucTs.forEach(t => { t.cfm = Math.max(20, Math.round(qr / Math.max(1, sucTs.length) / 5) * 5); }); }
+  for (const t of supTs) { if (t.t !== 'sup' || t.term) continue; const z = suggestSize(t); if (z && z !== t.size) { t.size = z; derive(t, 'size'); } nT++; }
+  for (const t of sucTs) { const z = retSize(t, +t.cfm || 0); if (z !== t.size) { t.size = z; derive(t, 'size'); } nT++; }
+  const dq = n => { let q = 0; for (const e of n.ev) q += e.kid ? dq(e.kid) : (e.term.t === 'sup' ? supCfm(e.term) : +e.term.cfm || 0); if (n.open) q += oaQ; n.dq = q; return q; };
+  const sizeT = n => { const d = n.v.d; d.cfm = Math.round(n.dq / 5) * 5; const z = ductSize(d); if (z) { Object.assign(d, z); d.hEst = 0; } nD++; for (const e of n.ev) if (e.kid) sizeT(e.kid); };
+  [...T.sup, ...T.suc].forEach(n => { dq(n); sizeT(n); });
+  const qD = side === 'ea' ? sucTs.reduce((a, t) => a + (+t.cfm || 0), 0) : supTs.reduce((a, t) => a + (t.t === 'sup' ? supCfm(t) : 0), 0);
+  const res = fanNet(f, r), Rt = res && !res.err ? res.P / (res.Q * res.Q) : 0, espReq = Rt * (qD * CFM) ** 2;
+  return {nT, nD, linked, qD, espReq, res};
+}
 function fanUI() { const el = $('rFanRes'); if (!el || !sel || sel.t !== 'fan') return; const r = room(); let res; try { res = fanNet(sel, r); } catch (e) { res = {err: e.message}; }
   if (!res || res.err) { el.innerHTML = `<p class="note lo" style="font-size:14px">${esc(res ? res.err : 'คำนวณไม่ได้')}</p>`; return; }
   const q = res.Q / CFM, qr = +sel.qr || 1000, ok = q >= qr * 0.9, terms = [...res.term.entries()], over = [...res.duct.entries()].filter(([d, Q]) => ductCalc(d, Q / CFM).V > (DK[d.dk] || DK.oth).vmax);
@@ -358,7 +386,7 @@ function fanUI() { const el = $('rFanRes'); if (!el || !sel || sel.t !== 'fan') 
     ${!ok ? `<p class="note lo" style="font-size:14px">ลมได้น้อยกว่าพิกัดเกิน 10%: ท่อหรือหน้ากากต้านลมมากไป ลองขยายท่อ/หน้ากาก ลดข้องอ หรือเลือกเครื่องที่ ESP สูงขึ้น</p>` : ''}${q > qr * 1.15 ? '<p class="note" style="font-size:14px">ลมเกินพิกัดมาก: ระบบท่อต้านน้อย พัดลมจะวิ่งไปทางขวาของกราฟ อาจเสียงดัง/กินไฟ ลองลดความเร็วพัดลม</p>' : ''}
     ${over.length ? `<p class="note lo" style="font-size:14px">ท่อ ${over.length} เส้นลมเร็วเกินเกณฑ์ที่ลมจริงนี้ (เสียงดัง)</p>` : ''}
     ${terms.length ? `<details style="margin-top:6px"><summary>ลมที่ออกแต่ละหน้ากาก (${terms.length} จุด)</summary><ul style="font-size:14px;margin:4px 0">${terms.map(([t, Qt]) => `<li>${t.t === 'sup' ? 'หัวจ่าย' : t.t === 'ret' ? 'ลมกลับ' : 'ดูดทิ้ง'} ที่ X ${f1(t.x, 1)} Z ${f1(t.z, 1)}: <b>${Math.round(Qt / CFM)}</b> CFM <span class="note">(ตั้งไว้ ${Math.round(t.t === 'sup' ? supCfm(t) : +t.cfm || 0)})</span></li>`).join('')}</ul></details>` : ''}
-    <button class="pri" id="rFanApply" style="margin-top:6px">ใช้ลมที่คำนวณได้กับหน้ากากและท่อ</button>`;
+    <div class="row" style="margin-top:6px"><button class="pri" id="rFanSize">ออกแบบขนาดท่อและหน้ากากจาก CFM เครื่อง</button><button id="rFanApply">ใช้ลมที่คำนวณได้กับหน้ากากและท่อ</button></div>`;
   const cv2 = $('rFanCv'), g = cv2.getContext('2d'), C = res.C, qm = Math.max(C.Qmax, res.Q * 1.3), pm = C.P0 * 1.1, X = v => 40 + v / qm * 545, Y = v => 270 - v / pm * 250, cs = getComputedStyle(document.body);
   g.clearRect(0, 0, 600, 300); g.font = '20px Inter, sans-serif'; g.fillStyle = cs.getPropertyValue('--mut') || '#666'; g.fillText('Pa', 4, 24); g.fillText('CFM', 540, 294);
   g.strokeStyle = '#1f5fbf'; g.lineWidth = 3; g.beginPath(); for (let k = 0; k <= 50; k++) { const Q = C.Qmax * k / 50; k ? g.lineTo(X(Q), Y(C.at(Q))) : g.moveTo(X(Q), Y(C.at(Q))); } g.stroke();
@@ -732,7 +760,9 @@ $('rProps').addEventListener('input', e => {
   if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
   save(); draw();
 });
-$('rProps').addEventListener('click', e => { if (sel && sel.t === 'fan' && e.target.id === 'rFanApply') { const res = fanNet(sel, room()); if (!res || res.err) return; let n = 0, lk = 0;
+$('rProps').addEventListener('click', e => { if (sel && sel.t === 'fan' && e.target.id === 'rFanSize') { const f = sel, o = fanDesign(f, 'fromFan'); save(); draw(); props();
+    $('rMsg2').className = o.err ? 'lo' : 'note'; $('rMsg2').textContent = o.err ? o.err : `แบ่งลม ${Math.round(+f.qr || 0).toLocaleString('en-US')} CFM ของเครื่องให้หน้ากาก และเลือกขนาดหน้ากาก ${o.nT} จุด ท่อ ${o.nD} เส้น (ท่อ: ความเร็วตามเกณฑ์ + แรงเสียดทาน ≤ 0.8 Pa/m, หน้ากาก: ลมไม่แรงจนมีเสียง)${o.linked ? ` · ข้าม ${o.linked} หัวที่ผูกกับระบบท่อด้านบน` : ''}${o.res && !o.res.err ? ` · ระบบท่อใหม่ต้องการแรงดัน ${Math.round(o.espReq)} Pa ที่ ${Math.round(o.qD).toLocaleString('en-US')} CFM${o.espReq > (+f.esp || 0) * 1.05 ? ` มากกว่า ESP ของเครื่อง (${+f.esp} Pa) ควรเลือกเครื่อง ESP สูงขึ้น` : ' เครื่องรับได้'}` : ''}`; return; }
+  if (sel && sel.t === 'fan' && e.target.id === 'rFanApply') { const res = fanNet(sel, room()); if (!res || res.err) return; let n = 0, lk = 0;
     for (const [t, Qt] of res.term) { const v = Math.round(Qt / CFM / 5) * 5; if (t.t === 'sup' && t.term) { lk++; continue; } t.cfm = v; n++; }
     for (const [d, Qd] of res.duct) d.cfm = Math.round(Qd / CFM / 5) * 5; save(); draw(); props();
     $('rMsg2').textContent = `ใส่ลมจากเครื่อง ${sel.name || ''} ให้หน้ากาก ${n} จุดและท่อ ${res.duct.size} เส้นแล้ว${lk ? ` (ข้าม ${lk} หัวที่ผูกกับระบบท่อด้านบน)` : ''} กด "จำลอง 3D" เพื่อดูผลในห้อง`; $('rMsg2').className = 'note'; return; }
@@ -1686,6 +1716,8 @@ async function autoTune() {
     if (a.drBad > 0.2) tips.push('ยังมีลมโกรกบางจุด ลองย้ายหัวจ่ายออกจากตำแหน่งที่คนนั่ง หรือใช้หน้ากากแบบ swirl/perforated');
     if (a.adpi < 0.7) tips.push('ADPI ยังต่ำ ลองกระจายหัวจ่ายให้ทั่วห้องมากขึ้น');
     if (a.eff < 0.4) tips.push('อากาศหมุนวนไม่ทั่ว ลองย้ายช่องลมกลับให้ห่างจากหัวจ่าย');
+    for (const fn of r.items.filter(i => i.t === 'fan')) { const o = fanDesign(fn, 'fromTerms'); if (o.err) continue;
+      log.push(`เครื่อง ${fn.name || (FANT[fn.fk] || FANT.fcu).n.split(' ')[0]}: เลือกขนาดท่อ ${o.nD} เส้น หน้ากาก ${o.nT} จุดตาม CFM ใหม่ · ต้องการ ${Math.round(o.qD).toLocaleString('en-US')} CFM @ ${Math.round(o.espReq)} Pa${o.qD > (+fn.qr || 0) * 1.05 || o.espReq > (+fn.esp || 0) * 1.05 ? ' (เกินพิกัดเครื่อง ควรเลือกเครื่องใหญ่ขึ้น)' : ' (เครื่องรับได้)'}`); }
     $('rAutoLog').innerHTML = `<b>${ok ? 'ปรับเสร็จ ห้องใกล้อุณหภูมิที่ต้องการแล้ว' : 'ปรับได้ใกล้ที่สุดเท่าที่ทำได้'}</b><table class="stack"><thead><tr><th>ค่า</th><th>ก่อน</th><th>หลัง</th></tr></thead><tbody>${[
       ['อุณหภูมิโซนคน', f1(before.tocc, 1) + ' °C', f1(F.met.tocc, 1) + ' °C'], ['PMV', f1(before.pmv, 2), f1(a.pmv, 2)], ['PPD', f1(before.ppd, 0) + '%', f1(a.ppd, 0) + '%'],
       ['ADPI', f1(before.adpi * 100, 0) + '%', f1(a.adpi * 100, 0) + '%'], ['ลมจ่ายรวม', f1(before.cfm, 0) + ' CFM', f1(F.Qs / CFM, 0) + ' CFM'], ['อุณหภูมิลมจ่าย', f1(before.ts, 1) + ' °C', f1(r.th.ts, 1) + ' °C'], ...(acs.length ? [['แอร์รวม', f1(before.btu, 0) + ' BTU', f1(btuSum(), 0) + ' BTU']] : [])
@@ -1790,6 +1822,9 @@ async function fixPass() {
       syncRoom(); save(); draw(); props();
       st(`แก้ให้ผ่านเกณฑ์: จำลองรอบที่ ${it}…`); F = await doRun(true);
     }
+    // ระบบส่งลม: เลือกขนาดท่อตาม CFM หน้ากากสุดท้าย และบอกว่าเครื่องต้องได้เท่าไร
+    for (const fn of r.items.filter(i => i.t === 'fan')) { const o = fanDesign(fn, 'fromTerms'); if (o.err) continue;
+      log.push(`<b>เครื่อง ${esc(fn.name || (FANT[fn.fk] || FANT.fcu).n.split(' ')[0])}</b>: เลือกขนาดท่อ ${o.nD} เส้น หน้ากาก ${o.nT} จุดตาม CFM ใหม่ · ต้องการ ${Math.round(o.qD).toLocaleString('en-US')} CFM @ ${Math.round(o.espReq)} Pa${o.qD > (+fn.qr || 0) * 1.05 || o.espReq > (+fn.esp || 0) * 1.05 ? ` <b class="lo">(เกินพิกัดเครื่อง ${(+fn.qr || 0).toLocaleString('en-US')} CFM @ ${+fn.esp || 0} Pa ควรเลือกเครื่องใหญ่ขึ้น)</b>` : ' (เครื่องรับได้)'}`); }
     let after = stdChecks(F).rows;
     if (after.filter(o => !o.ok).length > best.n) { restoreRoom(best.js); st('แก้ให้ผ่านเกณฑ์: ใช้ชุดค่าที่ดีที่สุดแล้วจำลองซ้ำ…'); F = await doRun(true); after = stdChecks(F).rows; }
     const nS = r0().items.filter(i => i.t === 'sup').length, nNeed = Math.max(1, Math.ceil(r0().W * r0().L / 12)), few = nS && nS < nNeed ? ` (ห้องนี้ควรมีหัวจ่ายประมาณ ${nNeed} หัว ระยะห่างราว 3–3.5 ม. ตอนนี้มี ${nS} หัว)` : '';
