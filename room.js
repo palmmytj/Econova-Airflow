@@ -973,8 +973,8 @@ $('rCad').addEventListener('change', async e => {
     pdfImg = null; pdfDoc = null; $('rPage').hidden = true; detected = null; $('rDetOpts').hidden = true;
     cad = out; cadPrep();
     const r = room(), F = cad.focus || cad.main;
-    if (!(r.pdf && r.pdf.cad && r.pdf.name === f.name)) r.pdf = {cad: 1, sc: 1000, rs: 1, cal: 1, page: 1, name: f.name, ox: (F.x0 + F.x1) / 2 - r.W * 500, oy: (F.y0 + F.y1) / 2 - r.L * 500};
-    vecCache = null; pdfUI(); save(); fit();
+    if (!(r.pdf && r.pdf.cad && (r.pdf.name === f.name || r.pdf.roomSet))) r.pdf = {cad: 1, sc: 1000, rs: 1, cal: 1, page: 1, name: f.name, ox: (F.x0 + F.x1) / 2 - r.W * 500, oy: (F.y0 + F.y1) / 2 - r.L * 500};
+    r.pdf.name = f.name; vecCache = null; pdfUI(); save(); fit();
     const nd = cad.layers.filter(l => /duct/i.test(l.name) && l.n).length, nk = k => cad.objs.filter(o => cadKind(cad.layers[o.l].name) === k).length;
     say(`เปิดแบบ DWG แล้ว (${Math.round((Date.now() - t0) / 1000)} วินาที): ${cad.layers.length} เลเยอร์ · เลเยอร์ท่อลม ${nd} · หน้ากากจ่าย ${nk('sup')} · ลมกลับ ${nk('ret')} · ลมดูดทิ้ง ${nk('exh')} ทั้งแบบ ` +
       `ขั้นต่อไป: ซูมไปที่ห้องที่ต้องการ แล้วกด "หากรอบห้องจากแบบ" (หรือใช้เครื่องมือห้องลากกรอบ) จากนั้นกด "อ่านแบบอัตโนมัติ"`);
