@@ -709,10 +709,15 @@ async function save(){
  if(!sb){whoUI('เชื่อมต่อฐานข้อมูลไม่ได้ ตรวจอินเทอร์เน็ต');return}
  if(!ME){loginForm(save);return}
  const name=(S.name||'').trim()||'โปรเจกต์ไม่มีชื่อ';S.name=name;$('pName').value=name;
+ // กันบันทึกทับงานที่ใหม่กว่า (เช่น เปิดค้างไว้อีกเครื่อง/อีกแท็บ แล้วมีการแก้ในฐานข้อมูลภายหลัง)
+ if(PID){const cur=await sb.from('airflow_projects').select('updated_at').eq('id',PID).maybeSingle();const at=cur&&cur.data&&cur.data.updated_at;
+  if(at&&(!S._at||new Date(at).getTime()>new Date(S._at).getTime()+1000)){
+   if(!confirm(`โปรเจกต์ "${name}" ในระบบถูกแก้ไขล่าสุดเมื่อ ${tfmt(at)} ซึ่งใหม่กว่างานที่เปิดอยู่ในหน้านี้\n\nกด OK = บันทึกทับด้วยงานในหน้านี้\nกด ยกเลิก = ไม่บันทึก แล้วเปิดเวอร์ชันล่าสุดจากระบบ`)){
+    const{data}=await sb.from('airflow_projects').select('name,data,updated_at').eq('id',PID).single();if(data){S=data.data;S.name=data.name;S._at=data.updated_at;all();whoUI(`เปิดเวอร์ชันล่าสุดของ "${data.name}" แล้ว (${tfmt(data.updated_at)})`)}return}}}
  let r=PID?await sb.from('airflow_projects').update({name,data:S}).eq('id',PID).select('id,updated_at'):null,copy=false;
  if(!r||!r.data||!r.data.length){copy=!!(PID&&POWN!==ME.id);r=await sb.from('airflow_projects').insert({name:copy?name+' (สำเนา)':name,data:S,owner_name:ME.name}).select('id,updated_at');if(copy&&!r.error){S.name=name+' (สำเนา)';$('pName').value=S.name}POWN=ME.id}
  if(r.error||!r.data||!r.data.length){whoUI('บันทึกไม่สำเร็จ: '+(r.error?r.error.message:'ไม่มีสิทธิ์'));return}
- setPid(r.data[0].id);compute();whoUI(copy?`โปรเจกต์นี้ทีมแชร์ให้ดูอย่างเดียว จึงบันทึกเป็นสำเนาของคุณ "${S.name}" แล้ว`:`บันทึก "${name}" แล้ว ${tfmt(r.data[0].updated_at)}`);
+ S._at=r.data[0].updated_at;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}setPid(r.data[0].id);compute();whoUI(copy?`โปรเจกต์นี้ทีมแชร์ให้ดูอย่างเดียว จึงบันทึกเป็นสำเนาของคุณ "${S.name}" แล้ว`:`บันทึก "${name}" แล้ว ${tfmt(r.data[0].updated_at)}`);
 }
 async function list(){
  if(!sb){whoUI('เชื่อมต่อฐานข้อมูลไม่ได้');return}
@@ -727,8 +732,8 @@ async function list(){
 }
 $('modB').addEventListener('click',async e=>{
  const o=e.target.dataset.open,rm=e.target.dataset.rm;
- if(o){const{data,error}=await sb.from('airflow_projects').select('name,data').eq('id',o).single();if(error||!data)return;
-  S=data.data;S.name=data.name;setPid(o);POWN=e.target.dataset.own||null;modal('');all();whoUI(`เปิด "${data.name}" แล้ว`)}
+ if(o){const{data,error}=await sb.from('airflow_projects').select('name,data,updated_at').eq('id',o).single();if(error||!data)return;
+  S=data.data;S.name=data.name;S._at=data.updated_at;setPid(o);POWN=e.target.dataset.own||null;modal('');all();whoUI(`เปิด "${data.name}" แล้ว`)}
  if(rm){if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='กดอีกครั้งเพื่อลบ';return}
   const{error}=await sb.from('airflow_projects').delete().eq('id',rm);if(!error&&rm===PID)setPid(null);list()}
 });
@@ -774,6 +779,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612222050"></script>
+<script src="room.js?v=202612222020"></script>
 </body>
 </html>
