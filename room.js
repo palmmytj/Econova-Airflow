@@ -639,7 +639,7 @@ function derive(it, changed) {
 }
 function props(onlyVals) {
   const el = $('rProps');
-  if (!sel) { el.innerHTML = '<p class="note">ยังไม่ได้เลือกรายการ แตะหัวจ่าย ช่องลมกลับ หรือสิ่งกีดขวางบนผังเพื่อแก้ค่า</p>'; return; }
+  if (!sel) { el.innerHTML = '<p class="note" style="font-size:14px">ยังไม่ได้เลือกรายการ แตะหัวจ่าย ช่องลมกลับ หรือสิ่งกีดขวางบนผังเพื่อแก้ค่า</p>'; return; }
   if (onlyVals) { for (const k of ['x', 'z', 'x1', 'z1', 'x2', 'z2']) { const i = $('rp-' + k); if (i && document.activeElement !== i) i.value = sel[k]; } return; }
   const inp = (k, l, ph = '') => `<div><label for="rp-${k}">${l}</label><input id="rp-${k}" data-k="${k}" type="number" inputmode="decimal" step="any" placeholder="${esc(ph)}" value="${esc(sel[k] ?? '')}"></div>`;
   const selF = (k, l, opts, cur = sel[k]) => `<div><label for="rp-${k}">${l}</label><select id="rp-${k}" data-k="${k}">${opts.map(([v, n]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
@@ -779,7 +779,15 @@ async function renderPage(n) {
   save(); fit();
   $('rHint').textContent = r.pdf.cal ? 'โหลดแบบแล้ว ใช้สเกลเดิมที่ตั้งไว้' : 'โหลดแบบแล้ว ขั้นต่อไป: กด "ตั้งสเกล" แตะหัว-ท้ายเส้นบอกระยะในแบบ แล้วใส่ระยะจริง';
 }
+// ---------- แถบเครื่องมือแบบโปรแกรม CAD ----------
+function rTab(k) { if (!document.querySelector(`[data-rp="${k}"]`)) k = 'draw'; document.querySelectorAll('[data-rtab]').forEach(b => b.setAttribute('aria-selected', b.dataset.rtab === k)); document.querySelectorAll('[data-rp]').forEach(p => { p.hidden = p.dataset.rp !== k; }); try { localStorage.setItem('af_rtab', k); } catch (e) {} }
+document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => rTab(b.dataset.rtab)));
+{ let k = 'draw'; try { k = localStorage.getItem('af_rtab') || 'draw'; } catch (e) {} rTab(k); }
+$('rRunQ').addEventListener('click', () => $('rRun').click());
+document.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || e.ctrlKey || e.metaKey) return;
+  const map = {Escape: 'sel', v: 'sel', w: 'wall', d: 'duct', s: 'sup', r: 'ret', f: 'fan'}; const t = map[e.key]; if (t) { if (t === 'sel' && ductPts) { ductPts = null; ductBar(); } setTool(t); } });
 $('rPdf').addEventListener('change', async e => {
+  rTab('pdf');
   const f = e.target.files[0]; if (!f) return;
   $('rHint').textContent = 'กำลังโหลด PDF…';
   try {
