@@ -259,7 +259,8 @@ function handles(it) {
 function fit() {
   const r = room(), w = cv.clientWidth, h = cv.clientHeight;
   let x0 = -0.3, z0 = -0.3, x1 = r.W + 0.3, z1 = r.L + 0.3;
-  if (pdfImg && r.pdf) { const p = r.pdf; x0 = Math.min(x0, -p.ox / p.sc); z0 = Math.min(z0, -p.oy / p.sc); x1 = Math.max(x1, (pdfImg.width - p.ox) / p.sc); z1 = Math.max(z1, (pdfImg.height - p.oy) / p.sc); }
+  if (cad && r.pdf && r.pdf.cad) { const p = r.pdf, F = p.roomSet ? null : (cad.focus || cad.main); if (F) { x0 = Math.min(x0, (F.x0 - p.ox) / p.sc); z0 = Math.min(z0, (F.y0 - p.oy) / p.sc); x1 = Math.max(x1, (F.x1 - p.ox) / p.sc); z1 = Math.max(z1, (F.y1 - p.oy) / p.sc); } else { x0 -= 3; z0 -= 3; x1 += 3; z1 += 3; } }
+  else if (pdfImg && r.pdf) { const p = r.pdf; x0 = Math.min(x0, -p.ox / p.sc); z0 = Math.min(z0, -p.oy / p.sc); x1 = Math.max(x1, (pdfImg.width - p.ox) / p.sc); z1 = Math.max(z1, (pdfImg.height - p.oy) / p.sc); }
   if (w < 40 || h < 40) return;
   const s = Math.min((w - 24) / (x1 - x0), (h - 24) / (z1 - z0));
   view = {s, ox: (w - (x1 - x0) * s) / 2 - x0 * s, oy: (h - (z1 - z0) * s) / 2 - z0 * s};
@@ -277,7 +278,8 @@ function draw() {
   const ink = css('--ink'), mut = css('--mut');
   ctx.clearRect(0, 0, w, h);
   if (pdfImg && r.pdf) { ctx.globalAlpha = 0.55; ctx.drawImage(pdfImg, sx(-r.pdf.ox / r.pdf.sc), sz(-r.pdf.oy / r.pdf.sc), pdfImg.width / r.pdf.sc * view.s, pdfImg.height / r.pdf.sc * view.s); ctx.globalAlpha = 1; }
-  ctx.fillStyle = css('--pn'); ctx.globalAlpha = pdfImg ? 0.35 : 0.9; ctx.fillRect(sx(0), sz(0), r.W * view.s, r.L * view.s); ctx.globalAlpha = 1;
+  if (cad && r.pdf && r.pdf.cad) drawCad(r.pdf);
+  ctx.fillStyle = css('--pn'); ctx.globalAlpha = pdfImg || isCad() ? 0.3 : 0.9; ctx.fillRect(sx(0), sz(0), r.W * view.s, r.L * view.s); ctx.globalAlpha = 1;
   ctx.strokeStyle = mut; ctx.globalAlpha = 0.18; ctx.lineWidth = 1; ctx.beginPath();
   for (let x = 1; x < r.W; x++) { ctx.moveTo(sx(x), sz(0)); ctx.lineTo(sx(x), sz(r.L)); }
   for (let z = 1; z < r.L; z++) { ctx.moveTo(sx(0), sz(z)); ctx.lineTo(sx(r.W), sz(z)); }
@@ -472,7 +474,7 @@ cv.addEventListener('pointerdown', e => {
     sel = null; props(); drag = {mode: 'pan', cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy}; draw(); return;
   }
   if (tool === 'pdf') { if (r.pdf) drag = {mode: 'pdf', lx: p.x, lz: p.z}; return; }
-  if (tool === 'teach') { if (pdfDoc && r.pdf) teachAt(p).catch(err => { $('rHint').textContent = err.message || String(err); }); return; }
+  if (tool === 'teach') { if (isCad()) { $('rHint').textContent = 'ไฟล์ DWG แยกหน้ากากตามเลเยอร์อยู่แล้ว ไม่ต้องสอนสัญลักษณ์'; return; } if (pdfDoc && r.pdf) teachAt(p).catch(err => { $('rHint').textContent = err.message || String(err); }); return; }
   if (tool === 'wall') { const a = {x: snap(p.x), z: snap(p.z)}; drag = {mode: 'wallnew', a}; ghost = {x1: a.x, z1: a.z, x2: a.x, z2: a.z}; draw(); return; }
   if (tool === 'door') {
     const ws = r.items.filter(i => i.t === 'wall').map(w => [w, segDist(p, w)]).sort((a, b) => a[1].d - b[1].d)[0];
@@ -517,7 +519,7 @@ cv.addEventListener('pointerdown', e => {
     const ox = Math.min(a.x, b.x), oz = Math.min(a.z, b.z), W = Math.abs(b.x - a.x), L = Math.abs(b.z - a.z);
     if (W > 0.5 && L > 0.5) {
       r.items.forEach(it => moveItem(it, -ox, -oz));
-      if (r.pdf) { r.pdf.ox += ox * r.pdf.sc; r.pdf.oy += oz * r.pdf.sc; }
+      if (r.pdf) { r.pdf.ox += ox * r.pdf.sc; r.pdf.oy += oz * r.pdf.sc; r.pdf.roomSet = 1; }
       r.W = snap(W); r.L = snap(L); syncRoom(); save();
     }
     setTool('sel'); fit();
@@ -796,10 +798,115 @@ $('rProps').addEventListener('click', e => { if (sel && sel.t === 'fan' && e.tar
 
 // ---------- PDF ----------
 let pdfDoc = null, pdfRS = 0;
+// ---------- แบบ DWG/DXF (อ่านในเครื่องด้วย WebAssembly, ไม่ส่งไฟล์ออกไปที่ใด) ----------
+// พิกัดแบบเก็บเป็นมิลลิเมตร (แกน Y กลับด้านแล้ว) ใช้ r.pdf = {cad: 1, sc: 1000, ox, oy} ตัวเดียวกับ PDF: world = (mm − ox) / 1000
+let cad = null, cadOv = null;
+const isCad = () => !!(cad && room().pdf && room().pdf.cad);
+const HVL = /hvac|duct|diffuser|grille|register|louver|fan|ahu|fcu|pau|ท่อ|หน้ากาก/i;
+function cadPrep() {
+  const S = cad.segs, n = cad.sl.length, G = 5000, grid = new Map(), long = [];
+  for (let i = 0; i < n; i++) { const x1 = S[i * 4], y1 = S[i * 4 + 1], x2 = S[i * 4 + 2], y2 = S[i * 4 + 3];
+    if (Math.abs(x2 - x1) > G || Math.abs(y2 - y1) > G) { long.push(i); continue; }
+    const k = Math.floor((x1 + x2) / 2 / G) + ',' + Math.floor((y1 + y2) / 2 / G); const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]); }
+  cad.G = G; cad.grid = grid; cad.long = long; cad.hide = cad.hide || new Set();
+  cad.layers.forEach(l => { l.hv = HVL.test(l.name); const [r0, g0, b0] = l.c, lum = 0.3 * r0 + 0.59 * g0 + 0.11 * b0; l.css = l.hv ? (lum > 200 ? `rgb(${r0 * 0.6 | 0},${g0 * 0.6 | 0},${b0 * 0.6 | 0})` : `rgb(${r0},${g0},${b0})`) : '#9aa3ad'; });
+  cadOv = null;
+}
+// เส้นในกรอบ (มม.) จากตารางแบ่งช่อง
+function cadSegsIn(x0, y0, x1, y1, fn) {
+  const G = cad.G, S = cad.segs;
+  for (let gx = Math.floor(x0 / G) - 1; gx <= Math.floor(x1 / G); gx++) for (let gy = Math.floor(y0 / G) - 1; gy <= Math.floor(y1 / G); gy++) { const a = cad.grid.get(gx + ',' + gy); if (a) for (const i of a) fn(i); }
+  for (const i of cad.long) { const a = Math.min(S[i * 4], S[i * 4 + 2]), b = Math.max(S[i * 4], S[i * 4 + 2]), c = Math.min(S[i * 4 + 1], S[i * 4 + 3]), d = Math.max(S[i * 4 + 1], S[i * 4 + 3]); if (b >= x0 && a <= x1 && d >= y0 && c <= y1) fn(i); }
+}
+// ภาพรวมของพื้นที่หลัก (ใช้ตอนซูมออกไกล เพื่อไม่ต้องวาดเส้นหลายแสนเส้นทุกเฟรม)
+function cadOverview() {
+  if (cadOv) return cadOv; const F = cad.focus || cad.main, mx = (F.x1 - F.x0) * 0.15, my = (F.y1 - F.y0) * 0.15, b = {x0: F.x0 - mx, y0: F.y0 - my, x1: F.x1 + mx, y1: F.y1 + my};
+  const k = Math.min(4096 / (b.x1 - b.x0), 4096 / (b.y1 - b.y0)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round((b.x1 - b.x0) * k)); c.height = Math.max(1, Math.round((b.y1 - b.y0) * k));
+  const g = c.getContext('2d'); g.lineWidth = 1; cadStroke(g, b.x0, b.y0, b.x1, b.y1, (x, y) => [(x - b.x0) * k, (y - b.y0) * k], 0);
+  return cadOv = {c, b};
+}
+function cadStroke(g, x0, y0, x1, y1, T, minLen) {
+  const S = cad.segs, SL = cad.sl, L = cad.layers, buck = new Map();
+  cadSegsIn(x0, y0, x1, y1, i => { const l = SL[i]; if (cad.hide.has(l)) return; const a = buck.get(l); if (a) a.push(i); else buck.set(l, [i]); });
+  const order = [...buck.keys()].sort((a, b) => L[a].hv - L[b].hv);
+  for (const l of order) { g.strokeStyle = L[l].css; g.globalAlpha = L[l].hv ? 1 : 0.55; g.beginPath();
+    for (const i of buck.get(l)) { const p = T(S[i * 4], S[i * 4 + 1]), q = T(S[i * 4 + 2], S[i * 4 + 3]); if (minLen && Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) < minLen) continue; g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); }
+    g.stroke(); }
+  g.globalAlpha = 1;
+}
+function drawCad(p) {
+  const w = cv.clientWidth, h = cv.clientHeight, wx0 = -view.ox / view.s, wx1 = (w - view.ox) / view.s, wz0 = -view.oy / view.s, wz1 = (h - view.oy) / view.s;
+  const x0 = wx0 * p.sc + p.ox, x1 = wx1 * p.sc + p.ox, y0 = wz0 * p.sc + p.oy, y1 = wz1 * p.sc + p.oy;
+  ctx.save(); ctx.lineWidth = 1;
+  if (x1 - x0 > 90000) { const o = cadOverview(), b = o.b; ctx.globalAlpha = 0.9; ctx.drawImage(o.c, sx((b.x0 - p.ox) / p.sc), sz((b.y0 - p.oy) / p.sc), (b.x1 - b.x0) / p.sc * view.s, (b.y1 - b.y0) / p.sc * view.s); }
+  else cadStroke(ctx, x0, y0, x1, y1, (x, y) => [sx((x - p.ox) / p.sc), sz((y - p.oy) / p.sc)], 0.6);
+  // ป้ายขนาดท่อ/หน้ากาก เมื่อซูมเข้าใกล้
+  if (x1 - x0 < 25000) { ctx.fillStyle = css('--mut'); ctx.font = '11px system-ui'; for (const t of cad.texts) { if (t.x < x0 || t.x > x1 || t.y < y0 || t.y > y1 || cad.hide.has(t.l) || !cad.layers[t.l].hv && !/\d\s*[xX×]\s*\d|CFM|SA|RA|EA|OA/.test(t.s)) continue; ctx.fillText(t.s.slice(0, 24), sx((t.x - p.ox) / p.sc), sz((t.y - p.oy) / p.sc)); } }
+  ctx.restore();
+}
+function cadVec() {
+  const r = room(), p = r.pdf, key = `cad|${p.ox}|${p.oy}|${r.W}|${r.L}|${[...cad.hide].join(',')}`; if (vecCache && vecCache.key === key) return vecCache;
+  const M = 4, bx = {x0: -M, z0: -M, x1: r.W + M, z1: r.L + M}, toW = (x, y) => [(x - p.ox) / p.sc, (y - p.oy) / p.sc], S = cad.segs, segs = [], texts = [], circles = [];
+  const styles = cad.layers.map(l => ({k: l.name, c: l.c, n: 0, L: 0}));
+  cadSegsIn(bx.x0 * p.sc + p.ox, bx.z0 * p.sc + p.oy, bx.x1 * p.sc + p.ox, bx.z1 * p.sc + p.oy, i => { const l = cad.sl[i]; if (cad.hide.has(l)) return; const a = toW(S[i * 4], S[i * 4 + 1]), b = toW(S[i * 4 + 2], S[i * 4 + 3]); const Ln = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]); if (Ln < 0.005) return; segs.push([a[0], a[1], b[0], b[1], l]); styles[l].n++; styles[l].L += Ln; });
+  for (const t of cad.texts) { const q = toW(t.x, t.y); if (q[0] > bx.x0 && q[0] < bx.x1 && q[1] > bx.z0 && q[1] < bx.z1 && t.s) texts.push({s: t.s, x: q[0], z: q[1], l: t.l}); }
+  const C = cad.circ; for (let i = 0; i < C.length; i += 4) { const q = toW(C[i], C[i + 1]), rr = C[i + 2] / p.sc; if (q[0] > bx.x0 && q[0] < bx.x1 && q[1] > bx.z0 && q[1] < bx.z1) circles.push([q[0] - rr, q[1] - rr, q[0] + rr, q[1] + rr]); }
+  const G = 0.5, grid = new Map();
+  segs.forEach((sg, i) => { const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]); if (L > 6) return; const k = Math.floor((sg[0] + sg[2]) / 2 / G) + ',' + Math.floor((sg[1] + sg[3]) / 2 / G); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+  const near = (x0, z0, x1, z1) => { const out = []; for (let gx = Math.floor(x0 / G) - 1; gx <= Math.floor(x1 / G) + 1; gx++) for (let gz = Math.floor(z0 / G) - 1; gz <= Math.floor(z1 / G) + 1; gz++) { const L = grid.get(gx + ',' + gz); if (L) for (const i of L) out.push(segs[i]); } return out; };
+  return vecCache = {key, segs, rects: [], circles, texts, near, styles, page: bx};
+}
+const cadKind = n => /\(RA\)|return|\bRAG?\b/i.test(n) ? 'ret' : /\(K?EA\)|exhaust|\bK?EAG?\b|kitchen/i.test(n) ? 'exh' : 'sup';
+const cadDk = n => /\(RA\)|return/i.test(n) ? 'ra' : /kitchen|\(KEA\)/i.test(n) ? 'kea' : /\(EA\)|exhaust/i.test(n) ? 'ea' : /\(OA\)|\(FA\)|outdoor|fresh/i.test(n) ? 'oa' : 'sa';
+async function detectFromCad() {
+  const r = room(), p = r.pdf, V = cadVec(), inRoom = (x, z, m = 0.05) => x > -m && z > -m && x < r.W + m && z < r.L + m;
+  $('rDetMsg').textContent = 'กำลังอ่านเลเยอร์ท่อลมและหน้ากากในแบบ DWG…'; await new Promise(f => setTimeout(f, 30));
+  // 1) หน้ากาก: จากเลเยอร์หน้ากาก ขนาด = กรอบหน้ากากจริงในแบบ
+  const out = [];
+  for (const o of cad.objs) { if (cad.hide.has(o.l)) continue; const x = (o.x - p.ox) / p.sc, z = (o.y - p.oy) / p.sc; if (!inRoom(x, z)) continue;
+    const w = +(o.w / 1000).toFixed(3), d = +(o.d / 1000).toFixed(3); if (out.some(q => Math.hypot(q.x - x, q.z - z) < Math.max(0.15, Math.min(w, d) * 0.4))) continue;
+    const type = cadKind(cad.layers[o.l].name); let cfm = 0;
+    for (const t of V.texts) { if (Math.hypot(t.x - x, t.z - z) > Math.max(1.2, Math.max(w, d) * 2)) continue; const m1 = t.s.match(/(\d{2,5})\s*CFM/i), m2 = t.s.match(/(\d{2,4})\s*(L\/S|LPS)/i); if (m1) { cfm = +m1[1]; break; } if (m2) { cfm = Math.round(+m2[1] * 2.119); break; } }
+    out.push({type, x: +x.toFixed(3), z: +z.toFixed(3), w, d, cfm, cfmLab: !!cfm, src: cad.layers[o.l].name}); }
+  // 2) ท่อลม: แยกตามเลเยอร์ (SA/RA/EA/OA) ไม่ต้องเดาสีเส้น
+  const terms = out.concat(r.items.filter(i => ['sup', 'ret', 'exh'].includes(i.t)).map(i => ({type: i.t, x: i.x, z: i.z, w: i.w, d: i.d, cfm: i.t === 'sup' ? supCfm(i) : +i.cfm || 0})));
+  const byDk = {}; cad.layers.forEach((l, i) => { if (/duct|ท่อ/i.test(l.name) && !cad.hide.has(i) && V.styles[i].n) (byDk[cadDk(l.name)] = byDk[cadDk(l.name)] || []).push(i); });
+  let ducts = []; for (const [dk, sids] of Object.entries(byDk)) ducts = ducts.concat(detectDucts(V, r, terms, null, {sids, dk}).ducts);
+  // 3) ผนัง: เฉพาะเลเยอร์ผนัง
+  const wl = new Set(cad.layers.map((l, i) => /wall|\bwl\b|brk|partition|ผนัง/i.test(l.name) ? i : -1).filter(i => i >= 0));
+  const ax = V.segs.filter(sg => wl.has(sg[4])).map(sg => { const hz = Math.abs(sg[1] - sg[3]) < 0.02, vt = Math.abs(sg[0] - sg[2]) < 0.02; if (!hz && !vt) return null; const L = hz ? Math.abs(sg[2] - sg[0]) : Math.abs(sg[3] - sg[1]); if (L < 0.8) return null;
+    return hz ? {h: 1, c: (sg[1] + sg[3]) / 2, a: Math.min(sg[0], sg[2]), b: Math.max(sg[0], sg[2])} : {h: 0, c: (sg[0] + sg[2]) / 2, a: Math.min(sg[1], sg[3]), b: Math.max(sg[1], sg[3])}; }).filter(Boolean), walls = [];
+  for (let i = 0; i < ax.length; i++) for (let j = i + 1; j < ax.length; j++) { const A = ax[i], B = ax[j]; if (A.h !== B.h) continue; const g = Math.abs(A.c - B.c); if (g < 0.08 || g > 0.3) continue;
+    const a = Math.max(A.a, B.a), b = Math.min(A.b, B.b); if (b - a < 0.8) continue; const c = (A.c + B.c) / 2, w = A.h ? {x1: a, z1: c, x2: b, z2: c, th: g} : {x1: c, z1: a, x2: c, z2: b, th: g};
+    if (!inRoom((w.x1 + w.x2) / 2, (w.z1 + w.z2) / 2, -0.25)) continue;
+    if (!walls.some(o => o.h === A.h && Math.abs((A.h ? o.z1 : o.x1) - c) < 0.15 && Math.min(A.h ? o.x2 : o.z2, b) - Math.max(A.h ? o.x1 : o.z1, a) > -0.1)) walls.push(Object.assign(w, {h: A.h})); }
+  detected = {items: out, walls, ducts, dcol: null};
+  $('rDuctCol').innerHTML = '<option value="">แยกตามเลเยอร์ของ DWG</option>';
+  const n = k => out.filter(o => o.type === k).length, sz = {}; out.forEach(o => { const k = Math.round(o.w * 1000) + '×' + Math.round(o.d * 1000); sz[k] = (sz[k] || 0) + 1; });
+  const top = Object.entries(sz).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} (${v})`).join(', ');
+  $('rDetMsg').innerHTML = `อ่านจาก DWG: หัวจ่าย <b>${n('sup')}</b> · ลมกลับ <b>${n('ret')}</b> · ลมดูดทิ้ง <b>${n('exh')}</b> · ท่อลม <b>${ducts.length}</b> แนว (${Object.keys(byDk).map(k => DK[k] ? DK[k].s : k).join(', ') || 'ไม่พบเลเยอร์ท่อในห้องนี้'}) · ผนัง <b>${walls.length}</b>${top ? '<br>ขนาดหน้ากาก: ' + esc(top) : ''}${ducts.some(d => d.hEst) ? '<br>ท่อบางแนวไม่มีป้ายขนาด ระบบประมาณความสูงให้ ตรวจอีกครั้ง' : ''}${out.some(o => !o.cfm) ? '<br>แบบไม่ได้ระบุ CFM ที่หน้ากาก ระบบใส่ค่าเริ่มต้นให้ แก้ได้ หรือใช้ "ออกแบบจาก CFM เครื่อง"' : ''}`;
+  $('rDetOpts').hidden = !(out.length || walls.length || ducts.length); draw();
+}
+// หากรอบห้องจาก DWG: ใช้หน้ากากที่อยู่ในจอตอนนี้ (ซูมไปที่ห้องที่ต้องการก่อน)
+function cadRoom() {
+  const r = room(), p = r.pdf, w = cv.clientWidth, h = cv.clientHeight, wx0 = -view.ox / view.s, wx1 = (w - view.ox) / view.s, wz0 = -view.oy / view.s, wz1 = (h - view.oy) / view.s;
+  const pts = cad.objs.filter(o => !cad.hide.has(o.l)).map(o => ({x: (o.x - p.ox) / p.sc, z: (o.y - p.oy) / p.sc, w: o.w / 1000, d: o.d / 1000})).filter(o => o.x > wx0 && o.x < wx1 && o.z > wz0 && o.z < wz1);
+  if (!pts.length) { $('rDetMsg').textContent = 'ไม่พบหน้ากากในจอ ซูมไปที่ห้องที่ต้องการก่อน แล้วกดอีกครั้ง (หรือใช้เครื่องมือ "ห้อง" ลากกรอบเอง)'; return; }
+  const m = 1.0, x0 = Math.min(...pts.map(o => o.x - o.w / 2)) - m, x1 = Math.max(...pts.map(o => o.x + o.w / 2)) + m, z0 = Math.min(...pts.map(o => o.z - o.d / 2)) - m, z1 = Math.max(...pts.map(o => o.z + o.d / 2)) + m;
+  if (x1 - x0 > 80 || z1 - z0 > 80) { $('rDetMsg').textContent = `พื้นที่ในจอกว้าง ${Math.round(x1 - x0)}×${Math.round(z1 - z0)} ม. ใหญ่เกินไปสำหรับห้องเดียว ซูมเข้าไปที่ห้องที่ต้องการก่อน`; return; }
+  r.items.forEach(it => moveItem(it, -x0, -z0)); p.ox += x0 * p.sc; p.oy += z0 * p.sc; p.roomSet = 1; r.W = snap(x1 - x0); r.L = snap(z1 - z0); vecCache = null; syncRoom(); save(); fit();
+  $('rDetMsg').textContent = `ตั้งห้อง ${r.W}×${r.L} ม. ครอบหน้ากาก ${pts.length} ตัวแล้ว ปรับขอบห้องให้ชนผนังจริงได้ แล้วกด "อ่านแบบอัตโนมัติ"`;
+}
+function cadLayerUI() {
+  const box = $('rCadLay'); if (!box) return; box.hidden = !isCad(); if (!isCad()) return;
+  const L = cad.layers.map((l, i) => ({l, i})).filter(o => o.l.n > 0).sort((a, b) => (b.l.hv - a.l.hv) || (b.l.n - a.l.n)).slice(0, 60);
+  $('rCadLayL').innerHTML = L.map(({l, i}) => `<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:2px 0"><input type="checkbox" data-cl="${i}"${cad.hide.has(i) ? '' : ' checked'} style="width:auto;min-height:0"><i style="width:10px;height:10px;border-radius:2px;flex:none;background:${l.css}"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name)}</span></label>`).join('');
+}
+
 // มาตราส่วนแบบ: 1 pt = 0.35278 มม. บนกระดาษ, รูปถูกเรนเดอร์ที่ rs พิกเซลต่อ pt
 const PT_MM = 25.4 / 72;
 const curRatio = () => { const p = room().pdf; return p && p.rs ? Math.round(1000 * p.rs / (p.sc * PT_MM)) : 0; };
-function pdfUI() { const has = !!(pdfImg && room().pdf); $('rPdfAdj').hidden = !has; if (has && document.activeElement !== $('rRatio')) { const n = curRatio(); $('rRatio').value = n || ''; $('rRatioSel').value = [...$('rRatioSel').options].some(o => +o.value === n) ? String(n) : (n ? 'custom' : ''); } }
+function pdfUI() { const has = !!((pdfImg || isCad()) && room().pdf); $('rPdfAdj').hidden = !has; $('rPdfRatioRow').hidden = $('rPdfMoveRow').hidden = isCad(); cadLayerUI(); if (has && document.activeElement !== $('rRatio')) { const n = curRatio(); $('rRatio').value = n || ''; $('rRatioSel').value = [...$('rRatioSel').options].some(o => +o.value === n) ? String(n) : (n ? 'custom' : ''); } }
 function scalePdf(k) {   // ขยาย/ย่อแบบรอบจุดกลางจอ
   const r = room(), p = r.pdf; if (!p) return;
   const wcx = (cv.clientWidth / 2 - view.ox) / view.s, wcz = (cv.clientHeight / 2 - view.oy) / view.s, pxx = wcx * p.sc + p.ox, pxz = wcz * p.sc + p.oy;
@@ -842,6 +949,7 @@ document.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(doc
 $('rPdf').addEventListener('change', async e => {
   rTab('pdf');
   const f = e.target.files[0]; if (!f) return;
+  cad = null; cadOv = null; cadLayerUI();
   $('rHint').textContent = 'กำลังโหลด PDF…';
   try {
     await ensurePdf();
@@ -852,10 +960,33 @@ $('rPdf').addEventListener('change', async e => {
   } catch (err) { $('rHint').textContent = 'เปิด PDF ไม่ได้: ' + (err && err.message || err); }
 });
 $('rPage').addEventListener('change', e => renderPage(+e.target.value));
+$('rCad').addEventListener('change', async e => {
+  rTab('pdf'); const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!/\.(dwg|dxf)$/i.test(f.name)) { $('rHint').textContent = 'รองรับไฟล์ .dwg และ .dxf'; return; }
+  const say = t => { $('rHint').textContent = t; const m = $('rDetMsg'); if (m) m.textContent = t; };
+  say(`กำลังเปิด ${f.name} (${(f.size / 1048576).toFixed(1)} MB)…`); const t0 = Date.now();
+  let w;
+  try {
+    const buf = await f.arrayBuffer(); w = new Worker('cad-worker.js?v=' + VER, {type: 'module'});
+    const out = await new Promise((ok, no) => { w.onmessage = ev => { const d = ev.data; if (d.prog) say(d.prog); else if (d.ok) ok(d.ok); else no(new Error(d.err || 'อ่านไม่ได้')); };
+      w.onerror = ev => no(new Error(ev.message || 'ตัวอ่าน DWG ทำงานไม่ได้ในเบราว์เซอร์นี้')); w.postMessage({buf, name: f.name}, [buf]); });
+    pdfImg = null; pdfDoc = null; $('rPage').hidden = true; detected = null; $('rDetOpts').hidden = true;
+    cad = out; cadPrep();
+    const r = room(), F = cad.focus || cad.main;
+    if (!(r.pdf && r.pdf.cad && r.pdf.name === f.name)) r.pdf = {cad: 1, sc: 1000, rs: 1, cal: 1, page: 1, name: f.name, ox: (F.x0 + F.x1) / 2 - r.W * 500, oy: (F.y0 + F.y1) / 2 - r.L * 500};
+    vecCache = null; pdfUI(); save(); fit();
+    const nd = cad.layers.filter(l => /duct/i.test(l.name) && l.n).length, nk = k => cad.objs.filter(o => cadKind(cad.layers[o.l].name) === k).length;
+    say(`เปิดแบบ DWG แล้ว (${Math.round((Date.now() - t0) / 1000)} วินาที): ${cad.layers.length} เลเยอร์ · เลเยอร์ท่อลม ${nd} · หน้ากากจ่าย ${nk('sup')} · ลมกลับ ${nk('ret')} · ลมดูดทิ้ง ${nk('exh')} ทั้งแบบ ` +
+      `ขั้นต่อไป: ซูมไปที่ห้องที่ต้องการ แล้วกด "หากรอบห้องจากแบบ" (หรือใช้เครื่องมือห้องลากกรอบ) จากนั้นกด "อ่านแบบอัตโนมัติ"`);
+  } catch (err) { say('เปิดไฟล์ DWG ไม่ได้: ' + (err && err.message || err)); }
+  finally { try { w && w.terminate(); } catch (e) {} }
+});
+document.addEventListener('change', e => { const i = e.target.dataset && e.target.dataset.cl; if (i == null || !cad) return; if (e.target.checked) cad.hide.delete(+i); else cad.hide.add(+i); cadOv = null; vecCache = null; draw(); });
 // ---------- อ่านแบบ PDF อัตโนมัติ (เฉพาะ PDF แบบเวกเตอร์จาก CAD) ----------
 let detected = null, vecCache = null, symLib = [], teach = null;
 // ดึงเส้น สี่เหลี่ยม วงกลม และตัวอักษร เป็นพิกัดเมตรตามมาตราส่วนปัจจุบัน
 async function extractVec() {
+  if (isCad()) return cadVec();
   const p = room().pdf, pg = +$('rPage').value || 1;
   const key = `${pg}|${p.sc}|${p.ox}|${p.oy}|${p.rs}`; if (vecCache && vecCache.key === key) return vecCache;
   const page = await pdfDoc.getPage(pg), vp = page.getViewport({scale: p.rs}), OPS = pdfjsLib.OPS, U = pdfjsLib.Util;
@@ -997,19 +1128,21 @@ function splitTees(ch) {
   return out;
 }
 const segPt = (p, a, b) => segDist({x: p[0], z: p[1]}, {x1: a[0], z1: a[1], x2: b[0], z2: b[1]}).d;
-function detectDucts(V, r, terms, colKey) {
+function detectDucts(V, r, terms, colKey, opt) {
   const box = {x0: -0.3, z0: -0.3, x1: r.W + 0.3, z1: r.L + 0.3}, st = V.styles || [];
   let sids = null, used = null;
   if (colKey) { sids = st.map((o, i) => o.k === colKey ? i : -1).filter(i => i >= 0); used = colKey; }
   else { let best = null; const pool = st.map((o, i) => [o, i]).filter(([o]) => o.n >= 4 && !(o.c[0] > 240 && o.c[1] > 240 && o.c[2] > 240));
     for (const [o, i] of pool) { const R = ductRuns(V, [i], box, terms), tot = R.reduce((a, u) => a + (u.b - u.a >= Math.max(1.5, 3 * u.w) ? u.b - u.a : 0), 0); if (!best || tot > best.tot) best = {tot, i, k: o.k}; }
     if (best && best.tot > 1) { sids = [best.i]; used = best.k; } }
+  if (opt && opt.sids) { sids = opt.sids; used = null; }
   if (!sids) return {ducts: [], col: null};
   const ch = splitTees(ductChains(ductRuns(V, sids, box, terms))), RXT = /(KEA|KE|SA|RA|OA|FA|EA)?\s*(\d{2,4})\s*[xX×*]\s*(\d{2,4})/;
   const ducts = ch.map(c => { const W = Math.round(c.w * 1000 / 50) * 50, near = (p, t) => { for (let n = 1; n < c.pts.length; n++) if (segPt(p, c.pts[n - 1], c.pts[n]) < t) return true; return false; };
     let dk = null, dh = 0;
-    for (const t of V.texts) { const m = t.s.toUpperCase().match(RXT); if (!m || !near([t.x, t.z], Math.max(1.5, c.w * 2))) continue; const a = +m[2], b = +m[3];
+    for (const t of V.texts) { const m = t.s.toUpperCase().match(RXT); if (!m || (opt && opt.dk && !m[1]) || !near([t.x, t.z], Math.max(1.5, c.w * 2))) continue; const a = +m[2], b = +m[3];
       if (Math.abs(a - W) <= 80) dh = b; else if (Math.abs(b - W) <= 80) dh = a; else continue; if (m[1]) dk = {KEA: 'kea', KE: 'kea', SA: 'sa', RA: 'ra', OA: 'oa', FA: 'oa', EA: 'ea'}[m[1]]; break; }
+    if (opt && opt.dk) dk = opt.dk;
     const tm = terms.filter(o => near([o.x, o.z], c.w / 2 + 0.6)), vote = {sa: 0, ra: 0, ea: 0}; tm.forEach(o => vote[o.type === 'sup' ? 'sa' : o.type === 'ret' ? 'ra' : 'ea']++);
     if (!dk) { const v = Object.entries(vote).sort((a, b) => b[1] - a[1])[0]; dk = v[1] ? v[0] : 'sa'; }
     const tk = {sa: 'sup', ra: 'ret', ea: 'exh'}[dk], mine = tm.filter(o => o.type === tk), cfm = Math.round(mine.reduce((a, o) => a + (+o.cfm || 0), 0));
@@ -1035,7 +1168,8 @@ function detectDucts(V, r, terms, colKey) {
 }
 async function detectFromPdf() {
   const r = room(), p = r.pdf;
-  if (!pdfDoc || !p) { $('rHint').textContent = 'อัปโหลด PDF ก่อน'; return; }
+  if (isCad()) return detectFromCad();
+  if (!pdfDoc || !p) { $('rHint').textContent = 'อัปโหลด PDF หรือ DWG ก่อน'; return; }
   if (!p.cal) { $('rHint').textContent = 'ตั้งมาตราส่วนก่อน (เลือก 1:N หรือกด "ตั้งสเกล") เพื่อให้ขนาดที่อ่านได้ถูกต้อง'; return; }
   $('rDetMsg').textContent = 'กำลังอ่านเส้นและตัวอักษรในแบบ…';
   const V = await extractVec(), {segs, rects, circles, texts} = V;
@@ -1105,6 +1239,7 @@ async function autoScale() {
 }
 // ---------- หากรอบห้องจากแบบ ----------
 async function autoRoom() {
+  if (isCad()) return cadRoom();
   const r = room(), p = r.pdf; if (!pdfDoc || !p || !p.cal) { $('rDetMsg').textContent = 'ตั้งมาตราส่วนก่อน แล้วค่อยหากรอบห้อง'; return; }
   const V = await extractVec(), pg = V.page, pa = (pg.x1 - pg.x0) * (pg.z1 - pg.z0);
   // สี่เหลี่ยมปิดที่ใหญ่ที่สุด ที่ไม่ใช่กรอบกระดาษ/กรอบชื่อแบบ
@@ -1901,11 +2036,11 @@ $('modB').addEventListener('click', e => {
   if (e.target.id === 'clrYes') { const k = new Set(ks()), r = room(); let n = 0;
     const before = r.items.length; r.items = r.items.filter(i => !(k.has(i.t) || (k.has('wall') && i.t === 'door'))); n += before - r.items.length;
     if (k.has('zone') && r.zone) { delete r.zone; zoneUI(); n++; }
-    if (k.has('pdf') && (r.pdf || pdfImg)) { r.pdf = null; pdfImg = null; pdfDoc = null; vecCache = null; detected = null; $('rPage').hidden = true; $('rDetOpts').hidden = true; try { $('rPdf').value = ''; } catch (x) {} pdfUI(); n++; }
+    if (k.has('pdf') && (r.pdf || pdfImg)) { r.pdf = null; pdfImg = null; pdfDoc = null; cad = null; cadOv = null; vecCache = null; detected = null; $('rPage').hidden = true; $('rDetOpts').hidden = true; try { $('rPdf').value = ''; } catch (x) {} pdfUI(); n++; }
     sel = null; props(); save(); draw(); $('mod').hidden = true; $('rMsg2').textContent = `ลบแล้ว ${n} รายการ · กด "↶ ย้อน" ถ้าต้องการเอากลับ`; $('rMsg2').className = 'note'; } });
 $('rClear').addEventListener('click', clearDialog);
 $('rPause').addEventListener('click', () => { if (R3) { R3.paused = !R3.paused; $('rPause').textContent = R3.paused ? 'เล่นอนุภาค' : 'หยุดอนุภาค'; } });
-$('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; pdfImg = null; syncRoom(); props(); save(); fit(); });
+$('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; pdfImg = null; cad = null; cadOv = null; syncRoom(); props(); save(); fit(); });
 
 // เริ่มต้น
 AF.onLoad = () => { sel = null; hist = []; fut = []; lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
@@ -1917,7 +2052,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = {runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = {cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
