@@ -65,6 +65,69 @@ function ductSize(it) { const cfm = +it.cfm || 0; if (cfm <= 0) return null; con
   return {dw: 2400, dh: 800}; }
 const ductLabel = it => `${(DK[it.dk] || DK.oth).s}${it.dk === 'oth' && it.name ? ' ' + it.name : ''} ${it.shape === 'round' ? 'Ø' + (+it.dd || 300) : (+it.dw || 300) + '×' + (+it.dh || 250)}${+it.cfm > 0 ? ' · ' + Math.round(+it.cfm).toLocaleString('en-US') + ' CFM' : ''}`;
 let lastDk = 'sa', ductPts = null;
+// ---------- เครื่องส่งลม (AHU / FCU / พัดลม) ----------
+// เส้นกราฟพัดลม: P(Q) = P0·(1 − (Q/Qmax)²) ผ่านจุดพิกัด (CFM, ESP) ของ datasheet; ความเร็วรอบตามกฎพัดลม Q∝N, P∝N²
+const FANT = {
+  ahu: {n: 'AHU (ส่งลม + ดูดกลับ)', side: 'sa', w: 2.0, d: 1.2},
+  fcu: {n: 'FCU ซ่อนฝ้าแบบต่อท่อ', side: 'sa', w: 1.2, d: 0.6},
+  sf: {n: 'พัดลมส่งลม / เติมอากาศ', side: 'sa', w: 0.6, d: 0.6},
+  ef: {n: 'พัดลมดูดทิ้ง (Exhaust fan)', side: 'ea', w: 0.6, d: 0.6}
+};
+const FANP = {
+  ahu: [[2000, 250], [3000, 300], [4000, 300], [6000, 350], [8000, 400], [10000, 400], [15000, 450]],
+  fcu: [[400, 30], [600, 30], [800, 40], [1000, 50], [1200, 50], [1400, 60], [1000, 100], [1400, 120]],
+  sf: [[300, 150], [600, 200], [1000, 250], [2000, 300]],
+  ef: [[150, 100], [300, 150], [600, 200], [1000, 250], [2000, 300]]
+};
+const SPD = {hi: [1, 'สูง (High)'], med: [0.85, 'กลาง (Med)'], lo: [0.7, 'ต่ำ (Low)']};
+function fanCurve(f) { const Qr = Math.max(50, +f.qr || 1000) * CFM, Pr = Math.max(5, +f.esp || 50), P0 = Math.max(Pr * 1.05, +f.p0 > 0 ? +f.p0 : Pr * 1.7), n = (SPD[f.spd] || SPD.hi)[0];
+  const Qmax = Qr / Math.sqrt(1 - Pr / P0); return {P0: P0 * n * n, Qmax: Qmax * n, at: Q => Math.max(0, P0 * n * n * (1 - (Q / (Qmax * n)) ** 2))}; }
+// ระยะตามแนวท่อและระยะห่างจากเส้นท่อ ของจุด q
+function alongDuct(q, d) { let acc = 0, best = {s: 0, dd: 1e9};
+  for (let n = 1; n < d.pts.length; n++) { const a = d.pts[n - 1], b = d.pts[n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / (L * L)));
+    const dd = Math.hypot(q[0] - a[0] - t * (b[0] - a[0]), q[1] - a[1] - t * (b[1] - a[1])); if (dd < best.dd) best = {s: acc + t * L, dd}; acc += L; } best.L = acc; return best; }
+// ความต้านทานท่อช่วง s1→s2: Δp = R·Q²  (แรงเสียดทาน Darcy + ข้องอ C 0.25)
+function ductR(d, s1, s2, Q) { const c = ductCalc(d, Math.max(30, Q / CFM)), Lseg = Math.max(0, s2 - s1); let acc = 0, bends = 0;
+  for (let n = 1; n < d.pts.length - 1; n++) { acc += Math.hypot(d.pts[n][0] - d.pts[n - 1][0], d.pts[n][1] - d.pts[n - 1][1]); const u = [d.pts[n][0] - d.pts[n - 1][0], d.pts[n][1] - d.pts[n - 1][1]], v = [d.pts[n + 1][0] - d.pts[n][0], d.pts[n + 1][1] - d.pts[n][1]];
+    if ((u[0] * v[0] + u[1] * v[1]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1) < 0.97 && acc > s1 && acc <= s2) bends++; }
+  return 1.2 / (2 * c.A * c.A) * (c.dpm > 0 ? c.dpm / (1.2 * c.V * c.V / 2) * Lseg : 0.02 * Lseg / c.De) + 1.2 / (2 * c.A * c.A) * 0.25 * bends; }
+// ความต้านทานหน้ากาก: Δp ≈ 1.5 × แรงดันความเร็วที่พื้นที่ลมผ่านจริง (ค่าทั่วไปของหน้ากากฝ้า/ช่องลมกลับ)
+function termR(t) { let ak; if (t.t === 'sup') ak = supInfo(t).ak; else ak = Math.max(0.005, (+t.w || 0.6) * (t.pos === 'ceil' ? +t.d || 0.6 : +t.hg || 0.3) * 0.7); return 1.5 * 1.2 / (2 * ak * ak); }
+const parR = Rs => { const g = Rs.filter(R => R > 0).reduce((a, R) => a + 1 / Math.sqrt(R), 0); return g ? 1 / (g * g) : Infinity; };
+// สร้างโครงข่ายท่อที่ต่อกับเครื่อง แล้วหาจุดทำงาน (CFM, แรงดัน) และลมที่ออกแต่ละหน้ากาก
+function fanNet(f, r) {
+  const ducts = r.items.filter(i => i.t === 'duct'), side = (FANT[f.fk] || FANT.fcu).side, inBox = q => Math.abs(q[0] - f.x) <= f.w / 2 + 0.6 && Math.abs(q[1] - f.z) <= f.d / 2 + 0.6;
+  // มุมมองแต่ละท่อ "จากฝั่งเครื่องออกไป": ท่อจ่ายใช้ตามลำดับ, ท่อดูด (RA/EA/OA เข้าเครื่อง) กลับลำดับ
+  const view = (d, rev) => ({d, pts: rev ? d.pts.slice().reverse() : d.pts});
+  const build = (kinds, termT, rev) => { const V = ducts.filter(d => kinds.includes(d.dk)).map(d => view(d, rev)), used = new Set();
+    const roots = V.filter(v => inBox(v.pts[0])); const terms = r.items.filter(i => termT.includes(i.t));
+    const node = (v, depth) => { used.add(v); const L = alongDuct(v.pts[v.pts.length - 1], {pts: v.pts}).L, ev = [];
+      for (const c of V) { if (used.has(c) || c === v) continue; const a = alongDuct(c.pts[0], {pts: v.pts}); if (a.dd < (+v.d.dw || 300) / 2000 + 0.35 && a.s > 0.05) ev.push({s: a.s, kid: c}); }
+      for (const t of terms) { if (t._u) continue; const a = alongDuct([t.x, t.z], {pts: v.pts}); if (a.dd < (+v.d.dw || 300) / 2000 + 0.7) { ev.push({s: Math.min(a.s, L), term: t}); t._u = 1; } }
+      ev.sort((p, q) => p.s - q.s); ev.forEach(e => { if (e.kid) e.kid = node(e.kid, depth + 1); }); return {v, L, ev, open: !ev.length && v.d.dk === 'oa'}; };
+    const trees = roots.map(v => node(v, 0)); terms.forEach(t => delete t._u); return trees; };
+  const supT = side === 'ea' ? [] : build(['sa'], ['sup'], false), suc = side === 'ea' ? build(['ea'], ['exh', 'ret'], true) : build(['ra', 'oa'], ['ret'], true);
+  // ความต้านทานรวมของกิ่ง (คิดจากปลายย้อนกลับ) และกระจายลมตามแรงดัน
+  let prevF = new Map();
+  const Rof = (n, Q0) => { const Q = prevF.get(n.v.d) || Q0; let Rd = null, sPrev = n.L; const qs = n.ev.slice().reverse();
+    if (n.open || !n.ev.length) Rd = n.open ? 1.2 / (2 * ductCalc(n.v.d).A ** 2) * 2.5 : null;
+    for (const e of qs) { const seg = ductR(n.v.d, e.s, sPrev, Q), down = Rd == null ? null : Rd + seg, br = e.kid ? Rof(e.kid, Q / 2) : termR(e.term); e.Rb = br; e.Rdown = down; Rd = down == null ? br : parR([br, down]); sPrev = e.s; }
+    n.R = Rd == null ? Infinity : Rd + ductR(n.v.d, 0, sPrev, Q); return n.R; };
+  const flow = (n, Q, out) => { out.duct.set(n.v.d, (out.duct.get(n.v.d) || 0) + Q); let q = Q;
+    for (const e of n.ev) { const dp = n.R === Infinity ? 0 : null; const Rpar = e.Rdown == null ? e.Rb : parR([e.Rb, e.Rdown]), p = Rpar * q * q, qb = e.Rdown == null ? q : Math.sqrt(p / e.Rb);
+      if (e.kid) flow(e.kid, qb, out); else out.term.set(e.term, qb); q -= qb; if (q < 1e-6) break; } };
+  let Q = (+f.qr || 1000) * CFM, res = null;
+  const C = fanCurve(f), Rint = Math.max(0, +f.dp || 0) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2);
+  for (let it = 0; it < 5; it++) {   // วนปรับแรงเสียดทานตามลมจริงในแต่ละท่อ
+    const Rs = supT.length ? parR(supT.map(n => Rof(n, Q))) : 0, Rr = suc.length ? parR(suc.map(n => Rof(n, Q))) : 0, Rsys = Rs + Rr + Rint;
+    if (!(supT.length || suc.length)) { res = {err: 'ยังไม่มีท่อต่อกับเครื่อง: วาดท่อให้เริ่ม (หรือจบ) ที่ตัวเครื่อง โดยแตะบนเครื่องเป็นจุดแรกหรือจุดสุดท้าย'}; break; }
+    if (!isFinite(Rsys) || Rsys <= 0) { res = {err: 'ท่อที่ต่อกับเครื่องยังไม่ถึงหน้ากาก: ปลายท่อต้องอยู่ที่หน้ากาก หรือท่อแยกต้องเริ่มบนท่อหลัก'}; break; }
+    Q = Math.sqrt(C.P0 / (Rsys + C.P0 / C.Qmax ** 2));
+    const out = {duct: new Map(), term: new Map()};
+    for (const n of supT) flow(n, Math.sqrt(Rs * Q * Q / n.R), out); for (const n of suc) flow(n, Math.sqrt(Rr * Q * Q / n.R), out);
+    prevF = out.duct; res = {Q, P: (Rs + Rr) * Q * Q + Rint * Q * Q, pS: Rs * Q * Q, pR: Rr * Q * Q, C, duct: out.duct, term: out.term, nS: supT.length, nR: suc.length}; }
+  return res;
+}
 function ductNote(sel) { const D = DK[sel.dk] || DK.oth, c = ductCalc(sel), vOk = c.V <= D.vmax, fOk = c.dpm <= 1.0;
   return `ยาว ${f1(c.L, 1)} ม. · ข้องอ ${c.bends} จุด${+sel.cfm > 0 ? ` · ความเร็ว <b class="${vOk ? '' : 'lo'}">${f1(c.V, 1)} m/s</b> (ควร ≤ ${D.vmax}) · แรงเสียดทาน <b class="${fOk ? '' : 'lo'}">${f1(c.dpm, 2)} Pa/m</b> (ควร ≤ 1.0) · แรงดันตกในท่อช่วงนี้ประมาณ ${f1(c.dp, 0)} Pa${c.aspect > 4 ? ' · <b class="lo">สัดส่วนท่อเกิน 4:1</b> เสียงดังและสิ้นเปลือง' : ''}${(() => { const z = ductSize(sel); return z && (sel.shape === 'round' ? z.dd !== +sel.dd : z.dw !== +sel.dw || z.dh !== +sel.dh) ? ` · ขนาดแนะนำ <b>${sel.shape === 'round' ? 'Ø' + z.dd : z.dw + '×' + z.dh} มม.</b>` : ''; })()}` : ' · ใส่ CFM เพื่อดูความเร็วลมและแรงดันตก'}`; }
 const RTYPES = {
@@ -138,13 +201,14 @@ const HINT = {
   teach: 'แตะที่สัญลักษณ์หัวจ่าย/หน้ากาก 1 ตัวในแบบ แล้วบอกว่าเป็นอะไร ระบบจะหาตัวที่เหมือนกันทั้งแบบ',
   void: 'แตะมุมแรก แล้วแตะมุมตรงข้ามของพื้นที่ที่ไม่ใช่ห้อง (ทำห้องรูปตัว L/U) ลมจะไม่ไหลผ่านส่วนนี้',
   zone: 'แตะมุมแรก แล้วแตะมุมตรงข้ามของโซนที่ต้องการจำลองละเอียด (ห้องใหญ่)',
+  fan: 'แตะตำแหน่งวางเครื่องส่งลม (AHU/FCU/พัดลม) แล้ววาดท่อ: แตะบนตัวเครื่องเป็นจุดแรก (ท่อจ่าย) หรือจุดสุดท้าย (ท่อลมกลับ/ดูด)',
   duct: 'แตะทีละจุดตามแนวท่อ (ตามทิศลมไหล) จุดที่แตะใกล้หน้ากากจะต่อเข้ากับหน้ากาก แตะจุดสุดท้ายซ้ำหรือกด "จบเส้น" เพื่อจบ',
   pdf: 'ลากเพื่อเลื่อนแบบ PDF ให้ตรงกับกรอบห้อง ใช้ปุ่ม ย่อ/ขยาย ปรับขนาดแบบ'
 };
 const toWorld = e => { const b = cv.getBoundingClientRect(); return {x: (e.clientX - b.left - view.ox) / view.s, z: (e.clientY - b.top - view.oy) / view.s}; };
 const sx = x => x * view.s + view.ox, sz = z => z * view.s + view.oy;
 const snap = v => Math.round(v * 20) / 20;
-const COL = {void: '#2b3036', ac: '#0b8f8a', sup: '#1f5fbf', ret: '#d81f14', exh: '#8a3ffc', obs: '#7a848c', door: '#d98a00', furn: '#9a6b3f'};
+const COL = {fan: '#334155', void: '#2b3036', ac: '#0b8f8a', sup: '#1f5fbf', ret: '#d81f14', exh: '#8a3ffc', obs: '#7a848c', door: '#d98a00', furn: '#9a6b3f'};
 
 function snapWall(it) { const r = room(), wi = wallInfo(it, r); if (wi.key[0] === 'x') it.x = wi.pos; else it.z = wi.pos; if (wi.iw) it.iw = wi.iw; else delete it.iw; }
 // ผนังที่อุปกรณ์ติดอยู่ (ผนังรอบห้อง หรือผนังภายใน) → key ทิศ (x0 = ผนังอยู่ด้าน −X ของอุปกรณ์), ระนาบผิวผนัง และข้อมูลผนังภายใน
@@ -239,6 +303,10 @@ function draw() {
       if (it.closed) { ctx.lineWidth = 4; ctx.beginPath(); if (it.ax === 'z') { ctx.moveTo(sx(it.x), sz(it.z - it.w / 2)); ctx.lineTo(sx(it.x), sz(it.z + it.w / 2)); } else { ctx.moveTo(sx(it.x - it.w / 2), sz(it.z)); ctx.lineTo(sx(it.x + it.w / 2), sz(it.z)); } ctx.stroke(); }
       continue;
     }
+    if (it.t === 'fan') { ctx.fillStyle = 'rgba(51,65,85,.18)'; ctx.fillRect(X, Z, Wd, Dp); ctx.strokeStyle = COL.fan; ctx.lineWidth = it === sel ? 3 : 2; ctx.strokeRect(X, Z, Wd, Dp);
+      const rr = Math.min(Wd, Dp) * 0.32; ctx.beginPath(); ctx.arc(X + Wd / 2, Z + Dp / 2, rr, 0, 7); ctx.stroke(); for (let q = 0; q < 3; q++) { const a = q * 2.094; ctx.beginPath(); ctx.moveTo(X + Wd / 2, Z + Dp / 2); ctx.quadraticCurveTo(X + Wd / 2 + Math.cos(a + 0.6) * rr, Z + Dp / 2 + Math.sin(a + 0.6) * rr, X + Wd / 2 + Math.cos(a) * rr, Z + Dp / 2 + Math.sin(a) * rr); ctx.stroke(); }
+      let lab = `${(FANT[it.fk] || FANT.fcu).n.split(' ')[0]}${it.name ? ' ' + it.name : ''}`; try { const res = fanNet(it, r); if (res && !res.err) lab += ` · ${Math.round(res.Q / CFM).toLocaleString('en-US')} CFM @ ${Math.round(res.P)} Pa`; } catch (e) {}
+      ctx.fillStyle = COL.fan; ctx.font = '600 11px Inter, sans-serif'; ctx.fillText(lab, X, Z + Dp + 13); continue; }
     if (it.t === 'void') { ctx.fillStyle = 'rgba(43,48,54,.55)'; ctx.fillRect(X, Z, Wd, Dp); ctx.save(); ctx.beginPath(); ctx.rect(X, Z, Wd, Dp); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
       for (let q = -Dp; q < Wd; q += 10) { ctx.beginPath(); ctx.moveTo(X + q, Z + Dp); ctx.lineTo(X + q + Dp, Z); ctx.stroke(); } ctx.restore(); ctx.strokeStyle = COL.void; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
       ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; if (Wd > 50) ctx.fillText('นอกห้อง', X + 4, Z + 14); continue; }
@@ -271,7 +339,7 @@ function segDist(p, w) { const ax = w.x1, az = w.z1, bx = w.x2, bz = w.z2, L2 = 
 function hit(p) {
   const r = room(), m = 10 / view.s;
   const inR = it => { const [x0, z0, x1, z1] = rectOf(it, r); return p.x >= x0 - m && p.x <= x1 + m && p.z >= z0 - m && p.z <= z1 + m; };
-  const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, wall: 2, duct: 2.5, furn: 3, obs: 3, void: 4};
+  const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, fan: 1.5, wall: 2, duct: 2.5, furn: 3, obs: 3, void: 4};
   const onDuct = it => { const hw = Math.max(m, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 2000); for (let n = 1; n < it.pts.length; n++) if (segDist(p, {x1: it.pts[n - 1][0], z1: it.pts[n - 1][1], x2: it.pts[n][0], z2: it.pts[n][1]}).d <= hw) return true; return false; };
   const cand = r.items.filter(it => it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : it.t === 'duct' ? onDuct(it) : inR(it));
   cand.sort((a, b) => pr[a.t] - pr[b.t]); return cand[0] || null;
@@ -280,6 +348,23 @@ function hitEdge(p) {
   const r = room(), m = 12 / view.s, inZ = p.z > -m && p.z < r.L + m, inX = p.x > -m && p.x < r.W + m;
   if (inZ && Math.abs(p.x - r.W) < m) return 'R'; if (inX && Math.abs(p.z - r.L) < m) return 'B';
   if (inZ && Math.abs(p.x) < m) return 'L'; if (inX && Math.abs(p.z) < m) return 'T'; return null;
+}
+function fanUI() { const el = $('rFanRes'); if (!el || !sel || sel.t !== 'fan') return; const r = room(); let res; try { res = fanNet(sel, r); } catch (e) { res = {err: e.message}; }
+  if (!res || res.err) { el.innerHTML = `<p class="note lo" style="font-size:14px">${esc(res ? res.err : 'คำนวณไม่ได้')}</p>`; return; }
+  const q = res.Q / CFM, qr = +sel.qr || 1000, ok = q >= qr * 0.9, terms = [...res.term.entries()], over = [...res.duct.entries()].filter(([d, Q]) => ductCalc(d, Q / CFM).V > (DK[d.dk] || DK.oth).vmax);
+  el.innerHTML = `<p style="font-size:16px;margin:8px 0 4px"><b>ส่งลมได้ ${Math.round(q).toLocaleString('en-US')} CFM</b> ที่แรงดันภายนอก ${Math.round(res.P)} Pa <span class="note">(${f1(q / qr * 100, 0)}% ของพิกัด)</span></p>
+    <p class="note" style="font-size:13px;margin:0">แรงดันตก: ฝั่งจ่าย ${Math.round(res.pS)} Pa · ฝั่งดูดกลับ ${Math.round(res.pR)} Pa${+sel.dp ? ` · อุปกรณ์เพิ่ม ${Math.round(+sel.dp * (q / qr) ** 2)} Pa` : ''} · ต่อท่อจ่าย ${res.nS} เส้น / ท่อดูด ${res.nR} เส้น</p>
+    <canvas id="rFanCv" width="600" height="300" style="width:100%;max-width:420px;height:auto;margin-top:6px;background:var(--soft);border-radius:8px"></canvas>
+    ${!ok ? `<p class="note lo" style="font-size:14px">ลมได้น้อยกว่าพิกัดเกิน 10%: ท่อหรือหน้ากากต้านลมมากไป ลองขยายท่อ/หน้ากาก ลดข้องอ หรือเลือกเครื่องที่ ESP สูงขึ้น</p>` : ''}${q > qr * 1.15 ? '<p class="note" style="font-size:14px">ลมเกินพิกัดมาก: ระบบท่อต้านน้อย พัดลมจะวิ่งไปทางขวาของกราฟ อาจเสียงดัง/กินไฟ ลองลดความเร็วพัดลม</p>' : ''}
+    ${over.length ? `<p class="note lo" style="font-size:14px">ท่อ ${over.length} เส้นลมเร็วเกินเกณฑ์ที่ลมจริงนี้ (เสียงดัง)</p>` : ''}
+    ${terms.length ? `<details style="margin-top:6px"><summary>ลมที่ออกแต่ละหน้ากาก (${terms.length} จุด)</summary><ul style="font-size:14px;margin:4px 0">${terms.map(([t, Qt]) => `<li>${t.t === 'sup' ? 'หัวจ่าย' : t.t === 'ret' ? 'ลมกลับ' : 'ดูดทิ้ง'} ที่ X ${f1(t.x, 1)} Z ${f1(t.z, 1)}: <b>${Math.round(Qt / CFM)}</b> CFM <span class="note">(ตั้งไว้ ${Math.round(t.t === 'sup' ? supCfm(t) : +t.cfm || 0)})</span></li>`).join('')}</ul></details>` : ''}
+    <button class="pri" id="rFanApply" style="margin-top:6px">ใช้ลมที่คำนวณได้กับหน้ากากและท่อ</button>`;
+  const cv2 = $('rFanCv'), g = cv2.getContext('2d'), C = res.C, qm = Math.max(C.Qmax, res.Q * 1.3), pm = C.P0 * 1.1, X = v => 40 + v / qm * 545, Y = v => 270 - v / pm * 250, cs = getComputedStyle(document.body);
+  g.clearRect(0, 0, 600, 300); g.font = '20px Inter, sans-serif'; g.fillStyle = cs.getPropertyValue('--mut') || '#666'; g.fillText('Pa', 4, 24); g.fillText('CFM', 540, 294);
+  g.strokeStyle = '#1f5fbf'; g.lineWidth = 3; g.beginPath(); for (let k = 0; k <= 50; k++) { const Q = C.Qmax * k / 50; k ? g.lineTo(X(Q), Y(C.at(Q))) : g.moveTo(X(Q), Y(C.at(Q))); } g.stroke();
+  const Rt = res.P / (res.Q * res.Q); g.strokeStyle = '#d81f14'; g.beginPath(); for (let k = 0; k <= 50; k++) { const Q = qm * k / 50, P = Rt * Q * Q; if (P > pm) break; k ? g.lineTo(X(Q), Y(P)) : g.moveTo(X(Q), Y(P)); } g.stroke();
+  g.fillStyle = '#0a8f3c'; g.beginPath(); g.arc(X(res.Q), Y(res.P), 8, 0, 7); g.fill(); g.fillStyle = cs.getPropertyValue('--ink') || '#000'; g.fillText(`${Math.round(q)} CFM / ${Math.round(res.P)} Pa`, Math.min(X(res.Q) + 12, 400), Y(res.P) - 10);
+  g.fillStyle = '#1f5fbf'; g.fillText('กราฟพัดลม', 60, 40); g.fillStyle = '#d81f14'; g.fillText('ความต้านทานระบบท่อ', 60, 64);
 }
 function drawDucts(r) {
   const list = r.items.filter(i => i.t === 'duct'); if (ductPts) list.push({t: 'duct', dk: lastDk, pts: ductPts, dw: 300, dh: 250, ghost: 1});
@@ -303,20 +388,28 @@ function drawDucts(r) {
 }
 // จุดของท่อ: ดูดเข้าหาจุดกึ่งกลางหน้ากาก/แอร์ใกล้ ๆ และจัดให้ตรงแนวแกนถ้าเกือบตรง
 function ductSnap(p, prev) { const r = room(); let q = {x: snap(p.x), z: snap(p.z)}, tm = null;
-  for (const i of r.items) if (['sup', 'ret', 'exh', 'ac'].includes(i.t) && Math.hypot(i.x - p.x, i.z - p.z) < Math.max(0.35, 18 / view.s)) { q = {x: i.x, z: i.z}; tm = i; break; }
-  if (!tm && prev) { const dx = q.x - prev.x, dz = q.z - prev.z, ang = Math.abs(Math.atan2(dz, dx)) * 180 / Math.PI; if (ang < 12 || ang > 168) q.z = prev.z; else if (Math.abs(ang - 90) < 12) q.x = prev.x; }
+  for (const i of r.items) if (['sup', 'ret', 'exh', 'ac', 'fan'].includes(i.t) && (i.t === 'fan' ? Math.abs(i.x - p.x) < i.w / 2 + 0.1 && Math.abs(i.z - p.z) < i.d / 2 + 0.1 : Math.hypot(i.x - p.x, i.z - p.z) < Math.max(0.35, 18 / view.s))) { q = {x: i.x, z: i.z}; tm = i; break; }
+  if (!tm) for (const d of r.items) { if (d.t !== 'duct') continue; const a = alongDuct([p.x, p.z], d); if (a.dd < (+d.dw || 300) / 2000 + Math.max(0.15, 10 / view.s)) {   // แตะบนท่อเดิม: เริ่ม/จบท่อแยกบนแนวท่อนั้นพอดี
+      let acc = 0; for (let n = 1; n < d.pts.length; n++) { const A = d.pts[n - 1], B = d.pts[n], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (a.s <= acc + L + 1e-6) { const t = (a.s - acc) / (L || 1); q = {x: +(A[0] + (B[0] - A[0]) * t).toFixed(3), z: +(A[1] + (B[1] - A[1]) * t).toFixed(3)}; break; } acc += L; }
+      tm = null; q.onDuct = d; break; } }
+  if (!tm && !q.onDuct && prev) { const dx = q.x - prev.x, dz = q.z - prev.z, ang = Math.abs(Math.atan2(dz, dx)) * 180 / Math.PI; if (ang < 12 || ang > 168) q.z = prev.z; else if (Math.abs(ang - 90) < 12) q.x = prev.x; }
   return Object.assign(q, {tm}); }
 function ductTap(p) { const prev = ductPts && ductPts.length ? {x: ductPts.at(-1)[0], z: ductPts.at(-1)[1]} : null, q = ductSnap(p, prev);
-  if (!ductPts) { ductPts = []; ductPts.term = []; }
+  if (!ductPts) { ductPts = []; ductPts.term = []; ductPts.at0 = null; }
   if (prev && Math.hypot(q.x - prev.x, q.z - prev.z) < Math.max(0.15, 14 / view.s)) { ductDone(); return; }
   if (q.tm && prev && ductPts.length > 1) { const lp = ductPts.at(-1); if (Math.abs(q.x - lp[0]) < 0.3) lp[0] = q.x; else if (Math.abs(q.z - lp[1]) < 0.3) lp[1] = q.z; }   // ให้ท่อเลี้ยวเข้าหน้ากากเป็นมุมฉาก
-  ductPts.push([q.x, q.z]); if (q.tm) ductPts.term.push(q.tm); ductBar(); draw(); }
+  ductPts.push([q.x, q.z]); if (q.tm) ductPts.term.push(q.tm); if (ductPts.length === 1) ductPts.at0 = q.tm || null; ductPts.atN = q.tm || null; ductBar(); draw(); }
 function ductBar() { const b = $('rDuctBar'); b.hidden = !ductPts; if (ductPts) $('rDuctN').textContent = `${ductPts.length} จุด`; }
 function ductDone() { const r = room(), P = ductPts; ductPts = null; ductBar();
-  if (P && P.length >= 2) { const tms = P.term || [], tt = tms[0] || tms.at(-1), dk = tt ? ({sup: 'sa', ac: 'sa', ret: 'ra', exh: 'ea'}[tt.t] || lastDk) : lastDk;
+  if (P && P.length >= 2) { const tms = (P.term || []).filter(i => i.t !== 'fan'), fanE = [P.at0, P.atN].find(i => i && i.t === 'fan'), tt = tms[0] || tms.at(-1);
+    let dk = tt ? ({sup: 'sa', ac: 'sa', ret: 'ra', exh: 'ea'}[tt.t] || lastDk) : fanE ? (FANT[fanE.fk] && FANT[fanE.fk].side === 'ea' ? 'ea' : P.at0 === fanE ? 'sa' : 'ra') : lastDk;
     const cfm = tms.reduce((a, i) => a + (i.t === 'sup' ? supCfm(i) : i.t === 'ac' ? 0 : +i.cfm || 0), 0);
     const it = {id: nid('du'), t: 'duct', dk, shape: 'rect', dw: 300, dh: 250, cfm: cfm || '', elev: +(r.H + 0.1).toFixed(2), name: '', pts: P.map(p => [p[0], p[1]])};
-    if (dk === 'ra' || dk === 'ea') it.pts.reverse(); const z = ductSize(it); if (z) Object.assign(it, z);
+    // ลำดับจุด = ทิศลม: ลมจ่ายไหลจากเครื่อง/ท่อหลักไปหาหน้ากาก, ลมกลับ/ดูดทิ้งไหลจากหน้ากากไปหาเครื่อง
+    const isT = i => i && i.t !== 'fan', supSide = dk === 'sa' || dk === 'oa' && !fanE;
+    if (supSide ? (isT(P.at0) && !isT(P.atN)) || (P.atN && P.atN.t === 'fan') : (isT(P.atN) && !isT(P.at0)) || (P.at0 && P.at0.t === 'fan')) it.pts.reverse();
+    if (dk === 'oa' && fanE && P.at0 === fanE) it.pts.reverse();
+    const z = ductSize(it); if (z) Object.assign(it, z);
     lastDk = dk; r.items.push(it); sel = it; save(); props(); }
   setTool('sel'); draw(); }
 function setTool(t) {
@@ -356,6 +449,8 @@ cv.addEventListener('pointerdown', e => {
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'duct') { ductTap(p); return; }
+  if (tool === 'fan') { const T = FANT.fcu, it = {id: nid('fn'), t: 'fan', fk: 'fcu', qr: 1000, esp: 50, p0: '', spd: 'hi', dp: 0, x: snap(p.x), z: snap(p.z), w: T.w, d: T.d, elev: +(r.H + 0.1).toFixed(2), name: ''};
+    r.items.push(it); sel = it; setTool('sel'); props(); save(); return; }
   if (tool === 'furn') {
     const fk = lastFurn, c = FURN[fk], it = {id: nid('f'), t: 'furn', fk, x: snap(p.x), z: snap(p.z), w: c.w, d: c.d, h: c.h, q: c.q};
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
@@ -593,6 +688,14 @@ function props(onlyVals) {
     const gapA = (+sel.w || 0.9) * 0.012 + (2 * (+sel.h || 2.1) + (+sel.w || 0.9)) * 0.002;
     h = `<h3>ประตู / ช่องเปิด</h3><div class="g">${inp('w', 'กว้าง m')}${inp('h', 'สูง m')}${selF('closed', 'สถานะ', [['', 'เปิด / ช่องเปิดโล่ง'], ['1', 'ปิด (ลมผ่านร่องประตู)']], sel.closed ? '1' : '')}${sel.closed ? inp('gap', 'พื้นที่ร่องประตู m²', 'คิดให้ ' + f1(gapA, 3)) : ''}</div>
       ${sel.closed ? '<p class="note">ประตูปิด: ห้องสองฝั่งแยกกัน ลมไหลผ่านร่องใต้/รอบประตูตามความต่างแรงดัน ใช้ดูแรงดันไล่ระดับระหว่างห้อง</p>' : ''}<p class="note">ลากเพื่อเลื่อนตามแนวผนัง ลากปลายเพื่อปรับความกว้าง</p>`;
+  } else if (sel.t === 'fan') {
+    const T = FANT[sel.fk] || FANT.fcu, ps = FANP[sel.fk] || [];
+    h = `<h3>เครื่องส่งลม</h3><div class="g">${selF('fk', 'ประเภทเครื่อง', Object.entries(FANT).map(([v, t]) => [v, t.n]))}
+      ${selF('preset', 'ขนาดมาตรฐาน (datasheet ทั่วไป)', [['', '— เลือกเพื่อเติมค่า —'], ...ps.map(([q, p]) => [q + '|' + p, `${q.toLocaleString('en-US')} CFM @ ESP ${p} Pa`])], '')}
+      ${inp('qr', 'ลมพิกัด CFM (จาก datasheet)')}${inp('esp', 'แรงดันภายนอกที่พิกัด ESP Pa')}${inp('p0', 'แรงดันสูงสุดตอนลมเป็น 0 Pa', 'อัตโนมัติ ' + Math.round(Math.max(5, +sel.esp || 50) * 1.7))}
+      ${selF('spd', 'ความเร็วพัดลม', Object.entries(SPD).map(([v, o]) => [v, o[1]]), sel.spd || 'hi')}${inp('dp', 'แรงดันเพิ่ม (ไส้กรองตัน/อุปกรณ์เสริม) Pa')}${inp('elev', 'ระดับติดตั้ง m')}
+      <div><label for="rp-fname">ชื่อ/รหัสเครื่อง</label><input id="rp-fname" data-txt="name" maxlength="40" value="${esc(sel.name || '')}" placeholder="เช่น FCU-01"></div></div>
+      <div id="rFanRes"></div>`;
   } else if (sel.t === 'duct') {
     h = `<h3>ท่อลม</h3><div class="g">${selF('dk', 'ชนิดท่อ', Object.entries(DK).map(([v, t]) => [v, t.n]))}${sel.dk === 'oth' ? `<div><label for="rp-dname">ชื่อท่อ</label><input id="rp-dname" data-txt="name" maxlength="40" value="${esc(sel.name || '')}" placeholder="เช่น ท่อดูดฝุ่น"></div>` : ''}
       ${selF('shape', 'รูปทรง', [['rect', 'สี่เหลี่ยม'], ['round', 'กลม']], sel.shape || 'rect')}
@@ -608,10 +711,13 @@ function props(onlyVals) {
     h = `<h3>สิ่งกีดขวาง / เครื่องจักร</h3><div class="g">${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('h', 'สูง m')}${inp('q', 'ความร้อนที่ปล่อย W')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
   }
   el.innerHTML = h + `<button class="del" id="rDel" style="margin-top:10px">ลบรายการนี้</button>`;
+  if (sel.t === 'fan') fanUI();
 }
 $('rProps').addEventListener('input', e => {
   if (!sel) return;
   if (e.target.dataset.blow !== undefined) { sel.blow = [...$('rProps').querySelectorAll('[data-blow]')].filter(c => c.checked).map(c => c.dataset.blow).join(''); if (!sel.blow) { e.target.checked = true; sel.blow = e.target.dataset.blow; } save(); draw(); props(); return; }
+  if (sel && sel.t === 'fan' && e.target.dataset.k === 'preset') { const [q, p] = e.target.value.split('|'); if (q) { sel.qr = +q; sel.esp = +p; sel.p0 = ''; } save(); props(); draw(); return; }
+  if (sel && sel.t === 'fan' && e.target.dataset.k === 'fk') { const T = FANT[e.target.value]; sel.fk = e.target.value; if (T) { sel.w = T.w; sel.d = T.d; const p = (FANP[sel.fk] || [])[Math.floor((FANP[sel.fk] || []).length / 2)]; if (p) { sel.qr = p[0]; sel.esp = p[1]; sel.p0 = ''; } } save(); props(); draw(); return; }
   if (sel && sel.t === 'duct' && e.target.dataset.k === 'dh') sel.hEst = 0;
   if (e.target.dataset.txt !== undefined) { sel[e.target.dataset.txt] = e.target.value.slice(0, 60); save(); draw(); return; }
   const k = e.target.dataset.k; if (!k) return;
@@ -621,11 +727,16 @@ $('rProps').addEventListener('input', e => {
   if (sel.t === 'furn' && k === 'fk') { const c = FURN[sel.fk]; Object.assign(sel, {w: c.w, d: c.d, h: c.h, q: c.q}); lastFurn = sel.fk; }
   if (isSel || ['len', 'w', 'd', 'hg', 'cfm'].includes(k) || (sel.t === 'ac' && k === 'btu')) derive(sel, k);
   if (sel.t === 'duct' && !isSel) { const n = $('rDuctNote'); if (n) n.innerHTML = ductNote(sel); draw(); }
+  if (sel.t === 'fan') { if (sel.p0 === 0) sel.p0 = ''; fanUI(); draw(); }
   if (sel.t === 'ac' && !isSel) { const n = $('rProps').querySelector('p.note'); if (n) { const Q = acCfm(sel), oa = Math.min(Q, Math.max(0, +sel.oa || 0)); n.innerHTML = `ใช้คำนวณ: <b>${Q} CFM</b>${+sel.cfm > 0 ? ' (ค่าที่กรอกเอง)' : ' (ประมาณจาก BTU — แก้ได้ตาม datasheet หรือค่าวัดหน้างาน)'} · ลมออก ${f1(acTs(sel), 1)} °C · ดูดลมในห้องกลับ ${Q - oa} CFM${oa > 0 ? ` · <b>ทำให้ห้องเป็นบวก +${oa} CFM</b>` : ''}`; } }
   if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
   save(); draw();
 });
-$('rProps').addEventListener('click', e => { if (sel && sel.t === 'duct' && e.target.id === 'rDuctRev') { sel.pts.reverse(); save(); draw(); return; }
+$('rProps').addEventListener('click', e => { if (sel && sel.t === 'fan' && e.target.id === 'rFanApply') { const res = fanNet(sel, room()); if (!res || res.err) return; let n = 0, lk = 0;
+    for (const [t, Qt] of res.term) { const v = Math.round(Qt / CFM / 5) * 5; if (t.t === 'sup' && t.term) { lk++; continue; } t.cfm = v; n++; }
+    for (const [d, Qd] of res.duct) d.cfm = Math.round(Qd / CFM / 5) * 5; save(); draw(); props();
+    $('rMsg2').textContent = `ใส่ลมจากเครื่อง ${sel.name || ''} ให้หน้ากาก ${n} จุดและท่อ ${res.duct.size} เส้นแล้ว${lk ? ` (ข้าม ${lk} หัวที่ผูกกับระบบท่อด้านบน)` : ''} กด "จำลอง 3D" เพื่อดูผลในห้อง`; $('rMsg2').className = 'note'; return; }
+  if (sel && sel.t === 'duct' && e.target.id === 'rDuctRev') { sel.pts.reverse(); save(); draw(); return; }
   if (sel && sel.t === 'duct' && e.target.id === 'rDuctFit') { const z = ductSize(sel); if (z) Object.assign(sel, z); save(); draw(); props(); return; }
   if (e.target.id === 'rUseSize' && sel) { sel.size = e.target.dataset.size; derive(sel, 'size'); save(); draw(); props(); return; }
   if (e.target.id === 'rRot' && sel) { [sel.w, sel.d] = [sel.d, sel.w]; sel.rot = sel.rot ? 0 : 1; save(); draw(); props(); return; } if (e.target.id !== 'rDel' || !sel) return; const r = room(); r.items = r.items.filter(i => i !== sel); sel = null; props(); save(); draw(); });
@@ -1025,7 +1136,7 @@ function runSim(quality) {
       else { const my = +it.my || 2.3, cf = it.ak === 'cf', hs = cf ? 0.12 : 0.08;
         acs.push({t: 'sup', x: +it.x, z: +it.z, w: it.w, d: it.w, hg: hs, my, mount: 'wall', down: false, blow: '', ak: it.w * hs * 0.85, vf: 1, cfm: Q, ts, ac: 1, acAuto: auto, iw: iwA, tilt: acTilt(it)},
           {t: 'ret', pos: 'high', x: +it.x, z: +it.z, w: it.w, hg: 0.12, iw: iwA, yc: Math.min(r.H - 0.08, Math.max(0.2, cf ? my - 0.2 : my + 0.2)), fix: Q - oa, ac: 1}); } }
-    const items = r.items.filter(it => it.t !== 'ac' && it.t !== 'duct').map(it => {
+    const items = r.items.filter(it => it.t !== 'ac' && it.t !== 'duct' && it.t !== 'fan').map(it => {
       if (it.t === 'void') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: r.H + 1, q: 0};
       if (it.t === 'furn') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: +it.h, q: +it.q || 0};
       if (it.t !== 'sup') return Object.assign({}, it, onWall(it) ? {iw: wallInfo(it, r).iw} : {});
@@ -1329,6 +1440,8 @@ function show3d(F, lines, keepCam) {
     if (orient === 'h') m.rotation.x = -Math.PI / 2; if (orient === 'x') m.rotation.y = Math.PI / 2; m.position.copy(P(x, y, z)); sc.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: col})); e.rotation.copy(m.rotation); e.position.copy(m.position); sc.add(e); return m; };
   for (const it of F.r.items) {
+    if (it.t === 'fan') { const hh = it.fk === 'ahu' ? 1.2 : it.fk === 'fcu' ? 0.3 : 0.45, g = new THREE.BoxGeometry(it.w, hh, it.d), m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0x64748b, transparent: pres, opacity: pres ? 0.6 : 1}));
+      m.position.copy(P(it.x, (+it.elev || F.H + 0.1) + hh / 2, it.z)); sc.add(m); const e2 = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x1e293b})); e2.position.copy(m.position); sc.add(e2); continue; }
     if (it.t === 'duct') { const D = DK[it.dk] || DK.oth, rd = it.shape === 'round', a = (rd ? +it.dd || 300 : +it.dw || 300) / 1000, b = (rd ? +it.dd || 300 : +it.dh || 250) / 1000, y = (+it.elev || F.H + 0.1) + b / 2;
       const mat = new THREE.MeshLambertMaterial({color: D.c3, transparent: true, opacity: pres ? 0.5 : 0.8});
       for (let n = 1; n < it.pts.length; n++) { const [ax, az] = it.pts[n - 1], [bx, bz] = it.pts[n], L = Math.hypot(bx - ax, bz - az); if (L < 0.01) continue;
@@ -1732,6 +1845,7 @@ function buildReport() {
   const sups = r.items.filter(i => i.t === 'sup').map((it, n) => { const T = TYPES[kindOf(it)], inf = supInfo(it);
     return `<tr>${td([n + 1, esc(T.n), esc(T.slot ? `ยาว ${f1(it.len, 2)} ม. ${it.ns} ช่อง` : it.size === 'custom' ? `${f1(it.w * 1000, 0)}×${f1((T.mount === 'wall' ? it.hg : it.d) * 1000, 0)}` : it.size || '-'), f1(supCfm(it), 0), f1(supTs(it), 1), f1(inf.v0, 1) + (inf.warn ? ' ⚠' : ''), f1(inf.t25, 1), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`; }).join('');
   const rex = r.items.filter(i => i.t === 'ret' || i.t === 'exh').map((it, n) => `<tr>${td([n + 1, it.t === 'ret' ? 'ลมกลับ (RA)' : 'ลมดูดทิ้ง (EA)', esc(((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [['', '-']])[0])[1]), {low: 'ผนังต่ำ', high: 'ผนังสูง', ceil: 'ฝ้า'}[it.pos] || '-', esc(it.size || '-'), +it.cfm > 0 ? f1(+it.cfm, 0) : 'แบ่งตามพื้นที่', `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
+  const fnr = r.items.filter(i => i.t === 'fan').map((it, n) => { let res = null; try { res = fanNet(it, r); } catch (e) {} return `<tr>${td([n + 1, esc((FANT[it.fk] || FANT.fcu).n + (it.name ? ' ' + it.name : '')), `${f1(+it.qr || 0, 0)} @ ${f1(+it.esp || 0, 0)} Pa`, (SPD[it.spd] || SPD.hi)[1], res && !res.err ? f1(res.Q / CFM, 0) : '–', res && !res.err ? f1(res.P, 0) : '–'])}</tr>`; }).join('');
   const dur = r.items.filter(i => i.t === 'duct').map((it, n) => { const c = ductCalc(it); return `<tr>${td([n + 1, esc((DK[it.dk] || DK.oth).n + (it.dk === 'oth' && it.name ? ' ' + it.name : '')), it.shape === 'round' ? 'Ø' + (+it.dd || 300) : (+it.dw || 300) + '×' + (+it.dh || 250), +it.cfm > 0 ? f1(+it.cfm, 0) : '–', f1(c.L, 1), +it.cfm > 0 ? f1(c.V, 1) : '–', +it.cfm > 0 ? f1(c.dpm, 2) : '–'])}</tr>`; }).join('');
   const acr = r.items.filter(i => i.t === 'ac').map((it, n) => `<tr>${td([n + 1, esc((ACT[it.ak] || ACT.wall).n), f1(+it.btu || 0, 0), f1(acCfm(it), 0) + (+it.cfm > 0 ? '' : ' (ประมาณ)'), f1(acTs(it), 1), f1(+it.oa || 0, 0), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
   const furnQ = r.items.filter(i => i.t === 'obs' || i.t === 'furn').reduce((a, i) => a + (+i.q || 0), 0);
@@ -1751,6 +1865,7 @@ function buildReport() {
   <p>ภาระความร้อน: คน ${r.th.people || 0} คน · ไฟ ${r.th.light || 0} W/m² · ผนัง/หลังคา/กระจก ${r.th.env || 0} W · เครื่องจักรและเฟอร์นิเจอร์ ${f1(furnQ, 0)} W · รวม ${f1(m.load, 0)} W · ลมจ่าย ${f1(r.th.ts, 1)} °C · ห้องที่ต้องการ ${f1(r.th.tset, 1)} °C</p>
   <figure><img src="${imgs.plan}" alt="ผังห้อง" class="plan"><figcaption>ผังห้อง (มุมมองจากด้านบน)</figcaption></figure>
   <h2>ตารางหัวจ่ายลม</h2><table>${th(['#', 'ประเภท', 'ขนาด (มม.)', 'CFM', 'ลมจ่าย °C', 'ความเร็วหน้ากาก m/s', 'ระยะพุ่งถึง 0.25 m/s (ม.)', 'ตำแหน่ง X, Z (ม.)'])}${sups}</table>
+  ${fnr ? `<h2>เครื่องส่งลม</h2><table>${th(['#', 'เครื่อง', 'พิกัด (CFM @ ESP)', 'ความเร็วพัดลม', 'ส่งลมได้ (CFM)', 'แรงดันใช้งาน (Pa)'])}${fnr}</table>` : ''}
   ${dur ? `<h2>ท่อลม</h2><table>${th(['#', 'ชนิด', 'ขนาด (มม.)', 'CFM', 'ยาว (ม.)', 'ความเร็ว (m/s)', 'แรงเสียดทาน (Pa/m)'])}${dur}</table>` : ''}
   ${acr ? `<h2>แอร์ (เครื่องปรับอากาศ)</h2><table>${th(['#', 'ประเภท', 'BTU', 'CFM', 'ลมออก °C', 'OA CFM', 'X, Z (ม.)'])}${acr}</table>` : ''}
   ${rex ? `<h2>ช่องลมกลับและลมดูดทิ้ง</h2><table>${th(['#', 'ชนิด', 'หน้ากาก', 'ตำแหน่ง', 'ขนาด (มม.)', 'CFM', 'X, Z (ม.)'])}${rex}</table>` : ''}
