@@ -116,6 +116,7 @@ function ductJoin(r) {
             if (sAl < -0.05 || sAl > LS + 0.05 || t < -Wd(o) / 2 - 0.05 || t > reach || Math.abs(t) < 0.005) continue; if (!best || Math.abs(t) < best.dist) best = {type: 'tee', X, dist: Math.abs(t)}; } }
         if (!best) continue;
         if (best.type === 'tee' && hy(q, best.X) < 0.01) continue;
+        if (best.type === 'tee' && hy(nb, best.X) < 0.2) continue;   // ห้ามดึงปลายจนท่อเหลือสั้นกว่า 20 ซม.
         if (best.type !== 'tee') { const o = best.o, r2 = best.oe ? o.pts[o.pts.length - 1] : o.pts[0], same0 = Math.abs(Wd(d) - Wd(o)) <= 0.05 && Math.abs((+d.dh || 250) - (+o.dh || 250)) <= 50; if (!same0 && hy(q, r2) < 0.01) continue; }
         ch++; st[best.type]++;
         if (best.type === 'tee') { P[i] = [+best.X[0].toFixed(3), +best.X[1].toFixed(3)]; continue; }
@@ -127,7 +128,8 @@ function ductJoin(r) {
           A[A.length - 1] = X; B[0] = X.slice(); let C = A.concat(B.slice(1)); if (!end) C.reverse(); d.pts = C; o.dead = true; }
         if (!d.cfm && o.cfm) d.cfm = o.cfm; break; } }
     if (!ch) break; }
-  for (const d of D) if (!d.bend) d.bend = 'rad';
+  // ล้างจุดซ้ำ และท่อที่หดจนสั้นเกินไป (ชิ้นที่จริง ๆ เป็นหน้าตัดของท่อตั้ง)
+  for (const d of D) { if (d.dead) continue; d.pts = d.pts.filter((p, n, A) => !n || hy(A[n - 1], p) > 0.01); let L = 0; for (let n = 1; n < d.pts.length; n++) L += hy(d.pts[n - 1], d.pts[n]); if (d.pts.length < 2 || L < 0.2) d.dead = true; if (!d.bend) d.bend = 'rad'; }
   r.items = r.items.filter(i => !i.dead); return st;
 }
 // ความต้านทานท่อช่วง s1→s2: Δp = R·Q²  (แรงเสียดทาน Darcy + ข้องอ C 0.25)
