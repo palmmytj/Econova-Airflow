@@ -120,7 +120,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 <section class="wrap top">
   <div class="pn">
     <h2 style="font-size:20px">ผังระบบท่อ</h2>
-    <p class="note">ตัวอย่างระบบสมมติ แก้หรือลบได้ทั้งหมดด้านล่าง · ตัวเลขบนท่อ = CFM ที่ไหลผ่าน</p>
+    <p class="note" id="schNote">ตัวอย่างระบบสมมติ แก้หรือลบได้ทั้งหมดด้านล่าง · ตัวเลขบนท่อ = CFM ที่ไหลผ่าน</p>
     <svg id="sch" role="img" aria-label="ผังท่อลมและ CFM ของแต่ละหัวจ่าย"></svg>
   </div>
   <div class="pn">
@@ -168,10 +168,10 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 </section>
 
 <style>
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:8px}
 .card{background:var(--pn);border-radius:10px;padding:14px;border-left:5px solid var(--ink)}
 .card.t{border-left-color:var(--mut)}
-.card h3{font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.card h3{font-size:14px;display:flex;justify-content:space-between;gap:6px;align-items:center}.card h3>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .cb{display:flex;gap:6px;flex:none}.card .cb button{min-height:32px;padding:4px 10px;font-size:13px}.card .sum{margin:4px 0 0;font-size:13px;color:var(--mut)}.card{padding:10px 12px}.card .res{margin-top:6px}
 .card .g{margin-top:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .card .w{grid-column:1/-1}
 .res{margin-top:10px;font-size:14px;background:var(--soft);border-radius:6px;padding:8px 10px}
@@ -501,6 +501,7 @@ const cls=p=>p<90?'lo':p>110?'hi':'';
 const ducts=()=>S.items.filter(x=>x.kind==='duct');
 const descIds=id=>{const k=kidsOf(),o=new Set(),w=i=>(k[i]||[]).forEach(c=>{o.add(c.id);w(c.id)});w(id);return o};
 
+const edOpen=new Set();
 function renderEd(){
  const ds=ducts();
  $('ed').innerHTML=S.items.map(x=>{
@@ -508,14 +509,16 @@ function renderEd(){
   const opts=[['fan','พัดลม'],...ds.filter(d=>d.id!==x.id&&!bad.has(d.id)).map(d=>[d.id,d.name||d.id])]
    .map(([v,n])=>`<option value="${esc(v)}"${v===x.parent?' selected':''}>${esc(n)}</option>`).join('');
   const inp=(f,l,w,t='number')=>`<div${w?' class="w"':''}><label for="${x.id}-${f}">${l}</label><input id="${x.id}-${f}" data-id="${x.id}" data-f="${f}" type="${t}" ${t==='number'?'inputmode="decimal" step="any"':''} value="${esc(x[f])}"></div>`;
-  const head=`<h3><span>${x.kind==='duct'?'ท่อ':'หัวจ่าย'}</span><button class="del" data-del="${x.id}">ลบ</button></h3>`;
+  const op=edOpen.has(x.id),par=x.parent==='fan'?'พัดลม':((S.items.find(i=>i.id===x.parent)||{}).name||'-');
+  const sum=x.kind==='duct'?`${x.shape==='round'?'Ø'+x.d:x.w+'×'+x.h} มม. · ${x.L} ม. · จาก ${esc(par)}`:`${x.q} CFM ตามแบบ · จาก ${esc(par)}${+x.meas>0?' · วัดได้ '+x.meas:''}`;
+  const head=`<h3><span>${esc(x.name||(x.kind==='duct'?'ท่อ':'หัวจ่าย'))}</span><span class="cb"><button class="edt" data-edt="${x.id}" aria-expanded="${op}">${op?'ปิด':'แก้ไข'}</button><button class="del" data-del="${x.id}">ลบ</button></span></h3><p class="sum">${sum}</p>`;
   const pa=`<div><label for="${x.id}-parent">ต่อจาก</label><select id="${x.id}-parent" data-id="${x.id}" data-f="parent">${opts}</select></div>`;
   if(x.kind==='duct'){
    const sh=`<div><label for="${x.id}-shape">รูปทรง</label><select id="${x.id}-shape" data-id="${x.id}" data-f="shape"><option value="rect"${x.shape==='rect'?' selected':''}>สี่เหลี่ยม</option><option value="round"${x.shape==='round'?' selected':''}>กลม</option></select></div>`;
    const size=x.shape==='round'?inp('d','Ø mm'):inp('w','กว้าง mm')+inp('h','สูง mm');
-   return `<div class="card">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${sh}${size}${inp('L','ยาว m')}${inp('K','K ข้อต่อรวม')}</div><div class="res" id="r-${x.id}"></div></div>`;
+   return `<div class="card${op?' op':''}">${head}<div class="g"${op?'':' hidden'}>${inp('name','ชื่อ',0,'text')}${pa}${sh}${size}${inp('L','ยาว m')}${inp('K','K ข้อต่อรวม')}</div><div class="res" id="r-${x.id}"></div></div>`;
   }
-  return `<div class="card t">${head}<div class="g">${inp('name','ชื่อ',0,'text')}${pa}${inp('q','ลมตามแบบ CFM')}${inp('dp','ΔP ที่ลมตามแบบ Pa')}${inp('open','เปิดแดมเปอร์ %')}${inp('meas','ค่าวัดจริง CFM (ถ้ามี)')}</div><div class="res" id="r-${x.id}"></div></div>`;
+  return `<div class="card t${op?' op':''}">${head}<div class="g"${op?'':' hidden'}>${inp('name','ชื่อ',0,'text')}${pa}${inp('q','ลมตามแบบ CFM')}${inp('dp','ΔP ที่ลมตามแบบ Pa')}${inp('open','เปิดแดมเปอร์ %')}${inp('meas','ค่าวัดจริง CFM (ถ้ามี)')}</div><div class="res" id="r-${x.id}"></div></div>`;
  }).join('');
 }
 
@@ -582,19 +585,20 @@ function compute(){
 function syncFan(){$('fMode').value=S.fan.mode;$('fP0').value=S.fan.p0;$('fQm').value=S.fan.qmax;$('fQs').value=S.fan.qset}
 const nid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const lastDuct=()=>{const d=ducts();return d.length?d[d.length-1].id:'fan'};
-const all=()=>{$('pName').value=S.name||'';syncFan();renderEd();compute();$('msg').textContent='';window.AF.onLoad&&window.AF.onLoad()};
-window.AF={get ME(){return ME},get S(){return S},get R(){return R},changed:()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},onLoad:null};
+function treeNote(){const n=document.getElementById('schNote');if(!n)return;n.textContent=S.treeSrc==='room'?'สร้างจากผังห้องของโปรเจกต์นี้อัตโนมัติ (เครื่องส่งลม → ท่อจ่าย → หัวจ่าย) · ตัวเลขบนท่อ = CFM ที่ไหลผ่าน'+(S.treeNote?' · '+S.treeNote:'')+' · แก้ด้านล่างแล้วจะไม่ซิงก์จากผังห้องอีก':S.treeSrc==='manual'?'แก้เองแล้ว (ไม่ซิงก์จากผังห้อง) · ตัวเลขบนท่อ = CFM ที่ไหลผ่าน':'ตัวอย่างระบบสมมติ แก้หรือลบได้ทั้งหมดด้านล่าง · ตัวเลขบนท่อ = CFM ที่ไหลผ่าน';if(S.treeSrc!=='room'&&S.room&&(S.room.items||[]).some(i=>i.t==='fan')){const b=document.createElement('button');b.textContent='สร้างจากผังห้อง';b.style.cssText='margin-left:8px;min-height:30px;padding:2px 10px;font-size:13px';b.onclick=()=>{if(window.AF.syncTree&&!window.AF.syncTree(true))alert('ยังสร้างไม่ได้: ต้องมีเครื่องส่งลมที่ต่อท่อถึงหัวจ่ายในผังห้อง')};n.appendChild(b)}}
+const all=()=>{treeNote();$('pName').value=S.name||'';syncFan();renderEd();compute();$('msg').textContent='';window.AF.onLoad&&window.AF.onLoad()};
+window.AF={get ME(){return ME},get S(){return S},get R(){return R},changed:()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},onLoad:null,refreshTree:()=>{syncFan();renderEd();compute();treeNote()}};
 
 function start(d){
  if(d&&d.items)S=d;else{try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.items&&v.fan)S=v}catch(e){}}
  window.claude?.hot?.snapshot?.(()=>S);
  all();
- for(const id of['fMode','fP0','fQm','fQs'])$(id).addEventListener('input',e=>{const f={fMode:'mode',fP0:'p0',fQm:'qmax',fQs:'qset'}[id];S.fan[f]=id==='fMode'?e.target.value:+e.target.value;compute()});
- $('ed').addEventListener('input',e=>{const t=e.target,x=S.items.find(i=>i.id===t.dataset.id);if(!x)return;const f=t.dataset.f;
+ for(const id of['fMode','fP0','fQm','fQs'])$(id).addEventListener('input',e=>{S.treeSrc='manual';const f={fMode:'mode',fP0:'p0',fQm:'qmax',fQs:'qset'}[id];S.fan[f]=id==='fMode'?e.target.value:+e.target.value;compute()});
+ $('ed').addEventListener('input',e=>{const t=e.target,x=S.items.find(i=>i.id===t.dataset.id);if(!x)return;S.treeSrc='manual';const f=t.dataset.f;
   x[f]=(t.type==='number')?(t.value===''?0:+t.value):t.value;
   if(f==='shape'||f==='parent'||(f==='name'&&x.kind==='duct'&&e.type==='change'))renderEd();compute()});
  $('ed').addEventListener('change',e=>{if(e.target.dataset.f==='name'){renderEd();compute()}});
- $('ed').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;const x=S.items.find(i=>i.id===id);
+ $('ed').addEventListener('click',e=>{const k=e.target.dataset.edt;if(k){edOpen.has(k)?edOpen.delete(k):edOpen.add(k);renderEd();compute();return}const id=e.target.dataset.del;if(!id)return;const x=S.items.find(i=>i.id===id);
   S.items.forEach(i=>{if(i.parent===id)i.parent=x.parent});S.items=S.items.filter(i=>i.id!==id);renderEd();compute()});
  $('bAddD').addEventListener('click',()=>{S.items.push({id:nid('d'),kind:'duct',name:'ท่อใหม่',parent:lastDuct(),shape:'rect',w:300,h:250,d:250,L:5,K:0.5});renderEd();compute()});
  $('bAddT').addEventListener('click',()=>{S.items.push({id:nid('t'),kind:'term',name:'หัวใหม่',parent:lastDuct(),q:300,dp:25,open:100});renderEd();compute()});
@@ -770,6 +774,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612222000"></script>
+<script src="room.js?v=202612222030"></script>
 </body>
 </html>

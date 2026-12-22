@@ -96,6 +96,33 @@ function bendC(it) { const k = it.bend || 'rad'; if (k === 'sq') return 1.2; if 
 // รัศมีเส้นกลางท่อของข้องอที่มุม n (ม.) จำกัดไม่ให้เกินครึ่งความยาวช่วงข้างเคียง
 function bendRad(it, n) { if ((it.bend || 'rad') !== 'rad') return 0; const W = (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 1000, p = it.pts, a = p[n - 1], b = p[n], c = p[n + 1];
   const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]); return Math.max(0, Math.min((+it.br || 1) * W + W / 2, l1 / 2, l2 / 2)); }
+// เรียงทิศท่อจากเครื่องส่งลมออกไป (ท่อจ่าย) / จากปลายเข้าหาเครื่อง (ท่อกลับ) ตามการต่อจริง เพื่อให้ลูกศรและการคำนวณถูก
+function orientFromFans(r) {
+  const fans = r.items.filter(i => i.t === 'fan'); let flips = 0;
+  for (const [kinds, rev] of [[['sa'], false], [['ra', 'oa'], true], [['ea'], true]]) {
+    const D = r.items.filter(i => i.t === 'duct' && kinds.includes(i.dk) && i.pts.length >= 2), seen = new Set(), q = [];
+    const near = (p, d) => alongDuct(p, {pts: d.pts}).dd < (+d.dw || 300) / 2000 + 0.35;
+    // มุมมอง "จากเครื่องออกไป": สำหรับท่อกลับใช้ลำดับกลับด้าน
+    const first = d => rev ? d.pts[d.pts.length - 1] : d.pts[0], last = d => rev ? d.pts[0] : d.pts[d.pts.length - 1];
+    for (const f of fans) { const inBox = p => Math.abs(p[0] - f.x) <= f.w / 2 + 0.6 && Math.abs(p[1] - f.z) <= f.d / 2 + 0.6;
+      for (const d of D) { if (seen.has(d)) continue; if (inBox(first(d))) { seen.add(d); q.push(d); } else if (inBox(last(d))) { d.pts.reverse(); flips++; seen.add(d); q.push(d); } } }
+    while (q.length) { const v = q.shift();
+      for (const d of D) { if (seen.has(d)) continue; if (near(first(d), v)) { seen.add(d); q.push(d); } else if (near(last(d), v)) { d.pts.reverse(); flips++; seen.add(d); q.push(d); } } } }
+  return flips;
+}
+// ต่อหน้ากากที่ยังลอยอยู่เข้าท่อที่ใกล้ที่สุด ด้วยท่อแยก/ท่ออ่อนกลม (ตามแบบ: คอหน้ากากต่อท่อแยกจากท่อเมน)
+function connectTerms(r, maxD = 3.5) { let n = 0;
+  for (const [tt, kinds] of [['sup', ['sa']], ['ret', ['ra']], ['exh', ['ea']]]) {
+    const D = r.items.filter(i => i.t === 'duct' && kinds.includes(i.dk) && i.pts.length >= 2);
+    for (const t of r.items.filter(i => i.t === tt && !onWall(i))) { if (!D.length) break;
+      if (D.some(d => alongDuct([t.x, t.z], {pts: d.pts}).dd < (+d.dw || 300) / 2000 + 0.7)) continue;
+      let best = null; for (const d of D) { const a = alongDuct([t.x, t.z], {pts: d.pts}); if (a.dd <= maxD && (!best || a.dd < best.a.dd)) best = {d, a}; }
+      if (!best) continue; const d = best.d, P = d.pts; let acc = 0, X = null;
+      for (let k = 1; k < P.length && !X; k++) { const L = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); if (best.a.s <= acc + L + 1e-6) { const u = (best.a.s - acc) / (L || 1); X = [P[k - 1][0] + (P[k][0] - P[k - 1][0]) * u, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * u]; } acc += L; }
+      if (!X) continue; const dd = tt === 'sup' ? (supCfm(t) > 450 ? 300 : 250) : 300, pts = [[+X[0].toFixed(3), +X[1].toFixed(3)]];
+      if (Math.abs(X[0] - t.x) > 0.02 && Math.abs(X[1] - t.z) > 0.02) pts.push([+t.x.toFixed(3), +X[1].toFixed(3)]); pts.push([t.x, t.z]); if (tt !== 'sup') pts.reverse();
+      r.items.push({id: nid('du'), t: 'duct', dk: kinds[0], shape: 'round', dd, dw: dd, dh: dd, cfm: '', elev: +(+d.elev || r.H + 0.3).toFixed(2), name: 'ท่ออ่อน', bend: 'rad', pts}); n++; } }
+  return n; }
 // ต่อท่อที่ปลายยังไม่ชนกันอัตโนมัติ: ปลายชนข้างท่อ (สามทาง), ปลายชนปลายแนวเดียวกัน (ต่อตรง), ปลายตั้งฉากกัน (ข้องอ)
 function ductJoin(r) {
   const D = r.items.filter(i => i.t === 'duct' && i.pts && i.pts.length >= 2), Wd = d => (d.shape === 'round' ? +d.dd || 300 : +d.dw || 300) / 1000, hy = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -130,7 +157,7 @@ function ductJoin(r) {
     if (!ch) break; }
   // ล้างจุดซ้ำ และท่อที่หดจนสั้นเกินไป (ชิ้นที่จริง ๆ เป็นหน้าตัดของท่อตั้ง)
   for (const d of D) { if (d.dead) continue; d.pts = d.pts.filter((p, n, A) => !n || hy(A[n - 1], p) > 0.01); let L = 0; for (let n = 1; n < d.pts.length; n++) L += hy(d.pts[n - 1], d.pts[n]); if (d.pts.length < 2 || L < 0.2) d.dead = true; if (!d.bend) d.bend = 'rad'; }
-  r.items = r.items.filter(i => !i.dead); return st;
+  r.items = r.items.filter(i => !i.dead); st.flex = connectTerms(r); orientFromFans(r); return st;
 }
 // ความต้านทานท่อช่วง s1→s2: Δp = R·Q²  (แรงเสียดทาน Darcy + ข้องอ C 0.25)
 function ductR(d, s1, s2, Q) { const c = ductCalc(d, Math.max(30, Q / CFM)), Lseg = Math.max(0, s2 - s1); let acc = 0, bends = 0;
@@ -165,12 +192,12 @@ function fanNet(f, r) {
   let Q = (+f.qr || 1000) * CFM, res = null;
   const C = fanCurve(f), Rint = Math.max(0, +f.dp || 0) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2);
   for (let it = 0; it < 5; it++) {   // วนปรับแรงเสียดทานตามลมจริงในแต่ละท่อ
-    const Rs = supT.length ? parR(supT.map(n => Rof(n, Q))) : 0, Rr = suc.length ? parR(suc.map(n => Rof(n, Q))) : 0, Rsys = Rs + Rr + Rint;
+    const Rs = supT.length ? parR(supT.map(n => Rof(n, Q))) : 0, Rr0 = suc.length ? parR(suc.map(n => Rof(n, Q))) : 0, Rr = isFinite(Rr0) ? Rr0 : 0, Rsys = Rs + Rr + Rint;   // ท่อกลับที่ไม่ถึงหน้ากาก = ดูดจากฝ้า/ห้องโดยตรง (ไม่คิดความต้านทาน)
     if (!(supT.length || suc.length)) { res = {err: 'ยังไม่มีท่อต่อกับเครื่อง: วาดท่อให้เริ่ม (หรือจบ) ที่ตัวเครื่อง โดยแตะบนเครื่องเป็นจุดแรกหรือจุดสุดท้าย'}; break; }
     if (!isFinite(Rsys) || Rsys <= 0) { res = {err: 'ท่อที่ต่อกับเครื่องยังไม่ถึงหน้ากาก: ปลายท่อต้องอยู่ที่หน้ากาก หรือท่อแยกต้องเริ่มบนท่อหลัก'}; break; }
     Q = Math.sqrt(C.P0 / (Rsys + C.P0 / C.Qmax ** 2));
     const out = {duct: new Map(), term: new Map()};
-    for (const n of supT) flow(n, Math.sqrt(Rs * Q * Q / n.R), out); for (const n of suc) flow(n, Math.sqrt(Rr * Q * Q / n.R), out);
+    for (const n of supT) flow(n, Math.sqrt(Rs * Q * Q / n.R), out); for (const n of suc) if (isFinite(n.R) && Rr > 0) flow(n, Math.sqrt(Rr * Q * Q / n.R), out);
     prevF = out.duct; res = {Q, P: (Rs + Rr) * Q * Q + Rint * Q * Q, pS: Rs * Q * Q, pR: Rr * Q * Q, C, duct: out.duct, term: out.term, nS: supT.length, nR: suc.length}; }
   if (res) res.trees = {sup: supT, suc};
   return res;
@@ -227,7 +254,25 @@ const room = () => { const s = AF.S; if (!s.room || !Array.isArray(s.room.items)
 let hist = [], fut = [], lastSnap = null;
 const snapNow = () => JSON.stringify(room());
 const undoUI = () => { const u = document.getElementById('rUndo'), r = document.getElementById('rRedo'); if (u) u.disabled = !hist.length; if (r) r.disabled = !fut.length; };
-const save = () => { const cur = snapNow(); if (lastSnap !== null && cur !== lastSnap) { hist.push(lastSnap); if (hist.length > 80) hist.shift(); fut = []; } lastSnap = cur; AF.changed(); undoUI(); };
+// สร้าง "ผังระบบท่อ" ด้านบนจากผังห้อง: เครื่องส่งลม → ท่อจ่าย (ตามลำดับที่ต่อกัน) → หน้ากากจ่าย
+// ใช้เมื่อห้องมีเครื่องส่งลมที่ต่อท่อแล้ว และผู้ใช้ไม่ได้แก้ผังด้านบนเอง (S.treeSrc !== 'manual')
+function syncTree(force) {
+  const S = AF.S, r = S.room; if (!r || (!force && S.treeSrc === 'manual')) return false;
+  const fans = r.items.filter(i => i.t === 'fan' && (FANT[i.fk] || FANT.fcu).side !== 'ea'); if (!fans.length) return false;
+  orientFromFans(r);
+  const items = [], used = new Set(); let nd = 0, nt = 0, P0 = 0, Qm = 0, Qs = 0;
+  const add = (n, parent) => { const d = n.v.d; if (used.has(d)) return; used.add(d); const id = 'rd' + (++nd), rd = d.shape === 'round', c = ductCalc(d);
+    items.push({id, kind: 'duct', name: `${(DK[d.dk] || DK.oth).s} ${rd ? 'Ø' + (+d.dd || 300) : (+d.dw || 300) + '×' + (+d.dh || 250)}`, parent, shape: rd ? 'round' : 'rect', w: +d.dw || 300, h: +d.dh || 250, d: +d.dd || 300, L: +Math.max(0.5, n.L).toFixed(1), K: +(c.bends * bendC(d)).toFixed(2)});
+    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) items.push({id: 'rt' + (++nt), kind: 'term', name: 'H' + nt, parent: id, q: Math.round(supCfm(e.term)) || 300, dp: 25, open: 100}); } };
+  for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f); P0 = Math.max(P0, C.P0); Qm += C.Qmax / CFM; Qs += +f.qr || 0; }
+  if (!items.some(i => i.kind === 'term')) return false;
+  // ถ้าหน้ากากจ่ายในห้องยังต่อท่อไม่ครบ: ใช้ลมรวมคงที่ = ผลรวมลมตามแบบของหน้ากากที่ต่อแล้ว (ไม่ให้ลมทั้งเครื่องไปลงหน้ากากไม่กี่ตัว)
+  const tq = items.filter(i => i.kind === 'term'), nSup = r.items.filter(i => i.t === 'sup').length, full = tq.length >= nSup;
+  S.items = items; S.fan = full ? {mode: 'curve', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(Qs)} : {mode: 'fixed', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(tq.reduce((a, t) => a + t.q, 0))};
+  S.treeNote = full ? '' : `ต่อท่อถึงหน้ากากแล้ว ${tq.length} จาก ${nSup} ตัว จึงใช้ลมรวมคงที่เท่าลมตามแบบของหน้ากากที่ต่อแล้ว`; S.treeSrc = 'room';
+  if (AF.refreshTree) AF.refreshTree(); return true;
+}
+const save = () => { try { syncTree(); } catch (e) {} const cur = snapNow(); if (lastSnap !== null && cur !== lastSnap) { hist.push(lastSnap); if (hist.length > 80) hist.shift(); fut = []; } lastSnap = cur; AF.changed(); undoUI(); };
 function restoreRoom(js) { AF.S.room = JSON.parse(js); lastSnap = js; sel = null; syncRoom(); props(); AF.changed(); draw(); undoUI(); }
 
 // ---------- ผัง 2D ----------
@@ -1002,7 +1047,7 @@ document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click'
 { let k = 'draw'; try { k = localStorage.getItem('af_rtab') || 'draw'; } catch (e) {} rTab(k); }
 $('rRunQ').addEventListener('click', () => $('rRun').click());
 $('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct')) { $('rHint').textContent = 'ยังไม่มีท่อลมในผัง'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r);
-  save(); draw(); props(); $('rHint').textContent = `ต่อท่อแล้ว: ต่อเข้าข้างท่อ (สามทาง) ${st.tee} · ต่อตรง ${st.merge} · ข้องอ ${st.elbow} จุด · เหลือท่อ ${r.items.filter(i => i.t === 'duct').length} จาก ${n0} แนว ข้องอทั้งหมดเป็นแบบโค้งรัศมี เปลี่ยนชนิดได้ที่คุณสมบัติท่อ (กด ↶ เพื่อยกเลิก)`; });
+  save(); draw(); props(); $('rHint').textContent = `ต่อท่อแล้ว: ต่อเข้าข้างท่อ (สามทาง) ${st.tee} · ต่อตรง ${st.merge} · ข้องอ ${st.elbow} จุด · ท่ออ่อนเข้าหน้ากาก ${st.flex} ชุด · เหลือท่อ ${r.items.filter(i => i.t === 'duct').length} จาก ${n0} แนว ข้องอทั้งหมดเป็นแบบโค้งรัศมี เปลี่ยนชนิดได้ที่คุณสมบัติท่อ (กด ↶ เพื่อยกเลิก)`; });
 document.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || e.ctrlKey || e.metaKey) return;
   const map = {Escape: 'sel', v: 'sel', w: 'wall', d: 'duct', s: 'sup', r: 'ret', f: 'fan'}; const t = map[e.key]; if (t) { if (t === 'sel' && ductPts) { ductPts = null; ductBar(); } setTool(t); } });
 $('rPdf').addEventListener('change', async e => {
@@ -2112,7 +2157,8 @@ $('rPause').addEventListener('click', () => { if (R3) { R3.paused = !R3.paused; 
 $('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; pdfImg = null; cad = null; cadOv = null; syncRoom(); props(); save(); fit(); });
 
 // เริ่มต้น
-AF.onLoad = () => { sel = null; hist = []; fut = []; lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
+AF.syncTree = syncTree;
+AF.onLoad = () => { sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
 room(); lastSnap = snapNow(); undoUI(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
 $('rUndo').addEventListener('click', () => { if (!hist.length) return; fut.push(snapNow()); restoreRoom(hist.pop()); });
@@ -2121,7 +2167,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = {cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = {fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
