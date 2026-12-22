@@ -281,8 +281,9 @@ function draw() {
   if (cad && r.pdf && r.pdf.cad) drawCad(r.pdf);
   ctx.fillStyle = css('--pn'); ctx.globalAlpha = pdfImg || isCad() ? 0.3 : 0.9; ctx.fillRect(sx(0), sz(0), r.W * view.s, r.L * view.s); ctx.globalAlpha = 1;
   ctx.strokeStyle = mut; ctx.globalAlpha = 0.18; ctx.lineWidth = 1; ctx.beginPath();
-  for (let x = 1; x < r.W; x++) { ctx.moveTo(sx(x), sz(0)); ctx.lineTo(sx(x), sz(r.L)); }
-  for (let z = 1; z < r.L; z++) { ctx.moveTo(sx(0), sz(z)); ctx.lineTo(sx(r.W), sz(z)); }
+  const gs = view.s >= 8 ? 1 : view.s >= 1.5 ? 5 : 10;   // ซูมออก: เส้นตารางทุก 5/10 ม.
+  for (let x = gs; x < r.W; x += gs) { ctx.moveTo(sx(x), sz(0)); ctx.lineTo(sx(x), sz(r.L)); }
+  for (let z = gs; z < r.L; z += gs) { ctx.moveTo(sx(0), sz(z)); ctx.lineTo(sx(r.W), sz(z)); }
   ctx.stroke(); ctx.globalAlpha = 1;
   // ผนังรอบห้อง (ลากขอบได้)
   ctx.strokeStyle = ink; ctx.globalAlpha = 0.85; ctx.lineWidth = 6; ctx.strokeRect(sx(0) - 3, sz(0) - 3, r.W * view.s + 6, r.L * view.s + 6); ctx.globalAlpha = 1;
@@ -399,19 +400,20 @@ function fanUI() { const el = $('rFanRes'); if (!el || !sel || sel.t !== 'fan') 
 function drawDucts(r) {
   const list = r.items.filter(i => i.t === 'duct'); if (ductPts) list.push({t: 'duct', dk: lastDk, pts: ductPts, dw: 300, dh: 250, ghost: 1});
   for (const it of list) { const D = DK[it.dk] || DK.oth, pts = it.pts; if (pts.length < 1) continue;
-    const lw = Math.max(4, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 1000 * view.s);
+    const far = view.s < 14 && it !== sel && !it.ghost, lw = Math.max(far ? 1.5 : 4, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 1000 * view.s);
     ctx.save(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter'; ctx.strokeStyle = D.c; ctx.globalAlpha = it.ghost ? 0.5 : 0.55; ctx.lineWidth = lw;
     if (it.dk === 'ra' || it.dk === 'ea') ctx.setLineDash([Math.max(8, lw), Math.max(4, lw / 2)]);
     ctx.beginPath(); pts.forEach(([x, z], n) => n ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke(); ctx.setLineDash([]);
-    ctx.globalAlpha = 1; ctx.lineWidth = it === sel ? 2.5 : 1.2; ctx.beginPath(); pts.forEach(([x, z], n) => n ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineWidth = it === sel ? 2.5 : far ? 0.6 : 1.2; ctx.beginPath(); pts.forEach(([x, z], n) => n ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke();
     // ลูกศรบอกทิศทางลม (ตามลำดับจุดที่วาด)
-    ctx.fillStyle = D.c; for (let n = 1; n < pts.length; n++) { const [ax, az] = pts[n - 1], [bx, bz] = pts[n], L = Math.hypot(bx - ax, bz - az) * view.s; if (L < 26) continue;
+    ctx.fillStyle = D.c; if (!far) for (let n = 1; n < pts.length; n++) { const [ax, az] = pts[n - 1], [bx, bz] = pts[n], L = Math.hypot(bx - ax, bz - az) * view.s; if (L < 26) continue;
       const ux = (bx - ax) / (L / view.s), uz = (bz - az) / (L / view.s), cnt = Math.max(1, Math.floor(L / 90)), a = Math.max(6, Math.min(12, lw * 0.6));
       for (let q = 1; q <= cnt; q++) { const t = q / (cnt + 1), X = sx(ax + (bx - ax) * t), Z = sz(az + (bz - az) * t);
         ctx.beginPath(); ctx.moveTo(X + ux * a, Z + uz * a); ctx.lineTo(X - ux * a - uz * a * 0.8, Z - uz * a + ux * a * 0.8); ctx.lineTo(X - ux * a + uz * a * 0.8, Z - uz * a - ux * a * 0.8); ctx.closePath(); ctx.globalAlpha = 0.95; ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = D.c; ctx.lineWidth = 1.5; ctx.stroke(); } }
-    pts.forEach(([x, z], n) => { ctx.beginPath(); ctx.arc(sx(x), sz(z), n === 0 ? 5 : 3.5, 0, 7); ctx.fillStyle = n === 0 ? '#fff' : D.c; ctx.fill(); ctx.strokeStyle = D.c; ctx.lineWidth = 2; ctx.stroke(); });
+    // ซูมออกไกล: ไม่วาดจุดปลายท่อ (จะรกจนมองไม่เห็นแบบ) แสดงเฉพาะท่อที่เลือก
+    if (!far) pts.forEach(([x, z], n) => { ctx.beginPath(); ctx.arc(sx(x), sz(z), n === 0 ? 5 : 3.5, 0, 7); ctx.fillStyle = n === 0 ? '#fff' : D.c; ctx.fill(); ctx.strokeStyle = D.c; ctx.lineWidth = 2; ctx.stroke(); });
     if (!it.ghost && pts.length > 1) { let bi = 1, bl = 0; for (let n = 1; n < pts.length; n++) { const l = Math.hypot(pts[n][0] - pts[n - 1][0], pts[n][1] - pts[n - 1][1]); if (l > bl) { bl = l; bi = n; } }
-      if (bl * view.s > 60 || it === sel) { const mx = sx((pts[bi][0] + pts[bi - 1][0]) / 2), mz = sz((pts[bi][1] + pts[bi - 1][1]) / 2), lab = ductLabel(it);
+      if ((bl * view.s > 60 && !far) || it === sel) { const mx = sx((pts[bi][0] + pts[bi - 1][0]) / 2), mz = sz((pts[bi][1] + pts[bi - 1][1]) / 2), lab = ductLabel(it);
         ctx.font = '600 11px Inter, sans-serif'; const tw = ctx.measureText(lab).width, cw = cv.clientWidth, lx = Math.max(tw / 2 + 4, Math.min(cw - tw / 2 - 4, mx)); let ly = mz - lw / 2 - 6; if (ly - 12 < sz(0) + 6) ly = mz + lw / 2 + 15;
         ctx.globalAlpha = 0.92; ctx.fillStyle = css('--pn'); ctx.fillRect(lx - tw / 2 - 4, ly - 11, tw + 8, 15); ctx.globalAlpha = 1; ctx.fillStyle = D.c; ctx.fillText(lab, lx - tw / 2, ly); } }
     ctx.restore(); }
