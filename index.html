@@ -368,7 +368,7 @@ td.warn{color:var(--red);font-weight:600}
         <div style="margin-bottom:8px"><label for="rQ">ความละเอียด</label><select id="rQ"><option value="normal">ปกติ (เร็ว)</option><option value="fine">ละเอียด (ช้ากว่า 2–3 เท่า)</option></select></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
         <label id="rZoneW" hidden style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rZoneOn" checked style="width:22px;min-height:22px"> จำลองเฉพาะโซนที่เลือก (ละเอียดกว่า) <button id="rZoneDel" style="min-height:34px;padding:2px 10px;font-size:13px">ลบโซน</button></label>
-        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rReport">รายงาน PDF</button><button id="rClear">ล้างผังทั้งหมด</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
+        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rReport">รายงาน PDF</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         </div>
       </div>
     </div>
@@ -768,6 +768,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612220955"></script>
+<script src="room.js?v=202612221001"></script>
 </body>
 </html>

@@ -581,7 +581,7 @@ const endDrag = e => {
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.offsetX, e.offsetY); }, {passive: false});
 function zoomAt(k, px, py) { view.ox = px - (px - view.ox) * k; view.oy = py - (py - view.oy) * k; view.s *= k; draw(); }
-$('rDelBtn').addEventListener('click', delSel);
+$('rDelBtn').addEventListener('click', () => { if (sel) delSel(); else clearDialog(); });
 $('rFromNet').addEventListener('click', () => {
   const r = room(), used = new Set(r.items.filter(i => i.t === 'sup' && i.term).map(i => i.term)), list = terms().filter(t => !used.has(t.id));
   if (!list.length) { $('rHint').textContent = terms().length ? 'หัวจ่ายทุกหัวในระบบท่อถูกวางในห้องแล้ว' : 'ยังไม่มีหัวจ่ายในระบบท่อด้านบน'; return; }
@@ -1858,7 +1858,29 @@ if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Rayca
   });
 }
 $('rSliceY').addEventListener('input', updateSlice);
-$('rClear').addEventListener('click', () => { const r = room(); if ($('rClear').dataset.sure !== '1') { $('rClear').dataset.sure = '1'; $('rClear').textContent = 'กดอีกครั้งเพื่อล้าง'; return; } $('rClear').dataset.sure = ''; $('rClear').textContent = 'ล้างผังทั้งหมด'; r.items = []; sel = null; props(); save(); draw(); });
+// ---------- ลบทั้งหมด (เลือกหมวดได้ และต้องยืนยันก่อนลบ) ----------
+const CLR = [['sup', 'หัวจ่าย'], ['ret', 'ช่องลมกลับ'], ['exh', 'ช่องลมดูดทิ้ง'], ['ac', 'แอร์'], ['fan', 'เครื่องส่งลม'], ['duct', 'ท่อลม'], ['wall', 'ผนังและประตู'], ['void', 'พื้นที่นอกห้อง'], ['furn', 'เฟอร์นิเจอร์'], ['obs', 'สิ่งกีดขวาง/เครื่องจักร'], ['zone', 'โซนจำลอง'], ['pdf', 'แบบ PDF พื้นหลัง']];
+function clrCount(k) { const r = room(); if (k === 'zone') return r.zone ? 1 : 0; if (k === 'pdf') return r.pdf || pdfImg ? 1 : 0; if (k === 'wall') return r.items.filter(i => i.t === 'wall' || i.t === 'door').length; return r.items.filter(i => i.t === k).length; }
+function clearDialog() { const rows = CLR.map(([k, n]) => [k, n, clrCount(k)]).filter(o => o[2] > 0);
+  if (!rows.length) { $('rMsg2').textContent = 'ผังว่างอยู่แล้ว ไม่มีอะไรให้ลบ'; $('rMsg2').className = 'note'; return; }
+  $('modB').innerHTML = `<h3 style="margin:0 0 6px">ลบสิ่งที่สร้างไว้ในผัง</h3><p class="note" style="margin:0 0 8px">เลือกสิ่งที่จะลบ (ขนาดห้องและค่าตั้งห้องยังอยู่)</p>
+    <label style="display:flex;gap:10px;align-items:center;min-height:44px;font-weight:700;border-bottom:1px solid var(--ln)"><input type="checkbox" id="clrAll" checked style="width:22px;min-height:22px"> เลือกทั้งหมด</label>
+    ${rows.map(([k, n, c]) => `<label style="display:flex;gap:10px;align-items:center;min-height:42px"><input type="checkbox" data-clr="${k}" checked style="width:22px;min-height:22px"> ${n} <span class="note" style="margin-left:auto">${c} รายการ</span></label>`).join('')}
+    <div id="clrStep" style="margin-top:10px"><button id="clrGo" style="width:100%;color:var(--red);border-color:var(--red)">ลบที่เลือก</button></div>`;
+  $('mod').hidden = false; }
+$('modB').addEventListener('click', e => {
+  if (e.target.id === 'clrAll') { $('modB').querySelectorAll('[data-clr]').forEach(c => { c.checked = e.target.checked; }); return; }
+  if (e.target.dataset && e.target.dataset.clr !== undefined) { const cs = [...$('modB').querySelectorAll('[data-clr]')]; $('clrAll').checked = cs.every(c => c.checked); return; }
+  const ks = () => [...$('modB').querySelectorAll('[data-clr]')].filter(c => c.checked).map(c => c.dataset.clr);
+  if (e.target.id === 'clrGo') { const k = ks(); if (!k.length) return; const n = k.reduce((a, x) => a + clrCount(x), 0);
+    $('clrStep').innerHTML = `<p style="margin:0 0 8px;font-weight:700;color:var(--red)">ยืนยันลบ ${n} รายการ (${k.map(x => CLR.find(o => o[0] === x)[1]).join(', ')}) ?</p><p class="note" style="margin:0 0 8px">ถ้าลบผิด กด "↶ ย้อน" เพื่อเอากลับได้</p><div class="row"><button id="clrYes" style="flex:1;background:var(--red);border-color:var(--red);color:#fff">ยืนยันลบ</button><button id="clrNo" style="flex:1">ยกเลิก</button></div>`; return; }
+  if (e.target.id === 'clrNo') { $('mod').hidden = true; return; }
+  if (e.target.id === 'clrYes') { const k = new Set(ks()), r = room(); let n = 0;
+    const before = r.items.length; r.items = r.items.filter(i => !(k.has(i.t) || (k.has('wall') && i.t === 'door'))); n += before - r.items.length;
+    if (k.has('zone') && r.zone) { delete r.zone; zoneUI(); n++; }
+    if (k.has('pdf') && (r.pdf || pdfImg)) { r.pdf = null; pdfImg = null; pdfDoc = null; vecCache = null; detected = null; $('rPage').hidden = true; $('rDetOpts').hidden = true; try { $('rPdf').value = ''; } catch (x) {} pdfUI(); n++; }
+    sel = null; props(); save(); draw(); $('mod').hidden = true; $('rMsg2').textContent = `ลบแล้ว ${n} รายการ · กด "↶ ย้อน" ถ้าต้องการเอากลับ`; $('rMsg2').className = 'note'; } });
+$('rClear').addEventListener('click', clearDialog);
 $('rPause').addEventListener('click', () => { if (R3) { R3.paused = !R3.paused; $('rPause').textContent = R3.paused ? 'เล่นอนุภาค' : 'หยุดอนุภาค'; } });
 $('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; pdfImg = null; syncRoom(); props(); save(); fit(); });
 
