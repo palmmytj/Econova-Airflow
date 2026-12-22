@@ -55,7 +55,7 @@ function ductCalc(it, cfm = +it.cfm || 0) {
   const pts = it.pts || []; let L = 0, bends = 0;
   for (let n = 1; n < pts.length; n++) L += Math.hypot(pts[n][0] - pts[n - 1][0], pts[n][1] - pts[n - 1][1]);
   for (let n = 1; n < pts.length - 1; n++) { const u = [pts[n][0] - pts[n - 1][0], pts[n][1] - pts[n - 1][1]], v = [pts[n + 1][0] - pts[n][0], pts[n + 1][1] - pts[n][1]], cs = (u[0] * v[0] + u[1] * v[1]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1); if (cs < 0.97) bends++; }
-  const pv = 1.2 * V * V / 2, dp = dpm * L + bends * 0.25 * pv;   // ข้องอรัศมีโค้ง C ≈ 0.25
+  const pv = 1.2 * V * V / 2, dp = dpm * L + bends * bendC(it) * pv;   // ข้องอตามชนิด (โค้งรัศมี/มีครีบ/มุมฉาก)
   return {A, De, V, dpm, L, bends, dp, pv, aspect: round ? 1 : Math.max(a, b) / Math.min(a, b)};
 }
 // เลือกขนาดท่อมาตรฐาน: ความเร็วไม่เกินเกณฑ์ของชนิดท่อ และแรงเสียดทานไม่เกิน ~0.8 Pa/m (วิธี equal friction), สี่เหลี่ยมสัดส่วนไม่เกิน 4:1
@@ -89,11 +89,52 @@ function fanCurve(f) { const Qr = Math.max(50, +f.qr || 1000) * CFM, Pr = Math.m
 function alongDuct(q, d) { let acc = 0, best = {s: 0, dd: 1e9};
   for (let n = 1; n < d.pts.length; n++) { const a = d.pts[n - 1], b = d.pts[n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / (L * L)));
     const dd = Math.hypot(q[0] - a[0] - t * (b[0] - a[0]), q[1] - a[1] - t * (b[1] - a[1])); if (dd < best.dd) best = {s: acc + t * L, dd}; acc += L; } best.L = acc; return best; }
+// ข้องอ: rad = โค้งรัศมี (C ตาม R/W, ASHRAE ท่อสี่เหลี่ยม H/W≈1), vane = มุมฉากมีครีบกั้นลม, sq = มุมฉากไม่มีครีบ
+const BENDS = [['rad', 'โค้งรัศมี (Radius elbow)'], ['vane', 'มุมฉาก มีครีบกั้นลม (Turning vane)'], ['sq', 'มุมฉาก ไม่มีครีบ (Mitered)']];
+function bendC(it) { const k = it.bend || 'rad'; if (k === 'sq') return 1.2; if (k === 'vane') return 0.35; const rw = +it.br || 1;
+  return rw <= 0.5 ? 0.45 : rw <= 0.75 ? 0.45 - (rw - 0.5) / 0.25 * 0.12 : rw <= 1 ? 0.33 - (rw - 0.75) / 0.25 * 0.11 : rw <= 1.5 ? 0.22 - (rw - 1) / 0.5 * 0.05 : Math.max(0.13, 0.17 - (rw - 1.5) / 0.5 * 0.02); }
+// รัศมีเส้นกลางท่อของข้องอที่มุม n (ม.) จำกัดไม่ให้เกินครึ่งความยาวช่วงข้างเคียง
+function bendRad(it, n) { if ((it.bend || 'rad') !== 'rad') return 0; const W = (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 1000, p = it.pts, a = p[n - 1], b = p[n], c = p[n + 1];
+  const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]); return Math.max(0, Math.min((+it.br || 1) * W + W / 2, l1 / 2, l2 / 2)); }
+// ต่อท่อที่ปลายยังไม่ชนกันอัตโนมัติ: ปลายชนข้างท่อ (สามทาง), ปลายชนปลายแนวเดียวกัน (ต่อตรง), ปลายตั้งฉากกัน (ข้องอ)
+function ductJoin(r) {
+  const D = r.items.filter(i => i.t === 'duct' && i.pts && i.pts.length >= 2), Wd = d => (d.shape === 'round' ? +d.dd || 300 : +d.dw || 300) / 1000, hy = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const st = {tee: 0, merge: 0, elbow: 0};
+  for (let pass = 0; pass < 6; pass++) { let ch = 0;
+    for (const d of D) { if (d.dead) continue;
+      for (const end of [1, 0]) { const P = d.pts, i = end ? P.length - 1 : 0, q = P[i], nb = P[end ? i - 1 : 1], L = hy(nb, q); if (L < 1e-6) continue;
+        const u = [(q[0] - nb[0]) / L, (q[1] - nb[1]) / L], reach = Math.max(1.5, 3 * Wd(d)); let best = null;
+        for (const o of D) { if (o === d || o.dead || o.dk !== d.dk) continue;
+          for (const oe of [0, 1]) { const Q = o.pts, j = oe ? Q.length - 1 : 0, r2 = Q[j], nb2 = Q[oe ? j - 1 : 1], L2 = hy(nb2, r2); if (L2 < 1e-6) continue; const v = [(r2[0] - nb2[0]) / L2, (r2[1] - nb2[1]) / L2], dot = u[0] * v[0] + u[1] * v[1];
+            if (dot < -0.97) { const lat = Math.abs((r2[0] - q[0]) * u[1] - (r2[1] - q[1]) * u[0]), al = (r2[0] - q[0]) * u[0] + (r2[1] - q[1]) * u[1];
+              if (lat < Math.max(Wd(d), Wd(o)) / 2 && al > -Wd(d) && al < reach && (!best || al < best.dist)) best = {type: 'merge', o, oe, dist: al}; }
+            else if (Math.abs(dot) < 0.2) { const den = u[0] * v[1] - u[1] * v[0]; if (Math.abs(den) < 1e-6) continue; const t = ((r2[0] - q[0]) * v[1] - (r2[1] - q[1]) * v[0]) / den, s2 = ((r2[0] - q[0]) * u[1] - (r2[1] - q[1]) * u[0]) / den;
+              // s2 คือระยะจาก r2 ย้อนตามทิศ v: ต้องอยู่ด้านหน้าของปลาย o ด้วย
+              const so = -s2; if (t > -Wd(o) / 2 && t < reach && so > -Wd(d) / 2 && so < reach && (!best || t + so < best.dist)) best = {type: 'elbow', o, oe, X: [q[0] + u[0] * t, q[1] + u[1] * t], dist: t + so}; } }
+          for (let n = 1; n < o.pts.length; n++) { const A = o.pts[n - 1], B = o.pts[n], LS = hy(A, B); if (LS < 1e-6) continue; const w = [(B[0] - A[0]) / LS, (B[1] - A[1]) / LS]; if (Math.abs(u[0] * w[0] + u[1] * w[1]) > 0.2) continue;
+            const den = u[0] * w[1] - u[1] * w[0], t = ((A[0] - q[0]) * w[1] - (A[1] - q[1]) * w[0]) / den, X = [q[0] + u[0] * t, q[1] + u[1] * t], sAl = (X[0] - A[0]) * w[0] + (X[1] - A[1]) * w[1];
+            if (sAl < -0.05 || sAl > LS + 0.05 || t < -Wd(o) / 2 - 0.05 || t > reach || Math.abs(t) < 0.005) continue; if (!best || Math.abs(t) < best.dist) best = {type: 'tee', X, dist: Math.abs(t)}; } }
+        if (!best) continue;
+        if (best.type === 'tee' && hy(q, best.X) < 0.01) continue;
+        if (best.type !== 'tee') { const o = best.o, r2 = best.oe ? o.pts[o.pts.length - 1] : o.pts[0], same0 = Math.abs(Wd(d) - Wd(o)) <= 0.05 && Math.abs((+d.dh || 250) - (+o.dh || 250)) <= 50; if (!same0 && hy(q, r2) < 0.01) continue; }
+        ch++; st[best.type]++;
+        if (best.type === 'tee') { P[i] = [+best.X[0].toFixed(3), +best.X[1].toFixed(3)]; continue; }
+        const o = best.o, A = end ? P.slice() : P.slice().reverse(), B = best.oe ? o.pts.slice().reverse() : o.pts.slice(), same = Math.abs(Wd(d) - Wd(o)) <= 0.05 && Math.abs((+d.dh || 250) - (+o.dh || 250)) <= 50;
+        if (best.type === 'merge') { if (!same) { const m = [(A.at(-1)[0] + B[0][0]) / 2, (A.at(-1)[1] + B[0][1]) / 2]; P[i] = m; best.oe ? o.pts[o.pts.length - 1] = m.slice() : o.pts[0] = m.slice(); continue; }
+          let C = A.concat(B); if (!end) C.reverse(); d.pts = C; o.dead = true; }
+        else { const X = [+best.X[0].toFixed(3), +best.X[1].toFixed(3)];
+          if (!same) { P[i] = X; if (best.oe) o.pts[o.pts.length - 1] = X.slice(); else o.pts[0] = X.slice(); continue; }
+          A[A.length - 1] = X; B[0] = X.slice(); let C = A.concat(B.slice(1)); if (!end) C.reverse(); d.pts = C; o.dead = true; }
+        if (!d.cfm && o.cfm) d.cfm = o.cfm; break; } }
+    if (!ch) break; }
+  for (const d of D) if (!d.bend) d.bend = 'rad';
+  r.items = r.items.filter(i => !i.dead); return st;
+}
 // ความต้านทานท่อช่วง s1→s2: Δp = R·Q²  (แรงเสียดทาน Darcy + ข้องอ C 0.25)
 function ductR(d, s1, s2, Q) { const c = ductCalc(d, Math.max(30, Q / CFM)), Lseg = Math.max(0, s2 - s1); let acc = 0, bends = 0;
   for (let n = 1; n < d.pts.length - 1; n++) { acc += Math.hypot(d.pts[n][0] - d.pts[n - 1][0], d.pts[n][1] - d.pts[n - 1][1]); const u = [d.pts[n][0] - d.pts[n - 1][0], d.pts[n][1] - d.pts[n - 1][1]], v = [d.pts[n + 1][0] - d.pts[n][0], d.pts[n + 1][1] - d.pts[n][1]];
     if ((u[0] * v[0] + u[1] * v[1]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1) < 0.97 && acc > s1 && acc <= s2) bends++; }
-  return 1.2 / (2 * c.A * c.A) * (c.dpm > 0 ? c.dpm / (1.2 * c.V * c.V / 2) * Lseg : 0.02 * Lseg / c.De) + 1.2 / (2 * c.A * c.A) * 0.25 * bends; }
+  return 1.2 / (2 * c.A * c.A) * (c.dpm > 0 ? c.dpm / (1.2 * c.V * c.V / 2) * Lseg : 0.02 * Lseg / c.De) + 1.2 / (2 * c.A * c.A) * bendC(d) * bends; }
 // ความต้านทานหน้ากาก: Δp ≈ 1.5 × แรงดันความเร็วที่พื้นที่ลมผ่านจริง (ค่าทั่วไปของหน้ากากฝ้า/ช่องลมกลับ)
 function termR(t) { let ak; if (t.t === 'sup') ak = supInfo(t).ak; else ak = Math.max(0.005, (+t.w || 0.6) * (t.pos === 'ceil' ? +t.d || 0.6 : +t.hg || 0.3) * 0.7); return 1.5 * 1.2 / (2 * ak * ak); }
 const parR = Rs => { const g = Rs.filter(R => R > 0).reduce((a, R) => a + 1 / Math.sqrt(R), 0); return g ? 1 / (g * g) : Infinity; };
@@ -189,7 +230,7 @@ function restoreRoom(js) { AF.S.room = JSON.parse(js); lastSnap = js; sel = null
 
 // ---------- ผัง 2D ----------
 const cv = $('plan'), ctx = cv.getContext('2d');
-let lastFurn = 'desk', view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null, pend = [], drag = null, pdfImg = null, scalePts = null, ghost = null;
+let lastVtx = null, lastFurn = 'desk', view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null, pend = [], drag = null, pdfImg = null, scalePts = null, ghost = null;
 const HINT = {
   sel: 'แตะเพื่อเลือก · ลากเพื่อย้าย · ลากจุดสี่เหลี่ยมเพื่อปรับขนาด · ลากขอบห้องเพื่อขยาย/หดห้อง · ลากที่ว่างเพื่อเลื่อนผัง',
   sup: 'แตะบนผังตรงตำแหน่งหัวจ่าย',
@@ -248,7 +289,9 @@ function handles(it) {
   const r = room();
   if (it.t === 'wall') return [{k: 'e1', x: it.x1, z: it.z1}, {k: 'e2', x: it.x2, z: it.z2}];
   if (it.t === 'ac') return [];
-  if (it.t === 'duct') return it.pts.map((p, n) => ({k: 'p' + n, x: p[0], z: p[1]}));
+  if (it.t === 'duct') { const H = it.pts.map((p, n) => ({k: 'p' + n, x: p[0], z: p[1]}));
+    for (let n = 1; n < it.pts.length; n++) { const a = it.pts[n - 1], b = it.pts[n]; if (Math.hypot(b[0] - a[0], b[1] - a[1]) * view.s >= 40) H.push({k: 'm' + n, x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2}); }
+    return H; }
   const [x0, z0, x1, z1] = rectOf(it, r);
   const alongZ = it.t === 'door' ? it.ax === 'z' : onWall(it) ? ['x0', 'x1'].includes(nearestWall(it, r)) : null;
   if (it.t === 'door' || onWall(it)) return alongZ ? [{k: 'a0', x: (x0 + x1) / 2, z: z0}, {k: 'a1', x: (x0 + x1) / 2, z: z1}] : [{k: 'a0', x: x0, z: (z0 + z1) / 2}, {k: 'a1', x: x1, z: (z0 + z1) / 2}];
@@ -403,8 +446,13 @@ function drawDucts(r) {
     const far = view.s < 14 && it !== sel && !it.ghost, lw = Math.max(far ? 1.5 : 4, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 1000 * view.s);
     ctx.save(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter'; ctx.strokeStyle = D.c; ctx.globalAlpha = it.ghost ? 0.5 : 0.55; ctx.lineWidth = lw;
     if (it.dk === 'ra' || it.dk === 'ea') ctx.setLineDash([Math.max(8, lw), Math.max(4, lw / 2)]);
-    ctx.beginPath(); pts.forEach(([x, z], n) => n ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke(); ctx.setLineDash([]);
-    ctx.globalAlpha = 1; ctx.lineWidth = it === sel ? 2.5 : far ? 0.6 : 1.2; ctx.beginPath(); pts.forEach(([x, z], n) => n ? ctx.lineTo(sx(x), sz(z)) : ctx.moveTo(sx(x), sz(z))); ctx.stroke();
+    const path = () => { ctx.beginPath(); pts.forEach(([x, z], n) => { if (!n) return ctx.moveTo(sx(x), sz(z)); if (n < pts.length - 1 && !it.ghost) { const rr = bendRad(it, n); if (rr > 0) return ctx.arcTo(sx(x), sz(z), sx(pts[n + 1][0]), sz(pts[n + 1][1]), rr * view.s); } ctx.lineTo(sx(x), sz(z)); }); };
+    if (!it.ghost && (it.bend || 'rad') === 'rad') { ctx.lineJoin = 'round'; }
+    path(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1; ctx.lineWidth = it === sel ? 2.5 : far ? 0.6 : 1.2; path(); ctx.stroke();
+    // จุดกึ่งกลางช่วงท่อ (เมื่อเลือกอยู่): ลากเพื่อเพิ่มจุดเลี้ยว/ข้องอ
+    if (it === sel && tool === 'sel') for (let n = 1; n < pts.length; n++) { const mx = sx((pts[n - 1][0] + pts[n][0]) / 2), mz = sz((pts[n - 1][1] + pts[n][1]) / 2); if (Math.hypot(sx(pts[n][0]) - sx(pts[n - 1][0]), sz(pts[n][1]) - sz(pts[n - 1][1])) < 40) continue;
+      ctx.beginPath(); ctx.arc(mx, mz, 7, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = D.c; ctx.lineWidth = 1.5; ctx.stroke(); ctx.beginPath(); ctx.moveTo(mx - 4, mz); ctx.lineTo(mx + 4, mz); ctx.moveTo(mx, mz - 4); ctx.lineTo(mx, mz + 4); ctx.stroke(); }
     // ลูกศรบอกทิศทางลม (ตามลำดับจุดที่วาด)
     ctx.fillStyle = D.c; if (!far) for (let n = 1; n < pts.length; n++) { const [ax, az] = pts[n - 1], [bx, bz] = pts[n], L = Math.hypot(bx - ax, bz - az) * view.s; if (L < 26) continue;
       const ux = (bx - ax) / (L / view.s), uz = (bz - az) / (L / view.s), cnt = Math.max(1, Math.floor(L / 90)), a = Math.max(6, Math.min(12, lw * 0.6));
@@ -560,8 +608,9 @@ cv.addEventListener('pointermove', e => {
     draw(); props(true); return;
   }
   if (drag.mode === 'handle') {
-    const k = drag.k, q = {x: snap(p.x), z: snap(p.z)};
-    if (it.t === 'duct') { const n = +k.slice(1), nb = it.pts[n - 1] || it.pts[n + 1], q2 = ductSnap(p, nb ? {x: nb[0], z: nb[1]} : null); it.pts[n] = [q2.x, q2.z]; draw(); props(true); return; }
+    let k = drag.k; const q = {x: snap(p.x), z: snap(p.z)};
+    if (it.t === 'duct') { if (k[0] === 'm') { const n = +k.slice(1); it.pts.splice(n, 0, [p.x, p.z]); drag.k = k = 'p' + n; }   // ลากจุดกลาง = แทรกจุดเลี้ยวใหม่
+      const n = +k.slice(1), nb = it.pts[n - 1] || it.pts[n + 1], q2 = ductSnap(p, nb ? {x: nb[0], z: nb[1]} : null); it.pts[n] = [q2.x, q2.z]; lastVtx = {it, n}; draw(); props(true); return; }
     if (it.t === 'wall') { const hor = wallHor(it); if (k === 'e1') { if (hor) it.x1 = q.x; else it.z1 = q.z; } else { if (hor) it.x2 = q.x; else it.z2 = q.z; } }
     else if (['nw', 'ne', 'sw', 'se'].includes(k)) {
       const [x0, z0, x1, z1] = rectOf(it, r), fx = k[1] === 'w' ? x1 : x0, fz = k[0] === 'n' ? z1 : z0;
@@ -758,6 +807,9 @@ function props(onlyVals) {
       ${inp('cfm', 'ลมในท่อ CFM')}${inp('elev', 'ระดับท้องท่อจากพื้น m')}</div>${sel.hEst ? '<p class="note lo" style="font-size:13px">ความสูงท่ออ่านจากแบบไม่ได้ ระบบใส่ค่าประมาณไว้ ตรวจกับป้ายขนาดในแบบแล้วแก้ช่อง "สูง มม."</p>' : ''}
       <p class="note" id="rDuctNote" style="font-size:14px">${ductNote(sel)}</p>
       <button id="rDuctFit">ใช้ขนาดแนะนำ</button>
+      <div class="g">${selF('bend', 'ข้องอ', BENDS, sel.bend || 'rad')}${(sel.bend || 'rad') === 'rad' ? inp('br', 'รัศมีโค้ง R/W (1 = มาตรฐาน)') : ''}</div>
+      <p class="note" style="font-size:13px">ค่าสูญเสียข้องอ C = ${bendC(sel).toFixed(2)} ต่อจุด · ลาก ⊕ กลางช่วงท่อเพื่อเพิ่มจุดเลี้ยว · ลากจุดกลมเพื่อย้าย</p>
+      <button id="rDuctDelV"${sel.pts.length > 2 ? '' : ' disabled'}>ลบจุดเลี้ยวที่เพิ่งลาก</button>
       <button id="rDuctRev">กลับทิศทางลม</button>
       <p class="note" style="font-size:13px">ลูกศรบนเส้นคือทิศลมไหล ลากจุดกลมเพื่อย้ายแนวท่อ ขนาดแนะนำใช้วิธี equal friction ≤ 0.8 Pa/m และความเร็วไม่เกินเกณฑ์ของชนิดท่อ</p>`;
   } else if (sel.t === 'void') {
@@ -793,6 +845,7 @@ $('rProps').addEventListener('click', e => { if (sel && sel.t === 'fan' && e.tar
     for (const [t, Qt] of res.term) { const v = Math.round(Qt / CFM / 5) * 5; if (t.t === 'sup' && t.term) { lk++; continue; } t.cfm = v; n++; }
     for (const [d, Qd] of res.duct) d.cfm = Math.round(Qd / CFM / 5) * 5; save(); draw(); props();
     $('rMsg2').textContent = `ใส่ลมจากเครื่อง ${sel.name || ''} ให้หน้ากาก ${n} จุดและท่อ ${res.duct.size} เส้นแล้ว${lk ? ` (ข้าม ${lk} หัวที่ผูกกับระบบท่อด้านบน)` : ''} กด "จำลอง 3D" เพื่อดูผลในห้อง`; $('rMsg2').className = 'note'; return; }
+  if (sel && sel.t === 'duct' && e.target.id === 'rDuctDelV') { if (sel.pts.length > 2) { const n = lastVtx && lastVtx.it === sel && lastVtx.n > 0 && lastVtx.n < sel.pts.length - 1 ? lastVtx.n : sel.pts.length - 2; sel.pts.splice(n, 1); lastVtx = null; save(); draw(); props(); } return; }
   if (sel && sel.t === 'duct' && e.target.id === 'rDuctRev') { sel.pts.reverse(); save(); draw(); return; }
   if (sel && sel.t === 'duct' && e.target.id === 'rDuctFit') { const z = ductSize(sel); if (z) Object.assign(sel, z); save(); draw(); props(); return; }
   if (e.target.id === 'rUseSize' && sel) { sel.size = e.target.dataset.size; derive(sel, 'size'); save(); draw(); props(); return; }
@@ -946,6 +999,8 @@ function rTab(k) { if (!document.querySelector(`[data-rp="${k}"]`)) k = 'draw'; 
 document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => rTab(b.dataset.rtab)));
 { let k = 'draw'; try { k = localStorage.getItem('af_rtab') || 'draw'; } catch (e) {} rTab(k); }
 $('rRunQ').addEventListener('click', () => $('rRun').click());
+$('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct')) { $('rHint').textContent = 'ยังไม่มีท่อลมในผัง'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r);
+  save(); draw(); props(); $('rHint').textContent = `ต่อท่อแล้ว: ต่อเข้าข้างท่อ (สามทาง) ${st.tee} · ต่อตรง ${st.merge} · ข้องอ ${st.elbow} จุด · เหลือท่อ ${r.items.filter(i => i.t === 'duct').length} จาก ${n0} แนว ข้องอทั้งหมดเป็นแบบโค้งรัศมี เปลี่ยนชนิดได้ที่คุณสมบัติท่อ (กด ↶ เพื่อยกเลิก)`; });
 document.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || e.ctrlKey || e.metaKey) return;
   const map = {Escape: 'sel', v: 'sel', w: 'wall', d: 'duct', s: 'sup', r: 'ret', f: 'fan'}; const t = map[e.key]; if (t) { if (t === 'sel' && ductPts) { ductPts = null; ductBar(); } setTool(t); } });
 $('rPdf').addEventListener('change', async e => {
@@ -1228,6 +1283,7 @@ function applyDetected() {
     else r.items.push({id: nid(o.type[0]), t: o.type, rt: o.type === 'ret' ? 'egg' : 'grille', size: 'custom', x: +o.x.toFixed(3), z: +o.z.toFixed(3), w: +o.w.toFixed(3) || 0.6, d: +o.d.toFixed(3) || 0.6, hg: 0.3, pos: 'ceil', cfm: o.type === 'exh' ? (o.cfm || 200) : (o.cfm || 0)});
   }
   if (want('duct')) for (const d of detected.ducts || []) { n++; const it = {id: nid('du'), t: 'duct', dk: d.dk, shape: 'rect', dw: d.dw, dh: d.dh, hEst: d.hEst ? 1 : 0, cfm: d.cfm || '', elev: +(r.H + 0.1).toFixed(2), name: '', pts: d.pts.map(p => p.slice())}; r.items.push(it); }
+  if (want('duct') && r.pdf && r.pdf.cad) ductJoin(r);
   if (detected.dcol && r.pdf) r.pdf.dcol = $('rDuctCol').value || '';
   if (want('wall')) for (const w of detected.walls) { n++; r.items.push({id: nid('w'), t: 'wall', x1: snap(w.x1), z1: snap(w.z1), x2: snap(w.x2), z2: snap(w.z2), th: Math.max(0.08, Math.min(0.3, snap(w.th))), h: 0}); }
   detected = null; $('rDetOpts').hidden = true; save(); draw();
@@ -1642,8 +1698,17 @@ function show3d(F, lines, keepCam) {
       m.position.copy(P(it.x, (+it.elev || F.H + 0.1) + hh / 2, it.z)); sc.add(m); const e2 = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x1e293b})); e2.position.copy(m.position); sc.add(e2); continue; }
     if (it.t === 'duct') { const D = DK[it.dk] || DK.oth, rd = it.shape === 'round', a = (rd ? +it.dd || 300 : +it.dw || 300) / 1000, b = (rd ? +it.dd || 300 : +it.dh || 250) / 1000, y = (+it.elev || F.H + 0.1) + b / 2;
       const mat = new THREE.MeshLambertMaterial({color: D.c3, transparent: true, opacity: pres ? 0.5 : 0.8});
-      for (let n = 1; n < it.pts.length; n++) { const [ax, az] = it.pts[n - 1], [bx, bz] = it.pts[n], L = Math.hypot(bx - ax, bz - az); if (L < 0.01) continue;
-        const g = rd ? new THREE.CylinderGeometry(a / 2, a / 2, L + a, 16) : new THREE.BoxGeometry(L + a, b, a), m = new THREE.Mesh(g, mat);
+      // ตัดปลายช่วงท่อตรงตามรัศมีข้องอ แล้วเติมส่วนโค้งเป็นชิ้นสั้น ๆ
+      const rads = it.pts.map((_, n) => n > 0 && n < it.pts.length - 1 ? bendRad(it, n) : 0);
+      for (let n = 1; n < it.pts.length - 1; n++) { const rr = rads[n]; if (!(rr > 0)) continue; const [px, pz] = it.pts[n - 1], [cx, cz] = it.pts[n], [qx, qz] = it.pts[n + 1];
+        const u1 = [(cx - px), (cz - pz)], l1 = Math.hypot(...u1) || 1, u2 = [(qx - cx), (qz - cz)], l2 = Math.hypot(...u2) || 1; u1[0] /= l1; u1[1] /= l1; u2[0] /= l2; u2[1] /= l2;
+        const s0 = [cx - u1[0] * rr, cz - u1[1] * rr], s1 = [cx + u2[0] * rr, cz + u2[1] * rr], K = 8; let prev = s0;
+        for (let k = 1; k <= K; k++) { const t = k / K, q = [(1 - t) * (1 - t) * s0[0] + 2 * (1 - t) * t * cx + t * t * s1[0], (1 - t) * (1 - t) * s0[1] + 2 * (1 - t) * t * cz + t * t * s1[1]], L = Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+          const g = rd ? new THREE.CylinderGeometry(a / 2, a / 2, L + 0.02, 16) : new THREE.BoxGeometry(L + 0.02, b, a), m = new THREE.Mesh(g, mat); m.position.copy(P((q[0] + prev[0]) / 2, y, (q[1] + prev[1]) / 2));
+          if (rd) { m.rotation.z = Math.PI / 2; m.rotation.y = -Math.atan2(q[1] - prev[1], q[0] - prev[0]); } else m.rotation.y = -Math.atan2(q[1] - prev[1], q[0] - prev[0]); sc.add(m); prev = q; } }
+      for (let n = 1; n < it.pts.length; n++) { const [ax0, az0] = it.pts[n - 1], [bx0, bz0] = it.pts[n], L0 = Math.hypot(bx0 - ax0, bz0 - az0); if (L0 < 0.01) continue;
+        const ux = (bx0 - ax0) / L0, uz = (bz0 - az0) / L0, c0 = rads[n - 1] > 0 ? rads[n - 1] : -a / 2, c1 = rads[n] > 0 ? rads[n] : -a / 2, ax = ax0 + ux * c0, az = az0 + uz * c0, bx = bx0 - ux * c1, bz = bz0 - uz * c1, L = Math.max(0.01, L0 - c0 - c1);
+        const g = rd ? new THREE.CylinderGeometry(a / 2, a / 2, L, 16) : new THREE.BoxGeometry(L, b, a), m = new THREE.Mesh(g, mat);
         m.position.copy(P((ax + bx) / 2, y, (az + bz) / 2)); if (rd) { m.rotation.z = Math.PI / 2; m.rotation.y = -Math.atan2(bz - az, bx - ax); } else m.rotation.y = -Math.atan2(bz - az, bx - ax); sc.add(m); }
       // คอท่อลงหน้ากากฝ้า (เมื่อปลายท่ออยู่ตรงหน้ากาก)
       for (const [px, pz] of [it.pts[0], it.pts[it.pts.length - 1]]) { const tm = F.r.items.find(i => ['sup', 'ret', 'exh'].includes(i.t) && !onWall(i) && Math.hypot(i.x - px, i.z - pz) < 0.06); if (!tm) continue;
