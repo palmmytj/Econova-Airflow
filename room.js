@@ -87,6 +87,21 @@ const fanEff = f => { const e = +f.eff; return e > 0 ? Math.min(1.5, e / 100) : 
 function fanCurve(f) { const Qr = Math.max(50, +f.qr || 1000) * CFM, Pr = Math.max(5, +f.esp || 50), P0 = Math.max(Pr * 1.05, +f.p0 > 0 ? +f.p0 : Pr * 1.7), n = (SPD[f.spd] || SPD.hi)[0] * fanEff(f);
   const Qmax = Qr / Math.sqrt(1 - Pr / P0); return {P0: P0 * n * n, Qmax: Qmax * n, at: Q => Math.max(0, P0 * n * n * (1 - (Q / (Qmax * n)) ** 2))}; }
 const effNote = f => { const e = fanEff(f), q = (+f.qr || 0) * e * (SPD[f.spd] || SPD.hi)[0]; return `ลมที่จุดพิกัดประมาณ <b>${Math.round(q).toLocaleString('en-US')} CFM</b> จากสเปค ${(+f.qr || 0).toLocaleString('en-US')} CFM${e < 1 ? ' (เครื่องเสื่อม/ไส้กรองตัน/สายพานหลวม)' : e > 1 ? ' (เร่งเกินพิกัด ต้องเช็คมอเตอร์)' : ''}`; };
+// ปรับจูนเครื่องส่งลมให้จ่ายลมตามหัวจ่ายหลังแก้: % ของสเปค, แรงดัน, กำลังมอเตอร์ (กฎพัดลม)
+function fanTune(r) { const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0); if (!fans.length) return [];
+  const sup = r.items.filter(i => i.t === 'sup'), qAllSup = sup.reduce((a, i) => a + supCfm(i), 0), qAll = fans.reduce((a, i) => a + +i.qr, 0);
+  return fans.map(f => { let per = []; try { const res = fanNet(f, r); if (res && res.term) per = [...res.term.keys()].filter(t => t.t === 'sup'); } catch (e) {}
+    const qNeed = per.length >= 3 ? per.reduce((a, t) => a + supCfm(t), 0) : qAllSup * +f.qr / qAll, k = qNeed / +f.qr, act = fanActual(f, r);
+    const mrow = ((f.spec || {}).rows || []).find(x => /มอเตอร์/.test(x[0])), mm = mrow ? String(mrow[1]).match(/([\d.]+)\s*\/\s*([\d.]+)/) : null, kwU = mm ? +mm[1] : null, kwR = mm ? +mm[2] : null;
+    const kwNeed = kwU ? kwU * k ** 3 : null, espNeed = (+f.esp || 0) * k * k, old = Math.round(fanEff(f) * 100), pct = Math.round(Math.min(150, Math.max(10, k * 100)));
+    f.eff = pct; return {f, qNeed, k, pct, old, act, kwU, kwR, kwNeed, espNeed, per: per.length >= 3}; }); }
+function fanTuneHtml(T) { if (!T.length) return ''; const row = o => { const a = o.act, up = a ? o.qNeed / a.q : null, mot = o.kwNeed == null ? '–' : `${f1(o.kwNeed, 1)} kW${o.kwR ? (o.kwNeed > o.kwR ? ` <b class="lo">เกินมอเตอร์ ${o.kwR} kW ต้องเปลี่ยนมอเตอร์ใหญ่ขึ้น</b>` : ` (มอเตอร์ ${o.kwR} kW พอ)`) : ''}`;
+    return `<tr><td><a href="#" data-sel="${esc(o.f.id)}">${esc(o.f.name || 'เครื่องส่งลม')}</a></td><td style="text-align:left">ต้องจ่าย <b>${Math.round(o.qNeed).toLocaleString('en-US')} CFM</b> = <b>${o.pct}%</b> ของสเปค ${(+o.f.qr).toLocaleString('en-US')} CFM${o.per ? '' : ' (แบ่งตามสัดส่วนสเปค เพราะท่อยังไม่ต่อถึงหัวจ่าย)'}<br>
+      ${a ? `ตอนนี้ทำได้จริง ~${Math.round(a.pct * 100)}% (${Math.round(a.q).toLocaleString('en-US')} CFM) → ต้อง${up >= 1 ? 'เพิ่ม' : 'ลด'}ลม ${Math.round(Math.abs(o.qNeed - a.q)).toLocaleString('en-US')} CFM (${up >= 1 ? '+' : '−'}${Math.round(Math.abs(up - 1) * 100)}%) · รอบพัดลมต้อง${up >= 1 ? 'เพิ่ม' : 'ลด'}ราว ${Math.round(Math.abs(up - 1) * 100)}% (ลม ∝ รอบ)<br>` : ''}
+      แรงดันภายนอกที่ต้องใช้ ~${Math.round(o.espNeed)} Pa (${f1(o.espNeed / 249.1, 1)} inWG) · กำลังพัดลม ~${mot}</td></tr>`; };
+  const over = T.some(o => o.pct > 100), bad = T.some(o => o.act && o.act.pct < 0.8);
+  return `<h4 style="margin:14px 0 6px">ปรับจูนเครื่องส่งลม <small class="note">(ตั้ง % ในการ์ดเครื่องให้แล้ว แตะชื่อเพื่อปรับต่อเอง)</small></h4><table class="stack" style="font-size:13px"><thead><tr><th>เครื่อง</th><th style="text-align:left">ต้องปรับเท่าไร</th></tr></thead><tbody>${T.map(row).join('')}</tbody></table>
+    <ul style="font-size:13px">${bad ? '<li>ก่อนเร่งรอบ ให้แก้สาเหตุที่ลมหายก่อน: เปลี่ยนไส้กรอง G4/F8, ตั้งสายพาน, เปิด damper, อุดรอยรั่วท่อ แล้ววัดลมใหม่ ลมอาจกลับมาเองโดยไม่ต้องเร่งรอบ</li>' : ''}${over ? '<li>เครื่องต้องทำงานเกินสเปค: เพิ่มรอบได้ด้วยการเปลี่ยนพูลเลย์หรือติด VSD/อินเวอร์เตอร์ แต่ต้องเช็คมอเตอร์ ค่ากระแส และความเย็นของคอยล์ให้พอด้วย ถ้าไม่พอต้องเพิ่ม/เปลี่ยนเครื่อง</li>' : ''}<li>ค่าแรงดันและกำลังคิดจากกฎพัดลม (แรงดัน ∝ ลม², กำลัง ∝ ลม³) เทียบจุดออกแบบในสเปค ใช้เป็นค่าประมาณก่อนให้ผู้ผลิตยืนยัน</li></ul>`; }
 // ประสิทธิภาพจริงของเครื่องจากค่าวัด: ลมที่วัดได้ที่หัวจ่าย ÷ ลมตามสเปค
 function fanActual(f, r = room()) { const qr = +f.qr || 0; if (!qr) return null;
   let per = []; try { const res = fanNet(f, r); if (res && res.term) per = [...res.term.keys()].filter(t => t.t === 'sup' && +t.meas > 0); } catch (e) {}
@@ -2197,7 +2212,7 @@ function wallGap(it, dir, r) {
 }
 // ---------- สรุปว่าต้องแก้ตรงไหน: เทียบรายการก่อน/หลัง ----------
 const TN = {sup: 'หัวจ่าย', ret: 'ช่องลมกลับ', exh: 'ดูดทิ้ง', ac: 'แอร์', fan: 'เครื่องส่งลม', duct: 'ท่อ', wall: 'ผนัง', col: 'เสา'};
-const FN = {cfm: 'ลม (CFM)', size: 'ขนาดหน้ากาก', kind: 'ชนิดหน้ากาก', blow: 'ทิศพ่นลม', tilt: 'มุมใบปรับทิศ', ts: 'อุณหภูมิลมจ่าย', btu: 'ขนาดแอร์ BTU', oa: 'อากาศภายนอก CFM', dw: 'ท่อกว้าง', dh: 'ท่อสูง', dd: 'ท่อกลม Ø', qr: 'ลมเครื่อง', esp: 'แรงดันเครื่อง'};
+const FN = {eff: 'ตั้งเครื่องที่ % ของสเปค', cfm: 'ลม (CFM)', size: 'ขนาดหน้ากาก', kind: 'ชนิดหน้ากาก', blow: 'ทิศพ่นลม', tilt: 'มุมใบปรับทิศ', ts: 'อุณหภูมิลมจ่าย', btu: 'ขนาดแอร์ BTU', oa: 'อากาศภายนอก CFM', dw: 'ท่อกว้าง', dh: 'ท่อสูง', dd: 'ท่อกลม Ø', qr: 'ลมเครื่อง', esp: 'แรงดันเครื่อง'};
 const itName = it => `${TN[it.t] || it.t}${it.name ? ' ' + esc(it.name) : ''}`, itPos = it => it.t === 'duct' ? '' : ` <small class="note">(X ${f1(it.x, 1)}, Z ${f1(it.z, 1)})</small>`;
 const fv = (k, v) => v === '' || v == null ? 'อัตโนมัติ' : k === 'blow' ? String(v).length + ' ทิศ' : k === 'tilt' ? v + '°' : k === 'ts' ? v + ' °C' : typeof v === 'number' ? v.toLocaleString('en-US') : v;
 function fixDiff(js0, r) { const a = JSON.parse(js0), A = new Map(a.items.map(i => [i.id, i])), B = new Map(r.items.map(i => [i.id, i])), raw = [], marks = new Set(), rows = { push: o => raw.push(o) };
@@ -2324,6 +2339,7 @@ async function fixPass() {
       log.push(`<b>เครื่อง ${esc(fn.name || (FANT[fn.fk] || FANT.fcu).n.split(' ')[0])}</b>: เลือกขนาดท่อ ${o.nD} เส้น หน้ากาก ${o.nT} จุดตาม CFM ใหม่ · ต้องการ ${Math.round(o.qD).toLocaleString('en-US')} CFM @ ${Math.round(o.espReq)} Pa${o.qD > (+fn.qr || 0) * 1.05 || o.espReq > (+fn.esp || 0) * 1.05 ? ` <b class="lo">(เกินพิกัดเครื่อง ${(+fn.qr || 0).toLocaleString('en-US')} CFM @ ${+fn.esp || 0} Pa ควรเลือกเครื่องใหญ่ขึ้น)</b>` : ' (เครื่องรับได้)'}`); }
     let after = stdChecks(F).rows;
     if (after.filter(o => !o.ok).length > best.n) { restoreRoom(best.js); st('แก้ให้ผ่านเกณฑ์: ใช้ชุดค่าที่ดีที่สุดแล้วจำลองซ้ำ…'); F = await doRun(true); after = stdChecks(F).rows; }
+    const tuneHtml = fanTuneHtml(fanTune(r0())); save();
     const nS = r0().items.filter(i => i.t === 'sup').length, nNeed = Math.max(1, Math.ceil(r0().W * r0().L / 12)), few = nS && nS < nNeed ? ` (ห้องนี้ควรมีหัวจ่ายประมาณ ${nNeed} หัว ระยะห่างราว 3–3.5 ม. ตอนนี้มี ${nS} หัว)` : '';
     const left = after.filter(o => !o.ok), hint = {rh: 'ความชื้นขึ้นกับคอยล์เย็นและอากาศที่รั่วเข้า ลองลดอุณหภูมิลมจ่ายหรือเติม OA ที่ผ่านการลดความชื้น', grad: 'ลองใช้หน้ากากที่พ่นลมลงมากขึ้น หรือเพิ่มลมกลับระดับต่ำ', down: 'ต้องเปลี่ยนหัวจ่ายเหนือพื้นที่ทำงานเป็น HEPA/laminar เอง', press: 'ตรวจว่าเลือก "ความรั่วของห้อง" แล้ว และมีช่องลมกลับที่กำหนด CFM ได้', temp: 'แอร์/ลมจ่ายอาจไม่พอกับความร้อน ลองเพิ่มหัวจ่ายหรือแอร์', pmv: 'ตรวจกิจกรรม (met) และเสื้อผ้า (clo) ให้ตรงกับคนใช้ห้องจริง', dr: 'ย้ายหัวจ่าย/แอร์ให้พ้นตำแหน่งที่คนนั่ง' + few, adpi: (r0().items.some(i => i.t === 'sup') ? 'กระจายหัวจ่ายให้ทั่วห้องมากขึ้น' + few : 'แอร์เครื่องเดียวกระจายลมไม่ทั่ว ลองติดแอร์ที่ผนังด้านยาวให้เป่าตามความยาวห้อง หรือแบ่งเป็น 2 เครื่องเล็ก'), ach: (needAdd ? `ติดหัวจ่าย/HEPA เพิ่มราว ${needAdd} หัว กระจายในโซนที่ฝุ่นเกิน และเลือก AHU ที่จ่ายลมรวมได้พอ` : 'เพิ่มจำนวนหัวจ่าย') + few, oa: 'ต้องมีระบบเติมอากาศภายนอก'};
     const mark = o => o ? (o.ok ? '<b>✓</b>' : '<b class="lo">✗</b>') : '–';
@@ -2333,6 +2349,7 @@ async function fixPass() {
         const cnt = {}; D.rows.forEach(o => o.ch.forEach(c => { const k = (o.id ? o.w.replace(/ .*/, '') : o.w) + ': ' + c.what; cnt[k] = (cnt[k] || 0) + 1; }));
         return D.rows.length ? `<h4 style="margin:14px 0 6px">ต้องแก้ ${D.rows.length} จุด <small class="note">(กรอบส้มบนผัง · แตะชื่อเพื่อไปที่อุปกรณ์)</small></h4><ul>${Object.entries(cnt).map(([k, n]) => `<li>${k} — ${n} จุด</li>`).join('')}</ul>
           <details${D.rows.length <= 12 ? ' open' : ''}><summary>ดูรายการทีละจุด</summary><table class="stack" style="font-size:13px"><thead><tr><th>อุปกรณ์</th><th style="text-align:left">แก้อะไร (เดิม → ใหม่)</th></tr></thead><tbody>${D.rows.map(o => `<tr><td>${o.id ? `<a href="#" data-sel="${esc(o.id)}">${o.w}</a>` : o.w}</td><td style="text-align:left">${o.ch.map(c => `${c.what}: ${esc(String(c.from))} → <b>${esc(String(c.to))}</b>`).join('<br>')}</td></tr>`).join('')}</tbody></table></details>` : `<p>จากผลจำลอง ไม่ต้องเปลี่ยนค่าใด${PRESETS[effPreset(r0())] ? '' : ' — <b>ห้องนี้ยังไม่ได้เลือกชนิดห้อง จึงตรวจแค่ความสบาย</b> ถ้าเป็นคลีนรูมให้เลือกชนิดห้อง "คลีนรูม ISO 7" แล้วกดใหม่ จะตรวจอัตราเปลี่ยนอากาศและแรงดันห้องด้วย'}</p>`; })()}
+      ${tuneHtml}
       ${measAdvice(r0(), F)}
       <h4 style="margin:14px 0 6px">ขั้นตอนที่ระบบทำ</h4>
       <ul>${log.map(l => `<li>${l}</li>`).join('') || '<li>ไม่มีค่าที่ต้องปรับ</li>'}${left.map(o => `<li><b>ยังไม่ผ่าน:</b> ${esc(o.label.split(' (')[0])} — ${esc(hint[o.k] || 'ปรับเพิ่มเติมเอง')}</li>`).join('')}</ul>
