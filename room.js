@@ -227,7 +227,7 @@ function fanNet(f, r) {
   // มุมมองแต่ละท่อ "จากฝั่งเครื่องออกไป": ท่อจ่ายใช้ตามลำดับ, ท่อดูด (RA/EA/OA เข้าเครื่อง) กลับลำดับ
   const view = (d, rev) => ({d, pts: rev ? d.pts.slice().reverse() : d.pts});
   const build = (kinds, termT, rev) => { const V = ducts.filter(d => kinds.includes(d.dk)).map(d => view(d, rev)), used = new Set();
-    const roots = V.filter(v => inBox(v.pts[0])); const terms = r.items.filter(i => termT.includes(i.t));
+    const roots = V.filter(v => inBox(v.pts[0])); const terms = r.items.filter(i => termT.includes(i.t) && !(i.t === 'sup' && TYPES[kindOf(i)].ffu));
     const node = (v, depth) => { used.add(v); const L = alongDuct(v.pts[v.pts.length - 1], {pts: v.pts}).L, ev = [];
       for (const c of V) { if (used.has(c) || c === v) continue; const a = alongDuct(c.pts[0], {pts: v.pts}); if (a.dd < (+v.d.dw || 300) / 2000 + 0.35 && a.s > 0.05) ev.push({s: a.s, kid: c}); }
       for (const t of terms) { if (t._u) continue; const a = alongDuct([t.x, t.z], {pts: v.pts}); if (a.dd < (+v.d.dw || 300) / 2000 + 0.7) { ev.push({s: Math.min(a.s, L), term: t}); t._u = 1; } }
@@ -322,7 +322,7 @@ function syncTree(force) {
   for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f); P0 = Math.max(P0, C.P0); Qm += C.Qmax / CFM; Qs += +f.qr || 0; }
   if (!items.some(i => i.kind === 'term')) return false;
   // ถ้าหน้ากากจ่ายในห้องยังต่อท่อไม่ครบ: ใช้ลมรวมคงที่ = ผลรวมลมตามแบบของหน้ากากที่ต่อแล้ว (ไม่ให้ลมทั้งเครื่องไปลงหน้ากากไม่กี่ตัว)
-  const tq = items.filter(i => i.kind === 'term'), nSup = r.items.filter(i => i.t === 'sup').length, full = tq.length >= nSup;
+  const tq = items.filter(i => i.kind === 'term'), nSup = r.items.filter(i => i.t === 'sup' && !TYPES[kindOf(i)].ffu).length, full = tq.length >= nSup;
   S.items = items; S.fan = full ? {mode: 'curve', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(Qs)} : {mode: 'fixed', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(tq.reduce((a, t) => a + t.q, 0))};
   S.treeNote = full ? '' : `ต่อท่อถึงหน้ากากแล้ว ${tq.length} จาก ${nSup} ตัว จึงใช้ลมรวมคงที่เท่าลมตามแบบของหน้ากากที่ต่อแล้ว`; S.treeSrc = 'room';
   if (AF.refreshTree) AF.refreshTree(); return true;
