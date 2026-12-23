@@ -168,7 +168,7 @@ function ductTidy(r, opt = {}) {
 function connectTerms(r, maxD = 3.5) { let n = 0;
   for (const [tt, kinds] of [['sup', ['sa']], ['ret', ['ra']], ['exh', ['ea']]]) {
     const D = r.items.filter(i => i.t === 'duct' && kinds.includes(i.dk) && i.pts.length >= 2);
-    for (const t of r.items.filter(i => i.t === tt && !onWall(i))) { if (!D.length) break;
+    for (const t of r.items.filter(i => i.t === tt && !onWall(i) && !(i.t === 'sup' && TYPES[kindOf(i)].ffu))) { if (!D.length) break;
       if (D.some(d => alongDuct([t.x, t.z], {pts: d.pts}).dd < (+d.dw || 300) / 2000 + 0.7)) continue;
       let best = null; for (const d of D) { const a = alongDuct([t.x, t.z], {pts: d.pts}); if (a.dd <= maxD && (!best || a.dd < best.a.dd)) best = {d, a}; }
       if (!best) continue; const d = best.d, P = d.pts; let acc = 0, X = null;

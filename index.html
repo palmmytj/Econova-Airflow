@@ -554,7 +554,7 @@ function drawSch(){
   if(x.kind==='duct'){s+=`<path d="M${px} ${py}V${ny}H${nx}" fill="none" stroke="var(--ink)" stroke-width="${sw(x)}" stroke-linejoin="round"/>`;
    s+=`<text x="${px+6}" y="${ny-sw(x)/2-4}" font-size="11" fill="var(--mut)">${fmt(R.q[x.id])}</text>`}
   else{const pc=x.q>0?(R.q[x.id]||0)/x.q*100:0,c=cls(pc)==='lo'?'var(--red)':cls(pc)==='hi'?'var(--blue)':'var(--ink)';
-   s+=`<path d="M${px} ${py}V${ny}H${nx-10}" fill="none" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+   s+=`<path d="M${px} ${py}V${ny}H${nx-10}" fill="none" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1.6" stroke-linejoin="round"/><circle cx="${px}" cy="${ny}" r="2.6" fill="var(--ink)"/>`;
    s+=`<rect x="${nx-10}" y="${ny-7}" width="16" height="14" rx="2" fill="${c}"/><path d="M${nx-7} ${ny-3}h10M${nx-7} ${ny+3}h10" stroke="var(--pn)" stroke-width="1.5"/>`;
    s+=`<text x="${nx+12}" y="${ny-3}" font-size="13" font-weight="600" fill="var(--ink)">${esc(x.name)}</text><text x="${nx+12}" y="${ny+13}" font-size="12" fill="${c}">${fmt(R.q[x.id])} CFM · ${fmt(pc)}%</text>`}
  });
@@ -795,6 +795,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612232040"></script>
+<script src="room.js?v=202612232100"></script>
 </body>
 </html>
