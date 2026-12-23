@@ -286,7 +286,7 @@ function syncTree(force) {
   const items = [], used = new Set(); let nd = 0, nt = 0, P0 = 0, Qm = 0, Qs = 0;
   const add = (n, parent) => { const d = n.v.d; if (used.has(d)) return; used.add(d); const id = 'rd' + (++nd), rd = d.shape === 'round', c = ductCalc(d);
     items.push({id, kind: 'duct', name: `${(DK[d.dk] || DK.oth).s} ${rd ? 'Ø' + (+d.dd || 300) : (+d.dw || 300) + '×' + (+d.dh || 250)}`, parent, shape: rd ? 'round' : 'rect', w: +d.dw || 300, h: +d.dh || 250, d: +d.dd || 300, L: +Math.max(0.5, n.L).toFixed(1), K: +(c.bends * bendC(d)).toFixed(2)});
-    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) items.push({id: 'rt' + (++nt), kind: 'term', name: 'H' + nt, parent: id, q: Math.round(supCfm(e.term)) || 300, dp: 25, open: 100}); } };
+    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(supCfm(e.term)) || 300, dp: 25, open: 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
   for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f); P0 = Math.max(P0, C.P0); Qm += C.Qmax / CFM; Qs += +f.qr || 0; }
   if (!items.some(i => i.kind === 'term')) return false;
   // ถ้าหน้ากากจ่ายในห้องยังต่อท่อไม่ครบ: ใช้ลมรวมคงที่ = ผลรวมลมตามแบบของหน้ากากที่ต่อแล้ว (ไม่ให้ลมทั้งเครื่องไปลงหน้ากากไม่กี่ตัว)
@@ -441,7 +441,7 @@ function draw() {
     if (it.t === 'sup' && !TYPES[kindOf(it)].down && TYPES[kindOf(it)].mount === 'ceil') { ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); }
     ctx.fillStyle = col; ctx.font = '600 11px Inter, sans-serif';
     if (it.t === 'ac' && it.ak === 'cas') { const q = it.w * 0.45 * view.s; ctx.strokeRect(X + Wd / 2 - q / 2, Z + Dp / 2 - q / 2, q, q); }
-    const lab = it.t === 'ac' ? `แอร์ ${f1((+it.btu || 0) / 1000, 0)}k · ${acCfm(it)}` : it.t === 'furn' ? (FURN[it.fk] || FURN.desk).s : it.t === 'sup' ? `${f1(supCfm(it), 0)}` : it.t === 'ret' ? 'RA' : it.t === 'exh' ? `EA ${f1(+it.cfm || 0, 0)}` : `h ${f1(it.h)}${+it.q > 0 ? ' · ' + f1(+it.q, 0) + 'W' : ''}`;
+    const lab = it.t === 'ac' ? `แอร์ ${f1((+it.btu || 0) / 1000, 0)}k · ${acCfm(it)}` : it.t === 'furn' ? (FURN[it.fk] || FURN.desk).s : it.t === 'sup' ? `${it.name ? it.name + ' · ' : ''}${f1(supCfm(it), 0)}${+it.meas > 0 && Math.abs(+it.meas - supCfm(it)) > 1 ? ' (วัด ' + it.meas + ')' : ''}` : it.t === 'ret' ? 'RA' : it.t === 'exh' ? `EA ${f1(+it.cfm || 0, 0)}` : `h ${f1(it.h)}${+it.q > 0 ? ' · ' + f1(+it.q, 0) + 'W' : ''}`;
     if (it === sel || view.s * Math.max(it.w, it.d) > 24) ctx.fillText(lab, X + 2, Z + Dp + 12);
   }
   drawDucts(r);
@@ -845,7 +845,7 @@ function props(onlyVals) { queueMicrotask(lockUI);
       : selF('size', 'ขนาดหน้ากาก (มม.)', [...T.sizes.map(z => [z, z]), ['custom', 'กำหนดเอง']]);
     const custom = !T.slot && sel.size === 'custom' ? (T.mount === 'wall' ? inp('w', 'กว้าง m') + inp('hg', 'สูง m') : inp('w', 'กว้าง (X) m') + inp('d', 'ยาว (Z) m')) : '';
     const sides = T.blow ? [['x', 'ซ้าย −X'], ['X', 'ขวา +X'], ['z', 'บน −Z'], ['Z', 'ล่าง +Z']] : T.slot ? (sel.ax === 'z' ? [['x', 'ซ้าย −X'], ['X', 'ขวา +X']] : [['z', 'บน −Z'], ['Z', 'ล่าง +Z']]) : null;
-    h = `<h3>หัวจ่ายลม</h3><div class="g">${selF('kind', 'ประเภทหน้ากาก', Object.entries(TYPES).map(([v, t]) => [v, t.n]), k)}${sizeF}${custom}
+    h = `<h3>หัวจ่ายลม${sel.name ? ' ' + esc(sel.name) : ''}</h3><div class="g"><div><label for="rp-name">เลขหน้ากาก (เช่น H12)</label><input id="rp-name" data-txt="name" value="${esc(sel.name || '')}"></div>${inp('meas', 'ค่าวัดจริง CFM')}${selF('kind', 'ประเภทหน้ากาก', Object.entries(TYPES).map(([v, t]) => [v, t.n]), k)}${sizeF}${custom}
       ${T.mount === 'wall' ? inp('my', 'ความสูงติดตั้ง (กึ่งกลาง) m') + selF('tilt', 'มุมใบปรับทิศ', [[0, 'ตรง'], [-15, 'เงยขึ้น 15° (เกาะฝ้า)'], [15, 'ก้มลง 15°'], [30, 'ก้มลง 30°']], +sel.tilt || 0) : ''}
       ${selF('term', 'CFM มาจาก', [['', 'กรอกเอง'], ...terms().map(t => [t.id, 'หัว ' + t.name + ' จากระบบท่อ'])])}
       ${sel.term ? `<div><label>CFM (จากระบบท่อ)</label><input disabled value="${f1(supCfm(sel), 0)}"></div>` : inp('cfm', 'CFM')}
