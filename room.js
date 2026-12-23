@@ -652,7 +652,7 @@ function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = roo
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
-const LOCK_OK = new Set(['rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+const LOCK_OK = new Set(['rCmp', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
 function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
   const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
   if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
@@ -2091,11 +2091,14 @@ async function doRun(quiet) {
     { const {P, rows} = stdChecks(F);
       $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.map(o => `<li class="${o.ok ? '' : 'lo'}"><b>${o.ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${o.label} <span class="note">(${o.val})</span></li>`).join('')}</ul>${rows.some(o => !o.ok) ? '<p class="note" style="margin:6px 0 0">กด "แก้ให้ผ่านเกณฑ์" ให้ระบบปรับแก้ให้อัตโนมัติ</p>' : ''}`; $('rStd').hidden = false; }
     $('rMet').innerHTML = [
-      [f1(F.Qs / CFM, 0) + ' CFM', 'ลมจ่ายรวม'], [`${f1(m.qr, 0)} / ${f1(m.qe, 0)}`, 'ลมกลับ / ลมดูดทิ้ง (CFM)'], [f1(m.ach, 1), 'อัตราเปลี่ยนอากาศ ACH (ครั้ง/ชม.)'],
+      [f1(F.Qs / CFM, 0) + ' CFM', 'ลมจ่ายรวม'], [`${f1(m.qr, 0)} / ${f1(m.qe, 0)}`, 'ลมกลับ / ลมดูดทิ้ง (CFM)'], [f1(achInfo(F.r, F).sim, 1), 'อัตราเปลี่ยนอากาศ ACH (ครั้ง/ชม.)'],
       [f1(m.mean, 2) + ' m/s', 'ความเร็วเฉลี่ยโซนคน 0.1–1.8 ม.'], [f1(m.still * 100, 0) + '%', 'โซนคนที่ลมนิ่ง < 0.05 m/s'],
       [f1(m.draft * 100, 0) + '%', 'โซนคนที่ลมแรง > 0.25 m/s (เสี่ยงรู้สึกลมโกรก)'], [`${F.nx}×${F.ny}×${F.nz}`, 'จำนวนช่องคำนวณ']
     ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
     pressUI(F);
+    { const c2 = F.cmf, pr = m.press && m.press.on && m.press.rooms.length ? Math.min(...m.press.rooms.filter(o => !o.fixed).map(o => o.p)) : null, a = achInfo(room(), F);
+      room().simSum = {at: new Date().toISOString(), Qs: Math.round(F.Qs / CFM), ach: +f1(a.sim, 1), tocc: +f1(m.tocc, 1), tmin: +f1(m.tmin, 1), tmax: +f1(m.tmax, 1), grad: +f1(m.grad, 1), rh: +f1(m.rhCalc, 0), pmv: +f1(c2.pmv, 2), ppd: +f1(c2.ppd, 0), adpi: +f1(c2.adpi * 100, 0), dr: +f1(c2.drBad * 100, 0), age: +f1(c2.ageOcc / 60, 1), eff: +f1(c2.eff * 100, 0), still: +f1(m.still * 100, 0), press: pr == null ? null : +f1(pr, 1),
+        checks: stdChecks(F).rows.map(o => ({k: o.k, label: o.label, ok: o.ok, val: String(o.val)}))}; AF.changed(); }
     $('rMsg').textContent = `คำนวณเสร็จใน ${f1((performance.now() - t0) / 1000, 1)} วินาที (จำลองเวลาจริง ${f1(F.time, 0)} วินาที) · ลากเพื่อหมุน บีบเพื่อซูม`;
     if (!quiet) { $('rMsg2').textContent = 'เสร็จแล้ว เลื่อนลงดูผล 3D'; $('v3').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center'}); }
     $('rRun').disabled = false; return F;
@@ -2108,9 +2111,9 @@ const effPreset = r => PRESETS[r.preset] ? r.preset : r.test && r.test.particles
 function stdChecks(F) {
   const m = F.met, c = F.cmf; let P = PRESETS[effPreset(F.r)]; const th = F.r.th, rows = [], chk = (k, ok, label, val, x) => rows.push(Object.assign({k, ok, label, val}, x || {}));
   const acsI = F.r.items.filter(i => i.t === 'ac'), vol = F.r.W * F.r.L * F.r.H, qac = acsI.reduce((a, i) => a + acCfm(i), 0), clean = P && /14644|170/.test(P.std);
-  const achX = clean && qac ? Math.max(0, F.Qs / CFM - qac) * 1.699 / vol : m.ach, oaT = (+th.oa || 0) + acsI.reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
+  const volA = achInfo(F.r, F).vol, achX = (clean && qac ? Math.max(0, F.Qs / CFM - qac) : F.Qs / CFM) * 1.699 / volA, oaT = (+th.oa || 0) + acsI.reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
   const RQ = F.r.req || {}; if (P && (RQ.ach || RQ.t || RQ.press)) P = Object.assign({}, P, RQ.ach ? {ach: RQ.ach} : {}, RQ.t ? {tr: RQ.t} : {}, RQ.rh ? {rhr: RQ.rh} : {});
-  if (P) { chk('ach', achX >= P.ach, `อัตราเปลี่ยนอากาศ ≥ ${P.ach} ACH${RQ.ach ? ` (${esc(RQ.by || 'ผู้ใช้')} กำหนด)` : ''}${clean && qac ? ' (ไม่นับลมหมุนเวียนของแอร์ เพราะไม่ผ่านแผ่นกรองของระบบ)' : ''}`, f1(achX, 1) + ' ACH', {need: P.ach * vol / 1.699, have: achX * vol / 1.699});
+  if (P) { chk('ach', achX >= P.ach, `อัตราเปลี่ยนอากาศ ≥ ${P.ach} ACH${RQ.ach ? ` (${esc(RQ.by || 'ผู้ใช้')} กำหนด)` : ''}${clean && qac ? ' (ไม่นับลมหมุนเวียนของแอร์ เพราะไม่ผ่านแผ่นกรองของระบบ)' : ''}`, f1(achX, 1) + ' ACH', {need: P.ach * volA / 1.699, have: achX * volA / 1.699});
     if (P.rp) { const need = (P.rp * (+th.people || 0) + P.ra * F.r.W * F.r.L) * 2.119; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${f1(need, 0)} CFM — ASHRAE 62.1: ${P.rp} L/s ต่อคน + ${P.ra} L/s ต่อ m²`, f1(oaT, 0) + ' CFM', {need}); }
     if (P.oach) { const need = P.oach * vol / 1.699; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${P.oach} ACH = ${f1(need, 0)} CFM (ASHRAE 170)`, f1(oaT, 0) + ' CFM', {need}); }
     chk('temp', m.tocc >= P.tr[0] && m.tocc <= P.tr[1], `อุณหภูมิโซนคน ${P.tr[0]}–${P.tr[1]} °C`, f1(m.tocc, 1) + ' °C');
@@ -2122,6 +2125,44 @@ function stdChecks(F) {
   chk('grad', m.grad <= 3, 'ความต่างอุณหภูมิศีรษะ–พื้น ≤ 3 °C (ASHRAE 55)', f1(m.grad, 1) + ' °C');
   return {P, rows};
 }
+// ---------- เปรียบเทียบโปรเจกต์ (เช่น Before / After) ----------
+let cmpHtml = '', cmpOther = null;
+function projSum(r, nm) { const sup = r.items.filter(i => i.t === 'sup'), fans = r.items.filter(i => i.t === 'fan'), T = r.test || {}, a = achInfo(r, null), S = r.simSum || null;
+  const iso = {}; if (T.particles) for (const k of DUSTS) { const P = (T.particles[k] || []).filter(v => v != null); if (P.length) iso[k] = {mx: Math.max(...P), av: P.reduce((x, y) => x + y, 0) / P.length, cls: isoOf(k, Math.max(...P)), nf: P.filter(v => v > (+((T.limits || {})[k]) || ISO7[k])).length, n: P.length}; }
+  const act = fans.map(f => fanActual(f, r)).filter(Boolean)[0];
+  return {nm, r, S, a, nSup: sup.length, qDesign: sup.reduce((x, i) => x + (+i.cfm || 0), 0), qMeas: sup.reduce((x, i) => x + (+i.meas || 0), 0), nRet: r.items.filter(i => i.t === 'ret').length, nDuct: r.items.filter(i => i.t === 'duct').length,
+    fans: fans.map(f => ({name: f.name || 'เครื่อง', qr: +f.qr || 0, esp: +f.esp || 0, eff: Math.round(fanEff(f) * 100)})), act: act ? Math.round(act.pct * 100) : null, T, iso, ts: +r.th.ts, oa: +r.th.oa || 0, tset: +r.th.tset}; }
+function cmpTable(A, B) { // A = เทียบกับ (เช่น Before), B = โปรเจกต์นี้ (เช่น After)
+  const fmt = (v, u = '', d = 0) => v == null || v === '' || Number.isNaN(v) ? '–' : (typeof v === 'number' ? (d ? f1(v, d) : Math.round(v).toLocaleString('en-US')) : esc(v)) + (u ? ' ' + u : '');
+  const diff = (x, y, better, d = 0) => { if (x == null || y == null || typeof x !== 'number' || typeof y !== 'number') return ''; const dv = y - x; if (Math.abs(dv) < 10 ** -d / 2) return '<span class="note">เท่าเดิม</span>';
+    const good = better === 'up' ? dv > 0 : better === 'down' ? dv < 0 : null; return `<b style="color:${good == null ? 'inherit' : good ? '#1a7f37' : '#b00020'}">${dv > 0 ? '+' : '−'}${d ? f1(Math.abs(dv), d) : Math.round(Math.abs(dv)).toLocaleString('en-US')}${x ? ` (${dv > 0 ? '+' : '−'}${Math.round(Math.abs(dv / x) * 100)}%)` : ''}</b>`; };
+  const rows = [], sec = t => rows.push(`<tr><th colspan="4" style="text-align:left;background:var(--soft)">${t}</th></tr>`), row = (l, x, y, u, better, d) => rows.push(`<tr><td style="text-align:left">${l}</td><td>${fmt(x, u, d)}</td><td>${fmt(y, u, d)}</td><td>${diff(x, y, better, d)}</td></tr>`);
+  sec('ระบบลม'); row('จำนวนหัวจ่าย', A.nSup, B.nSup, 'หัว', 'up'); row('ลมจ่ายรวมตามที่ตั้ง', A.qDesign, B.qDesign, 'CFM', 'up'); row('ลมวัดจริงที่หัวจ่ายรวม', A.qMeas || null, B.qMeas || null, 'CFM', 'up'); row('ช่องลมกลับ', A.nRet, B.nRet, 'จุด'); row('ท่อดัก', A.nDuct, B.nDuct, 'เส้น');
+  row('อุณหภูมิลมจ่าย', A.ts, B.ts, '°C', null, 1); row('อากาศภายนอก (OA)', A.oa, B.oa, 'CFM');
+  const nf = Math.max(A.fans.length, B.fans.length); for (let i = 0; i < nf; i++) { const x = A.fans[i], y = B.fans[i]; row(`เครื่อง ${esc((y || x).name)}: ลมตามสเปค`, x && x.qr, y && y.qr, 'CFM', 'up'); row(`เครื่อง ${esc((y || x).name)}: ตั้งทำงานที่`, x && x.eff, y && y.eff, '%', 'up'); }
+  row('ประสิทธิภาพจริงจากค่าวัด', A.act, B.act, '%', 'up');
+  sec('อัตราเปลี่ยนอากาศ (ACH)' + (B.r.req && B.r.req.ach ? ` — เป้า ${B.r.req.ach} ACH` : '')); row('ผลจำลอง', A.S && A.S.ach, B.S && B.S.ach, 'ACH', 'up', 1); row('วัดจริง', A.a.meas, B.a.meas, 'ACH', 'up', 1); row('สเปคเครื่อง × ประสิทธิภาพ', A.a.spec, B.a.spec, 'ACH', 'up', 1);
+  sec('ผลวัดจริงหน้างาน'); row('รายงาน', A.T.report ? `${A.T.report} (${A.T.date || ''})` : null, B.T.report ? `${B.T.report} (${B.T.date || ''})` : null);
+  for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (!x && !y) continue; row(`ฝุ่น ≥${k} µm สูงสุด`, x && x.mx, y && y.mx, '/ม³', 'down'); rows.push(`<tr><td style="text-align:left">ฝุ่น ≥${k} µm ตรงกับ</td><td>${x ? isoTxt(x.cls) : '–'}</td><td>${y ? isoTxt(y.cls) : '–'}</td><td>${x && y ? (y.cls < x.cls ? `<b style="color:#1a7f37">ดีขึ้น ${x.cls - y.cls} ระดับ</b>` : y.cls > x.cls ? `<b style="color:#b00020">แย่ลง ${y.cls - x.cls} ระดับ</b>` : '<span class="note">เท่าเดิม</span>') : ''}</td></tr>`); row(`จุดที่เกิน ISO 7 (≥${k} µm)`, x && x.nf, y && y.nf, 'จุด', 'down'); }
+  row('แรงดันห้องวัดจริง', A.T.press_pa ?? null, B.T.press_pa ?? null, 'Pa', 'up', 2); row('อุณหภูมิวัดจริง', A.T.temp ?? null, B.T.temp ?? null, '°C', null, 1); row('ความชื้นวัดจริง', A.T.rh ?? null, B.T.rh ?? null, '%RH', null, 1);
+  sec('ผลจำลอง'); const s1 = A.S || {}, s2 = B.S || {};
+  row('อุณหภูมิโซนคน', s1.tocc, s2.tocc, '°C', null, 1); row('PMV', s1.pmv, s2.pmv, '', null, 2); row('PPD คนไม่พอใจ', s1.ppd, s2.ppd, '%', 'down'); row('ADPI', s1.adpi, s2.adpi, '%', 'up'); row('พื้นที่ลมโกรก', s1.dr, s2.dr, '%', 'down');
+  row('อายุอากาศเฉลี่ยโซนคน', s1.age, s2.age, 'นาที', 'down', 1); row('ประสิทธิภาพการเปลี่ยนอากาศ', s1.eff, s2.eff, '%', 'up'); row('โซนลมนิ่ง < 0.05 m/s', s1.still, s2.still, '%', 'down'); row('แรงดันห้อง (จำลอง)', s1.press, s2.press, 'Pa', 'up', 1);
+  const ck = new Map(); for (const [S, i] of [[s1, 0], [s2, 1]]) for (const o of S.checks || []) { const k = o.label; if (!ck.has(k)) ck.set(k, [null, null]); ck.get(k)[i] = o; }
+  if (ck.size) { sec('ผ่านเกณฑ์'); for (const [l, [x, y]] of ck) rows.push(`<tr><td style="text-align:left">${l}</td><td>${x ? (x.ok ? '✓ ' : '<b class="lo">✗</b> ') + esc(x.val) : '–'}</td><td>${y ? (y.ok ? '✓ ' : '<b class="lo">✗</b> ') + esc(y.val) : '–'}</td><td>${x && y && x.ok !== y.ok ? (y.ok ? '<b style="color:#1a7f37">ผ่านแล้ว</b>' : '<b style="color:#b00020">ไม่ผ่านแล้ว</b>') : ''}</td></tr>`); }
+  const when = S => S && S.at ? new Date(S.at).toLocaleString('th-TH', {dateStyle: 'short', timeStyle: 'short'}) : 'ยังไม่มีผลจำลองที่บันทึกไว้';
+  return `<div style="overflow-x:auto"><table class="stack cmp" style="font-size:13px;min-width:560px"><thead><tr><th style="text-align:left">หัวข้อ</th><th>${esc(A.nm)}</th><th>${esc(B.nm)}</th><th>ผลต่าง</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <p class="note">ผลจำลอง: ${esc(A.nm)} — ${when(A.S)} · ${esc(B.nm)} — ${when(B.S)} · ผลจำลองของโปรเจกต์ที่เทียบมาจากการกด "จำลอง 3D" แล้วบันทึกครั้งล่าสุดของโปรเจกต์นั้น · สีเขียว = ดีขึ้น สีแดง = แย่ลง</p>`; }
+async function cmpOpen() { const box = $('rCmpBox'); box.hidden = false; const sb = AF.sb; if (!sb) { box.innerHTML = '<p class="lo">ต้องเข้าสู่ระบบก่อนจึงจะเปรียบเทียบได้</p>'; return; }
+  box.innerHTML = '<p class="note">กำลังโหลดรายการโปรเจกต์…</p>'; const {data, error} = await sb.from('airflow_projects').select('id,name,updated_at').order('updated_at', {ascending: false}).limit(300);
+  if (error) { box.innerHTML = `<p class="lo">โหลดรายการไม่สำเร็จ: ${esc(error.message)}</p>`; return; }
+  const cur = AF.S.name || '', guess = cmpOther || (data.find(p => p.name !== cur && /before/i.test(p.name) && cur && p.name.toLowerCase().startsWith(cur.toLowerCase().replace(/\s*(before|after)\s*$/i, ''))) || data.find(p => p.name !== cur && /before/i.test(p.name)) || {}).id;
+  box.innerHTML = `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><label for="rCmpSel">เทียบ "${esc(cur || 'โปรเจกต์นี้')}" กับ</label><select id="rCmpSel" style="width:auto;max-width:100%"><option value="">— เลือกโปรเจกต์ —</option>${data.filter(p => p.name !== cur).map(p => `<option value="${p.id}"${p.id === guess ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button id="rCmpX" type="button">ปิด</button></div><div id="rCmpRes"></div>`;
+  if (guess) cmpRun(guess); }
+async function cmpRun(id) { cmpOther = id; const out = $('rCmpRes'); if (!id) { out.innerHTML = ''; cmpHtml = ''; return; } out.innerHTML = '<p class="note">กำลังโหลด…</p>';
+  const {data, error} = await AF.sb.from('airflow_projects').select('name,data').eq('id', id).single(); if (error || !data || !data.data || !data.data.room) { out.innerHTML = '<p class="lo">เปิดโปรเจกต์นั้นไม่ได้</p>'; return; }
+  const A = projSum(data.data.room, data.name), B = projSum(room(), AF.S.name || 'โปรเจกต์นี้'); cmpHtml = cmpTable(A, B);
+  out.innerHTML = cmpHtml + '<p class="note">ตารางนี้จะใส่ในรายงาน PDF ด้วย เมื่อกด "รายงาน PDF" ขณะเปิดการเปรียบเทียบอยู่</p>'; }
 function pressUI(F) {
   const pr = F.met.press, el = $('rPress'); $('rPressW').hidden = !(pr && pr.on); if (!pr || !pr.on) { el.innerHTML = ''; return; }
   const rows = pr.rooms.map((o, n) => `<tr><td>ห้อง ${n + 1}<br><small class="note">X ${f1(o.x0, 1)}–${f1(o.x1, 1)} · Z ${f1(o.z0, 1)}–${f1(o.z1, 1)}</small></td><td><b class="${o.p < -0.5 ? 'lo' : ''}">${o.fixed ? 'อ้างอิง 0' : (o.p >= 0 ? '+' : '') + f1(o.p, 1)} Pa</b></td><td>${f1(o.extra, 0)}</td><td>${f1(o.leak, 0)}${o.open ? ` · โซน ${f1(o.open, 0)}` : ''}</td></tr>`).join('');
@@ -2360,6 +2401,9 @@ async function fixPass() {
   btn.disabled = false; $('rAuto').disabled = false;
 }
 $('rFix').addEventListener('click', fixPass);
+$('rCmp').addEventListener('click', () => { if (!$('rCmpBox').hidden) { $('rCmpBox').hidden = true; return; } cmpOpen(); });
+$('rCmpBox').addEventListener('change', e => { if (e.target.id === 'rCmpSel') cmpRun(e.target.value); });
+$('rCmpBox').addEventListener('click', e => { if (e.target.id === 'rCmpX') $('rCmpBox').hidden = true; });
 $('rAutoLog').addEventListener('click', e => { const a = e.target.closest('[data-sel]'); if (!a) return; e.preventDefault(); const it = room().items.find(i => i.id === a.dataset.sel); if (!it) return;
   if (it.t === 'dust' && !dustOn) { dustOn = true; dustUI(); } sel = it; const q = rectOf(it, room()); if (q) { view.ox = cv.clientWidth / 2 - (q[0] + q[2]) / 2 * view.s; view.oy = cv.clientHeight / 2 - (q[1] + q[3]) / 2 * view.s; } props(); draw(); cv.scrollIntoView({behavior: 'smooth', block: 'center'}); });
 $('rSlice').addEventListener('change', updateSlice);
@@ -2448,7 +2492,7 @@ function buildReport() {
   const el = $('report');
   el.innerHTML = `<header class="rh"><img src="logo.png" alt="Econova Engineering"><div><h1>รายงานการจำลองการกระจายลมและอุณหภูมิ</h1><p>${esc(S.name || 'โปรเจกต์ไม่มีชื่อ')} · จัดทำโดย ${esc(who || '-')} · ${now.toLocaleDateString('th-TH', {dateStyle: 'long'})} ${now.toLocaleTimeString('th-TH', {timeStyle: 'short'})}</p></div></header>
   <h2>สรุปผล</h2>
-  <div class="rk">${[[f1(m.tocc, 1) + ' °C', 'อุณหภูมิเฉลี่ยโซนคน'], [f1(c.pmv, 2), 'PMV เฉลี่ย'], [f1(c.ppd, 0) + '%', 'PPD'], [f1(c.adpi * 100, 0) + '%', 'ADPI'], [f1(m.ach, 1), 'ACH'], [f1(c.ageOcc / 60, 1) + ' นาที', 'อายุอากาศโซนคน']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('')}</div>
+  <div class="rk">${[[f1(m.tocc, 1) + ' °C', 'อุณหภูมิเฉลี่ยโซนคน'], [f1(c.pmv, 2), 'PMV เฉลี่ย'], [f1(c.ppd, 0) + '%', 'PPD'], [f1(c.adpi * 100, 0) + '%', 'ADPI'], [f1(achInfo(F.r, F).sim, 1), 'ACH'], [f1(c.ageOcc / 60, 1) + ' นาที', 'อายุอากาศโซนคน']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('')}</div>
   <p>${m.load <= m.cap ? `ปริมาณลมพอสำหรับภาระความร้อน ${f1(m.load, 0)} W ห้องเฉลี่ยราว ${f1(m.tmix, 1)} °C` : `ปริมาณลมไม่พอสำหรับภาระความร้อน ${f1(m.load, 0)} W ห้องจะอุ่นกว่า ${f1(m.tset, 0)} °C (เฉลี่ยราว ${f1(m.tmix, 1)} °C)`} · ${Math.abs(c.pmv) <= 0.5 ? 'ความรู้สึกเชิงความร้อนอยู่ในช่วงสบาย' : c.pmv < 0 ? 'ผู้ใช้ส่วนใหญ่จะรู้สึกเย็นเกินไป' : 'ผู้ใช้ส่วนใหญ่จะรู้สึกอุ่นเกินไป'} · ${c.adpi >= 0.8 ? 'การกระจายลมผ่านเกณฑ์ ADPI ≥ 80%' : 'การกระจายลมยังไม่ผ่านเกณฑ์ ADPI ≥ 80%'}</p>
   ${imgs.pres ? `<figure><img src="${imgs.pres}" alt="ภาพนำเสนอการไหลของอากาศ"></figure>` : ''}
   <div class="r2c"><figure><img src="${imgs.flow}" alt="เส้นลม"><figcaption>เส้นลม สีตามความเร็ว</figcaption></figure><figure><img src="${imgs.temp}" alt="อุณหภูมิ"><figcaption>อุณหภูมิที่ระดับ ${f1(+$('rSliceY').value, 2)} ม.</figcaption></figure></div>
@@ -2467,6 +2511,7 @@ function buildReport() {
   <h2>การกระจายลม</h2><div class="rm">${$('rMet').innerHTML}</div>
   ${!$('rPressW').hidden ? `<h2>แรงดันห้อง</h2>${$('rPress').innerHTML}` : ''}
   ${termRows ? `<h2>ระบบท่อลม</h2><p>พัดลม: ลมรวม ${esc($('oQ').textContent)} CFM · ความดัน ${esc($('oP').textContent)}</p><table>${th(['หัวจ่าย', 'ลมตามแบบ', 'ลมจำลอง', '% ของแบบ', 'แดมเปอร์', 'วัดจริง', 'ต่างจากวัด'])}${termRows}</table>` : ''}
+  ${cmpHtml && !$('rCmpBox').hidden ? `<h2>เปรียบเทียบโปรเจกต์</h2>${cmpHtml}` : ''}
   ${dustReport(F)}
   <h2>สมมติฐาน</h2><ul><li>จำลองการไหลแบบ Navier–Stokes บนกริด ${F.nx}×${F.ny}×${F.nz} ช่อง พร้อมความหนืดปั่นป่วนคงที่และแรงลอยตัวของอากาศร้อน เฉลี่ยผลช่วงที่คงตัว</li><li>ผนังไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ ไม่คิดความชื้นแฝง</li><li>ความสบายตาม ISO 7730 / ASHRAE 55 ที่ ${f1(c.met, 1)} met, ${f1(c.clo, 1)} clo, ความชื้น ${f1(c.rh, 0)}% · ADPI ตาม ASHRAE 113</li><li>ระยะพุ่งเป็นค่าประมาณจากสูตรทั่วไป ควรตรวจกับแคตตาล็อกผู้ผลิต · ผลใช้ประกอบการออกแบบ ไม่ใช้แทนการวัดจริง (TAB)</li></ul>
   <p class="rf">Airflow Simulator · Econova Engineering · airflow.econovaengineer.com</p>`;
