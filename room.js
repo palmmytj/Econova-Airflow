@@ -432,6 +432,12 @@ function draw() {
     if (it.t === 'void') { ctx.fillStyle = 'rgba(43,48,54,.55)'; ctx.fillRect(X, Z, Wd, Dp); ctx.save(); ctx.beginPath(); ctx.rect(X, Z, Wd, Dp); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
       for (let q = -Dp; q < Wd; q += 10) { ctx.beginPath(); ctx.moveTo(X + q, Z + Dp); ctx.lineTo(X + q + Dp, Z); ctx.stroke(); } ctx.restore(); ctx.strokeStyle = COL.void; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
       ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; if (Wd > 50) ctx.fillText('นอกห้อง', X + 4, Z + 14); continue; }
+    if (it.t === 'dust') { if (!dustOn) continue; const di = dustInfo(it, r), rr = Math.max(9, Math.min(22, 9 + (di.k ? Math.log10(Math.max(1, di.k)) * 8 : 0))), cx = X + Wd / 2, cz = Z + Dp / 2;
+      ctx.beginPath(); ctx.arc(cx, cz, rr, 0, 7); ctx.fillStyle = dustCol(di.k); ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = it === sel ? 3 : 2; ctx.strokeStyle = it === sel ? '#f59e0b' : '#fff'; if (it.est) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#fff'; ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.pos, cx, cz + 0.5);
+      if (di.v != null && (view.s > 12 || it === sel)) { const t = `${fmtN(di.v)}${di.k ? ' · ' + (di.k >= 10 ? Math.round(di.k) : f1(di.k, 1)) + '×' : ''}`; ctx.font = '600 11px Inter, sans-serif'; const tw = ctx.measureText(t).width + 8;
+        ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(cx - tw / 2, cz + rr + 2, tw, 15); ctx.fillStyle = '#5a0010'; ctx.fillText(t, cx, cz + rr + 10); }
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'; continue; }
     if (it.t === 'col') { ctx.fillStyle = '#5b636e'; ctx.strokeStyle = it === sel ? '#f59e0b' : '#2b3036'; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.beginPath(); if (it.round) ctx.ellipse(X + Wd / 2, Z + Dp / 2, Wd / 2, Dp / 2, 0, 0, 7); else ctx.rect(X, Z, Wd, Dp); ctx.fill(); ctx.stroke();
       ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); ctx.restore();
       if (it === sel || view.s * it.w > 20) { ctx.fillStyle = css('--mut'); ctx.font = '600 11px Inter, sans-serif'; ctx.fillText(`เสา ${it.round ? 'Ø' + Math.round(it.w * 1000) : Math.round(it.w * 1000) + '×' + Math.round(it.d * 1000)}`, X, Z + Dp + 12); } continue; }
@@ -464,9 +470,9 @@ function segDist(p, w) { const ax = w.x1, az = w.z1, bx = w.x2, bz = w.z2, L2 = 
 function hit(p) {
   const r = room(), m = 10 / view.s;
   const inR = it => { const [x0, z0, x1, z1] = rectOf(it, r); return p.x >= x0 - m && p.x <= x1 + m && p.z >= z0 - m && p.z <= z1 + m; };
-  const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, fan: 1.5, wall: 2, duct: 2.5, furn: 3, obs: 3, col: 2.8, void: 4};
+  const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, fan: 1.5, wall: 2, duct: 2.5, furn: 3, obs: 3, col: 2.8, void: 4, dust: -1};
   const onDuct = it => { const hw = Math.max(m, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 2000); for (let n = 1; n < it.pts.length; n++) if (segDist(p, {x1: it.pts[n - 1][0], z1: it.pts[n - 1][1], x2: it.pts[n][0], z2: it.pts[n][1]}).d <= hw) return true; return false; };
-  const cand = r.items.filter(it => it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : it.t === 'duct' ? onDuct(it) : inR(it));
+  const cand = r.items.filter(it => it.t === 'dust' && !dustOn ? false : it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : it.t === 'duct' ? onDuct(it) : inR(it));
   cand.sort((a, b) => pr[a.t] - pr[b.t]); return cand[0] || null;
 }
 function hitEdge(p) {
@@ -581,9 +587,30 @@ function delSel() {
 }
 
 const ptrs = new Map(); let penOn = false;
+// ---------- จุดวัดฝุ่น (ผลทดสอบห้องสะอาด ISO 14644-1) ----------
+const DUSTS = ['0.5', '1.0', '5.0'], ISO7 = {'0.5': 352000, '1.0': 83200, '5.0': 2930};
+let dustOn = false, dustSz = '0.5'; try { dustOn = localStorage.getItem('af_dust') === '1'; dustSz = localStorage.getItem('af_dsz') || '0.5'; } catch (e) {}
+function dustInfo(it, r = room(), sz = dustSz) { const T = r.test || {}, P = (T.particles || {})[sz] || [], v = +P[(+it.pos || 0) - 1], lim = +((T.limits || {})[sz]) || ISO7[sz];
+  return {v: isFinite(v) ? v : null, lim, k: isFinite(v) && lim ? v / lim : null}; }
+const dustCol = k => k == null ? '#8a94a0' : k <= 1 ? '#1a7f37' : k < 5 ? '#d97706' : '#b00020';
+const fmtN = v => v >= 1e6 ? f1(v / 1e6, 1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : Math.round(v).toLocaleString('en-US');
+// วางจุดวัดอัตโนมัติ (ตารางสม่ำเสมอในพื้นที่ห้องที่ไม่ใช่นอกห้อง/เสา) เมื่อยังไม่มีผังจุดวัดจริง — ทำเครื่องหมาย est
+function dustAuto(r) { const T = r.test || {}, n = Math.max(0, ...DUSTS.map(k => ((T.particles || {})[k] || []).length)); if (!n) return 0;
+  const blocked = (x, z) => r.items.some(v => (v.t === 'void' || v.t === 'col') && Math.abs(x - v.x) < v.w / 2 + 0.6 && Math.abs(z - v.z) < v.d / 2 + 0.6);
+  let best = null; for (let g = Math.sqrt(r.W * r.L / n); g > 0.4 && !best; g *= 0.92) { const cand = [];
+    for (let z = g / 2; z < r.L; z += g) for (let x = g / 2; x < r.W; x += g) if (!blocked(x, z)) cand.push([x, z]);
+    if (cand.length >= n) best = cand; }
+  if (!best) return 0; const step = best.length / n; r.items = r.items.filter(i => i.t !== 'dust');
+  for (let i = 0; i < n; i++) { const [x, z] = best[Math.floor(i * step)]; r.items.push({id: nid('ds'), t: 'dust', pos: i + 1, x: +x.toFixed(2), z: +z.toFixed(2), w: 0.6, d: 0.6, est: 1}); }
+  return n; }
+function dustUI() { const b = $('rDust'); if (!b) return; const r = room(), has = !!(r.test && r.test.particles), nd = r.items.filter(i => i.t === 'dust').length;
+  b.setAttribute('aria-pressed', dustOn); b.textContent = dustOn ? 'จุดวัดฝุ่น: เปิด' : 'จุดวัดฝุ่น: ปิด'; $('rDustSz').value = dustSz; $('rDustSz').disabled = $('rDustAuto').disabled = !has;
+  const T = r.test || {}, P = (T.particles || {})[dustSz] || [], lim = (T.limits || {})[dustSz] || ISO7[dustSz], nf = P.filter(v => v > lim).length;
+  $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
+  if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
-const LOCK_OK = new Set(['rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+const LOCK_OK = new Set(['rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
 function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
   const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
   if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
@@ -607,7 +634,7 @@ cv.addEventListener('pointerdown', e => {
   if (tool === 'sel') {
     if (sel) { const hd = handles(sel).find(hd => Math.hypot(sx(hd.x) - sx(p.x), sz(hd.z) - sz(p.z)) < 14); if (hd) { drag = {mode: 'handle', it: sel, k: hd.k}; return; } }
     const it = hit(p);
-    if (it) { sel = it; props(); drag = {mode: 'move', it, lx: p.x, lz: p.z, tx: 0, tz: 0}; draw(); return; }
+    if (it) { sel = it; if (it.t === 'dust') it.est = 0; props(); drag = {mode: 'move', it, lx: p.x, lz: p.z, tx: 0, tz: 0}; draw(); return; }
     const ed = hitEdge(p);
     if (ed) { sel = null; props(); drag = {mode: 'edge', e: ed}; return; }
     sel = null; props(); drag = {mode: 'pan', cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy}; draw(); return;
@@ -876,6 +903,11 @@ function props(onlyVals) { queueMicrotask(lockUI);
     const L = Math.hypot(sel.x2 - sel.x1, sel.z2 - sel.z1);
     h = `<h3>ผนังภายใน · ยาว ${f1(L, 2)} m</h3><div class="g">${selF('mat', 'วัสดุ', [['solid', 'ผนังทึบ'], ['glass', 'กระจก']], sel.mat || 'solid')}${inp('th', 'ความหนา m')}${inp('h', 'ความสูง m (0 = ชนฝ้า)')}${inp('x1', 'ปลาย 1 X')}${inp('z1', 'ปลาย 1 Z')}${inp('x2', 'ปลาย 2 X')}${inp('z2', 'ปลาย 2 Z')}</div>
       <p class="note">ผนังเตี้ยกว่าฝ้า (เช่น partition) ลมจะลอดข้ามด้านบนได้ ลากจุดสี่เหลี่ยมที่ปลายเพื่อยืด/หดผนัง</p>`;
+  } else if (sel.t === 'dust') { const r = room(), T = r.test || {};
+    const rows = DUSTS.map(k => { const d = dustInfo(sel, r, k); return `<tr><td>${k} µm</td><td style="text-align:right">${d.v == null ? '-' : d.v.toLocaleString('en-US')}</td><td style="text-align:right">${d.lim.toLocaleString('en-US')}</td><td style="color:${dustCol(d.k)};font-weight:700">${d.k == null ? '-' : d.k <= 1 ? 'ผ่าน' : 'เกิน ' + (d.k >= 10 ? Math.round(d.k) : f1(d.k, 1)) + '×'}</td></tr>`; }).join('');
+    h = `<h3>จุดวัดฝุ่น Pos ${esc(sel.pos)}</h3><table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th style="text-align:left">ขนาด</th><th style="text-align:right">วัดได้ /ม³</th><th style="text-align:right">เกณฑ์ ISO 7</th><th></th></tr>${rows}</table>
+      <div class="g" style="margin-top:8px">${inp('pos', 'เลขจุด (Pos)')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
+      <p class="note">${sel.est ? '<b>ตำแหน่งนี้เป็นตำแหน่งสมมติ</b> ลากไปวางให้ตรงจุดที่วัดจริง แล้วระบบจะถือว่ายืนยันแล้ว · ' : ''}ที่มา: ${esc(T.by || '-')} ${esc(T.report || '')} วันที่ ${esc(T.date || '-')} · ${esc(T.state || '')}</p>`;
   } else if (sel.t === 'col') {
     h = `<h3>เสา</h3><div class="g">${selF('round', 'รูปทรง', [['0', 'สี่เหลี่ยม'], ['1', 'กลม']], sel.round ? '1' : '0')}${selF('csz', 'ขนาดมาตรฐาน', [['', 'กำหนดเอง'], ['0.3', '300 มม.'], ['0.4', '400 มม.'], ['0.5', '500 มม.'], ['0.6', '600 มม.'], ['0.8', '800 มม.'], ['1', '1000 มม.']], '')}${inp('w', sel.round ? 'เส้นผ่าศูนย์กลาง m' : 'กว้าง (X) m')}${sel.round ? '' : inp('d', 'ยาว (Z) m')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
       <p class="note">เสาสูงจากพื้นถึงฝ้า ลมไหลอ้อมเสาในการจำลอง · ลากเพื่อย้าย · ลากจุดมุมเพื่อปรับขนาด · ขนาดล่าสุดจะใช้กับเสาต้นต่อไป</p>`;
@@ -1104,6 +1136,11 @@ $('rFull').addEventListener('click', () => setFull(!document.querySelector('.pn.
 for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && document.querySelector('.pn.cad.cadfs')) setFull(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.pn.cad.cadfs') && !document.fullscreenElement) setFull(false); });
 window.addEventListener('resize', () => { if (document.querySelector('.pn.cad.cadfs')) { sizeCanvas(); draw(); } });
+$('rDust').addEventListener('click', () => { dustOn = !dustOn; try { localStorage.setItem('af_dust', dustOn ? '1' : '0'); } catch (e) {} const r = room();
+  if (dustOn && r.test && r.test.particles && !r.items.some(i => i.t === 'dust') && !isLocked()) { const n = dustAuto(r); if (n) { save(); $('rHint').textContent = `วางจุดวัดฝุ่น ${n} จุดแบบสมมติ (เส้นประ) ลากย้ายให้ตรงจุดที่วัดจริง`; } }
+  if (!dustOn && sel && sel.t === 'dust') { sel = null; props(); } dustUI(); draw(); });
+$('rDustSz').addEventListener('change', e => { dustSz = e.target.value; try { localStorage.setItem('af_dsz', dustSz); } catch (x) {} dustUI(); draw(); if (sel && sel.t === 'dust') props(); });
+$('rDustAuto').addEventListener('click', () => { if (isLocked()) return lockBlocked(); const r = room(); if (r.items.some(i => i.t === 'dust' && !i.est) && !confirm('มีจุดวัดที่จัดตำแหน่งแล้ว จะวางใหม่ทั้งหมดแบบสมมติหรือไม่?')) return; const n = dustAuto(r); dustOn = true; try { localStorage.setItem('af_dust', '1'); } catch (e) {} save(); dustUI(); draw(); $('rHint').textContent = n ? `วางจุดวัดฝุ่น ${n} จุดแล้ว (ตำแหน่งสมมติ)` : 'ไม่มีผลวัดฝุ่นในโปรเจกต์'; });
 $('rLock').addEventListener('click', () => { const r = room(); r.locked = !r.locked; if (r.locked) { setTool('sel'); ghost = null; } $('rHint').textContent = r.locked ? 'ล็อกผังแล้ว: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขไม่ได้ · กดบันทึกโปรเจกต์เพื่อให้ล็อกติดไปด้วย' : 'ปลดล็อกแล้ว แก้ไขผังได้ตามปกติ';
   AF.changed(); props(); lockUI(); draw(); });
 $('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct')) { $('rHint').textContent = 'ยังไม่มีท่อลมในผัง'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r);
@@ -1750,13 +1787,32 @@ function buildLabels(F) {
     add(it.x, y + 0.25, it.z, ICON_V, 'pin ' + it.t);
   }
 }
+function dustReport(F) { const r = F.r, T = r.test; if (!T || !T.particles) return '';
+  const n = Math.max(...DUSTS.map(k => (T.particles[k] || []).length)), lim = k => +((T.limits || {})[k]) || ISO7[k];
+  const cell = (k, i) => { const v = (T.particles[k] || [])[i]; if (v == null) return '<td>-</td>'; const bad = v > lim(k); return `<td style="text-align:right;${bad ? 'color:#b00020;font-weight:700' : ''}">${v.toLocaleString('en-US')}</td>`; };
+  let rows = ''; for (let i = 0; i < n; i++) rows += `<tr><td>Pos ${i + 1}</td>${DUSTS.map(k => cell(k, i)).join('')}<td>${DUSTS.every(k => (T.particles[k] || [])[i] == null || T.particles[k][i] <= lim(k)) ? 'ผ่าน' : '<b style="color:#b00020">ไม่ผ่าน</b>'}</td></tr>`;
+  const nf = k => (T.particles[k] || []).filter(v => v > lim(k)).length;
+  return `<h2>ผลวัดฝุ่น (Airborne particle count)</h2><p>ที่มา: ${esc(T.by || '-')} รายงาน ${esc(T.report || '-')} วันที่ ${esc(T.date || '-')} · สภาวะ ${esc(T.state || '-')} · เกณฑ์ ISO 14644-1 Class 7: 0.5 µm ≤ ${lim('0.5').toLocaleString('en-US')}, 1.0 µm ≤ ${lim('1.0').toLocaleString('en-US')}, 5.0 µm ≤ ${lim('5.0').toLocaleString('en-US')} อนุภาค/ม³</p>
+    <p>เกินเกณฑ์: 0.5 µm ${nf('0.5')}/${n} จุด · 1.0 µm ${nf('1.0')}/${n} จุด · 5.0 µm ${nf('5.0')}/${n} จุด${T.ach ? ` · อัตราเปลี่ยนอากาศที่วัดได้ ${T.ach} ACH` : ''}${T.press_pa != null ? ` · ความดันห้อง ${T.press_pa} Pa` : ''}${T.temp ? ` · ${T.temp} °C / ${T.rh}%RH` : ''}</p>
+    <table><tr><th>จุด</th><th>0.5 µm</th><th>1.0 µm</th><th>5.0 µm</th><th>ผล</th></tr>${rows}</table>${r.items.some(i => i.t === 'dust' && i.est) ? '<p class="note">หมายเหตุ: ตำแหน่งจุดวัดบางจุดบนผังเป็นตำแหน่งสมมติ</p>' : ''}`; }
+function buildDust3(F, sc, P) {
+  if (!R3.dlbl) { const d = document.createElement('div'); d.className = 'lbls'; R3.renderer.domElement.parentNode.appendChild(d); R3.dlbl = d; }
+  R3.dlbl.innerHTML = ''; R3.dtags = []; if (R3.dustG && R3.dustG.parent) R3.dustG.parent.remove(R3.dustG); const g = new THREE.Group(); sc.add(g); R3.dustG = g; const rr0 = room();
+  for (const it of rr0.items.filter(i => i.t === 'dust')) { const di = dustInfo(it, rr0), col = new THREE.Color(dustCol(di.k)), rad = 0.12 + (di.k ? Math.min(0.4, Math.log10(Math.max(1, di.k)) * 0.22) : 0);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.1, 8), new THREE.MeshLambertMaterial({color: 0x6b7280})); pole.position.copy(P(it.x, 0.55, it.z)); g.add(pole);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(rad, 18, 12), new THREE.MeshLambertMaterial({color: col, transparent: true, opacity: 0.85})); ball.position.copy(P(it.x, 1.1, it.z)); g.add(ball);
+    const d = document.createElement('div'); d.className = 'tag'; d.innerHTML = `<span style="color:${dustCol(di.k)}">Pos ${esc(it.pos)} · ${di.v == null ? '-' : fmtN(di.v)}${di.k ? ' (' + (di.k >= 10 ? Math.round(di.k) : f1(di.k, 1)) + '×)' : ''}</span>`; R3.dlbl.appendChild(d);
+    R3.dtags.push({d, p: new THREE.Vector3(it.x - F.W / 2, 1.1 + rad + 0.15, it.z - F.L / 2)}); }
+  g.visible = dustOn; R3.dlbl.hidden = !dustOn;
+}
 function frameUpdate() {
   if (!R3.outer || !R3.cam) return;
   const c = R3.cam.position;
   if (R3.ceil) { const e = c.y / Math.hypot(c.x, c.y, c.z); R3.ceil.material.opacity = Math.max(0.08, Math.min(1, (0.62 - e) / 0.25)); R3.ceil.visible = R3.ceil.material.opacity > 0.09; }
   for (const w of R3.outer) { const toward = w.ax === 'z' ? c.z * w.sg > 0 : c.x * w.sg > 0; w.m.scale.y = toward ? 0.35 : R3.H; }
-  if (!R3.tags || R3.lbl.hidden) return;
   const W = R3.renderer.domElement.clientWidth, H = R3.renderer.domElement.clientHeight, v = new THREE.Vector3();
+  if (R3.dtags && R3.dlbl && !R3.dlbl.hidden) for (const t of R3.dtags) { v.copy(t.p).project(R3.cam); const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1; t.d.style.display = on ? '' : 'none'; if (on) t.d.style.transform = `translate(${(v.x + 1) / 2 * W}px,${(1 - v.y) / 2 * H}px) translate(-50%,-100%)`; }
+  if (!R3.tags || R3.lbl.hidden) return;
   for (const t of R3.tags) { v.copy(t.p).project(R3.cam); const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
     t.d.style.display = on ? '' : 'none'; if (on) t.d.style.transform = `translate(${(v.x + 1) / 2 * W}px,${(1 - v.y) / 2 * H}px) translate(-50%,-100%)`; }
 }
@@ -1904,7 +1960,7 @@ function show3d(F, lines, keepCam) {
   const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = (pres ? new THREE.Vector3(1, 0.42, 1.3) : new THREE.Vector3(1, 0.85, 1.15)).normalize().multiplyScalar(dist * (pres ? 0.95 : 1));
   if (!keepCam) { R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update(); }
   $('rSliceY').max = (F.H - 0.05).toFixed(2); $('rVSliceZ').max = (F.L - 0.05).toFixed(2); if (+$('rVSliceZ').value > F.L) $('rVSliceZ').value = (F.L / 2).toFixed(2);
-  stepParts(true); buildLabels(F); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
+  stepParts(true); buildLabels(F); R3.sc3 = sc; R3.P3 = P; buildDust3(F, sc, P); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
 }
 function stepArrows(init) {
   const A = R3.marr; if (!A) return; const t = R3.flowU.time.value, dt = init || A.last === null ? 0 : Math.max(0, Math.min(0.1, t - A.last)); A.last = t;
@@ -2205,7 +2261,7 @@ if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Rayca
 }
 $('rSliceY').addEventListener('input', updateSlice);
 // ---------- ลบทั้งหมด (เลือกหมวดได้ และต้องยืนยันก่อนลบ) ----------
-const CLR = [['col', 'เสา'], ['sup', 'หัวจ่าย'], ['ret', 'ช่องลมกลับ'], ['exh', 'ช่องลมดูดทิ้ง'], ['ac', 'แอร์'], ['fan', 'เครื่องส่งลม'], ['duct', 'ท่อลม'], ['wall', 'ผนังและประตู'], ['void', 'พื้นที่นอกห้อง'], ['furn', 'เฟอร์นิเจอร์'], ['obs', 'สิ่งกีดขวาง/เครื่องจักร'], ['zone', 'โซนจำลอง'], ['pdf', 'แบบ PDF พื้นหลัง']];
+const CLR = [['dust', 'จุดวัดฝุ่น'], ['col', 'เสา'], ['sup', 'หัวจ่าย'], ['ret', 'ช่องลมกลับ'], ['exh', 'ช่องลมดูดทิ้ง'], ['ac', 'แอร์'], ['fan', 'เครื่องส่งลม'], ['duct', 'ท่อลม'], ['wall', 'ผนังและประตู'], ['void', 'พื้นที่นอกห้อง'], ['furn', 'เฟอร์นิเจอร์'], ['obs', 'สิ่งกีดขวาง/เครื่องจักร'], ['zone', 'โซนจำลอง'], ['pdf', 'แบบ PDF พื้นหลัง']];
 function clrCount(k) { const r = room(); if (k === 'zone') return r.zone ? 1 : 0; if (k === 'pdf') return r.pdf || pdfImg ? 1 : 0; if (k === 'wall') return r.items.filter(i => i.t === 'wall' || i.t === 'door').length; return r.items.filter(i => i.t === k).length; }
 function clearDialog() { const rows = CLR.map(([k, n]) => [k, n, clrCount(k)]).filter(o => o[2] > 0);
   if (!rows.length) { $('rMsg2').textContent = 'ผังว่างอยู่แล้ว ไม่มีอะไรให้ลบ'; $('rMsg2').className = 'note'; return; }
@@ -2232,7 +2288,7 @@ $('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; 
 
 // เริ่มต้น
 AF.syncTree = syncTree;
-AF.onLoad = () => { queueMicrotask(lockUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
+AF.onLoad = () => { queueMicrotask(lockUI); queueMicrotask(dustUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
 room(); lastSnap = snapNow(); undoUI(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
 $('rUndo').addEventListener('click', () => { if (!hist.length) return; fut.push(snapNow()); restoreRoom(hist.pop()); });
@@ -2286,6 +2342,7 @@ function buildReport() {
   <h2>การกระจายลม</h2><div class="rm">${$('rMet').innerHTML}</div>
   ${!$('rPressW').hidden ? `<h2>แรงดันห้อง</h2>${$('rPress').innerHTML}` : ''}
   ${termRows ? `<h2>ระบบท่อลม</h2><p>พัดลม: ลมรวม ${esc($('oQ').textContent)} CFM · ความดัน ${esc($('oP').textContent)}</p><table>${th(['หัวจ่าย', 'ลมตามแบบ', 'ลมจำลอง', '% ของแบบ', 'แดมเปอร์', 'วัดจริง', 'ต่างจากวัด'])}${termRows}</table>` : ''}
+  ${dustReport(F)}
   <h2>สมมติฐาน</h2><ul><li>จำลองการไหลแบบ Navier–Stokes บนกริด ${F.nx}×${F.ny}×${F.nz} ช่อง พร้อมความหนืดปั่นป่วนคงที่และแรงลอยตัวของอากาศร้อน เฉลี่ยผลช่วงที่คงตัว</li><li>ผนังไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ ไม่คิดความชื้นแฝง</li><li>ความสบายตาม ISO 7730 / ASHRAE 55 ที่ ${f1(c.met, 1)} met, ${f1(c.clo, 1)} clo, ความชื้น ${f1(c.rh, 0)}% · ADPI ตาม ASHRAE 113</li><li>ระยะพุ่งเป็นค่าประมาณจากสูตรทั่วไป ควรตรวจกับแคตตาล็อกผู้ผลิต · ผลใช้ประกอบการออกแบบ ไม่ใช้แทนการวัดจริง (TAB)</li></ul>
   <p class="rf">Airflow Simulator · Econova Engineering · airflow.econovaengineer.com</p>`;
   return el;
