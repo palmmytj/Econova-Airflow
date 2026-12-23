@@ -670,7 +670,7 @@ function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = roo
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
-const LOCK_OK = new Set(['rCmp', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+const LOCK_OK = new Set(['rCmp', 'rCmpPdf', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
 function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
   const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
   if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
@@ -2168,7 +2168,7 @@ function stdChecks(F) {
   return {P, rows};
 }
 // ---------- เปรียบเทียบโปรเจกต์ (เช่น Before / After) ----------
-let cmpHtml = '', cmpOther = null;
+let cmpHtml = '', cmpOther = null, cmpAB = null;
 // ประเมินฝุ่นหลังปรับปรุง (โปรเจกต์ออกแบบที่มีผลวัดห้องเดิมเป็น baseline): ฝุ่น ∝ แหล่งฝุ่น ÷ ลมสะอาด (สมมติผสมทั่วห้อง)
 function dustEstimate(r, cut = 0) { const B = r.baseline; if (r.test || !B || !B.particles || !+B.supply_cfm) return null;
   const qN = r.items.filter(i => i.t === 'sup').reduce((a, i) => a + supCfm(i), 0); if (!qN) return null; const f = +B.supply_cfm / qN * (1 - cut), res = {f, qB: +B.supply_cfm, qN, cut, size: {}};
@@ -2226,8 +2226,40 @@ async function cmpOpen() { const box = $('rCmpBox'); box.hidden = false; const s
   if (guess) cmpRun(guess); }
 async function cmpRun(id) { cmpOther = id; const out = $('rCmpRes'); if (!id) { out.innerHTML = ''; cmpHtml = ''; return; } out.innerHTML = '<p class="note">กำลังโหลด…</p>';
   const {data, error} = await AF.sb.from('airflow_projects').select('name,data').eq('id', id).single(); if (error || !data || !data.data || !data.data.room) { out.innerHTML = '<p class="lo">เปิดโปรเจกต์นั้นไม่ได้</p>'; return; }
-  const A = projSum(data.data.room, data.name), B = projSum(room(), AF.S.name || 'โปรเจกต์นี้'); cmpHtml = cmpTable(A, B);
-  out.innerHTML = cmpHtml + '<p class="note">ตารางนี้จะใส่ในรายงาน PDF ด้วย เมื่อกด "รายงาน PDF" ขณะเปิดการเปรียบเทียบอยู่</p>'; }
+  const A = projSum(data.data.room, data.name), B = projSum(room(), AF.S.name || 'โปรเจกต์นี้'); cmpHtml = cmpTable(A, B); cmpAB = [A, B];
+  out.innerHTML = `<div class="row" style="margin:8px 0"><button class="pri" id="rCmpPdf" type="button">ดาวน์โหลดรายงานเปรียบเทียบ (PDF)</button></div>` + cmpHtml + '<p class="note">ตารางนี้จะใส่ในรายงาน PDF ด้วย เมื่อกด "รายงาน PDF" ขณะเปิดการเปรียบเทียบอยู่ · ปุ่ม "ดาวน์โหลดรายงานเปรียบเทียบ" ออกรายงานเฉพาะการเปรียบเทียบ (เลือก "บันทึกเป็น PDF" ในหน้าพิมพ์)</p>'; }
+function cmpReport() { if (!cmpAB) return; const [A, B] = cmpAB, el = $('report'), now = new Date(), who = ($('hdrWho') ? $('hdrWho').textContent : '').split('·')[0].trim();
+  const n0 = (v, d = 0) => v == null || Number.isNaN(+v) ? '–' : d ? f1(+v, d) : Math.round(+v).toLocaleString('en-US');
+  const dl = (x, y, better, d = 0, pct = true) => { if (x == null || y == null) return ''; const dv = y - x; if (Math.abs(dv) < 10 ** -d / 2) return '<span class="cd n">เท่าเดิม</span>'; const g = better === 'up' ? dv > 0 : better === 'down' ? dv < 0 : null;
+    return `<span class="cd ${g == null ? 'n' : g ? 'g' : 'b'}">${dv > 0 ? '▲ +' : '▼ −'}${pct && x ? Math.round(Math.abs(dv / x) * 100) + '%' : d ? f1(Math.abs(dv), d) : Math.round(Math.abs(dv)).toLocaleString('en-US')}</span>`; };
+  const sA = A.S || {}, sB = B.S || {}, RQ = B.r.req || {}, ref = RQ.ach || A.a.tgt || B.a.tgt || 0, refBy = RQ.achBy || (RQ.ach ? (RQ.by || '') + ' กำหนด' : B.a.by || '');
+  const kpi = (l, x, y, u, better, d, pct) => `<div class="ck"><span class="cl">${l}</span><b>${n0(y, d)} <small>${u}</small></b><span class="cf">${esc(A.nm)}: ${n0(x, d)} ${u}</span>${dl(x, y, better, d, pct)}</div>`;
+  const mx = Math.max(ref ? ref * 1.25 : 0, (sA.ach || 0) * 1.2, (sB.ach || 0) * 1.2, 10), bh = v => Math.max(0, (v || 0) / mx * 120);
+  const bar = (v, x, lab, cls) => `<rect x="${x}" y="${140 - bh(v)}" width="70" height="${bh(v)}" rx="4" class="${cls}"/><text x="${x + 35}" y="${134 - bh(v)}" text-anchor="middle" class="bv">${v == null ? '–' : f1(v, 1)}</text><text x="${x + 35}" y="156" text-anchor="middle" class="bl">${esc(lab.length > 22 ? lab.slice(0, 21) + '…' : lab)}</text>`;
+  const chart = `<svg viewBox="0 0 330 165" class="cch">${ref ? `<line x1="20" x2="320" y1="${140 - bh(ref)}" y2="${140 - bh(ref)}" class="rl"/><text x="318" y="${136 - bh(ref)}" text-anchor="end" class="rt">${refBy ? 'อ้างอิง' : 'เป้า'} ${ref} ACH</text>` : ''}<line x1="20" x2="320" y1="140" y2="140" stroke="#cfd6e0"/>${bar(sA.ach, 60, A.nm, 'ba')}${bar(sB.ach, 200, B.nm, 'bb')}</svg>`;
+  const ckB = (sB.checks || []), okN = ckB.filter(o => o.ok).length, bad = ckB.filter(o => !o.ok);
+  const pts = []; if (sA.Qs && sB.Qs) pts.push(`ลมจ่ายรวม${sB.Qs >= sA.Qs ? 'เพิ่มขึ้น' : 'ลดลง'} ${Math.round(Math.abs(sB.Qs / sA.Qs - 1) * 100)}% จาก ${n0(sA.Qs)} เป็น ${n0(sB.Qs)} CFM`);
+  if (sA.ach != null && sB.ach != null) pts.push(`อัตราเปลี่ยนอากาศจาก ${f1(sA.ach, 1)} เป็น ${f1(sB.ach, 1)} ACH${ref ? (sB.ach >= ref ? ` ถึงค่า${refBy ? 'อ้างอิง' : 'เป้า'} ${ref} ACH แล้ว` : ` ยังต่ำกว่าค่า${refBy ? 'อ้างอิง' : 'เป้า'} ${ref} ACH`) : ''}`);
+  if (sB.tocc != null) pts.push(`อุณหภูมิโซนคน ${f1(sB.tocc, 1)} °C · PMV ${f1(sB.pmv, 2)} · PPD ${n0(sB.ppd)}%`);
+  for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (x && y) { pts.push(`ฝุ่น ≥${k} µm สูงสุด ${isoTxt(x.cls)}${x.est ? '*' : ''} → ${isoTxt(y.cls)}${y.est ? '*' : ''}${y.cls < x.cls ? ` (ดีขึ้น ${x.cls - y.cls} ระดับ)` : y.cls > x.cls ? ' (แย่ลง)' : ' (ระดับเท่าเดิม)'}`); break; } }
+  if (ckB.length) pts.push(`${esc(B.nm)} ผ่านเกณฑ์ ${okN}/${ckB.length} ข้อ${bad.length ? ' · ยังไม่ผ่าน: ' + bad.map(o => esc(o.label.replace(/\s*\(.*$/, ''))).join(', ') : ''}`);
+  const volL = P => `${esc(P.nm)}: ${n0(P.a.vol)} ม³ (${esc(P.a.volSrc || '')})`;
+  const when = S => S && S.at ? new Date(S.at).toLocaleString('th-TH', {dateStyle: 'medium', timeStyle: 'short'}) : 'ยังไม่มีผลจำลองที่บันทึก';
+  el.className = 'cmpr';
+  el.innerHTML = `<div class="cb"><div class="cbl"><img src="logo.png" alt=""><span>ECONOVA ENGINEERING</span></div><div class="ck2">AIRFLOW SIMULATION · COMPARISON REPORT</div><h1>รายงานเปรียบเทียบผลจำลองระบบปรับอากาศ</h1><p class="cs">${esc(A.nm)} <b>เทียบกับ</b> ${esc(B.nm)}</p>
+    <div class="cm"><div><i>จัดทำโดย</i>${esc(who || 'Econova Engineering')}</div><div><i>วันที่ออกรายงาน</i>${now.toLocaleDateString('th-TH', {dateStyle: 'long'})}</div><div><i>ผลจำลอง ${esc(A.nm)}</i>${when(A.S)}</div><div><i>ผลจำลอง ${esc(B.nm)}</i>${when(B.S)}</div></div></div>
+  <h2><span>1</span>ผลลัพธ์หลัก</h2>
+  <div class="cks">${kpi('ลมจ่ายรวม', sA.Qs, sB.Qs, 'CFM', 'up', 0, true)}${kpi('อัตราเปลี่ยนอากาศ', sA.ach, sB.ach, 'ACH', 'up', 1, true)}${kpi('อุณหภูมิโซนคน', sA.tocc, sB.tocc, '°C', null, 1, false)}${kpi('PMV', sA.pmv, sB.pmv, '', null, 2, false)}</div>
+  <div class="c2"><div class="cc"><h3>อัตราเปลี่ยนอากาศ (ACH)</h3>${chart}<p class="cn">ACH = ลมจ่าย (CFM) × 1.699 ÷ ปริมาตรห้อง (ม³)<br>${volL(A)}<br>${volL(B)}</p></div>
+    <div class="cc"><h3>สรุปประเด็น</h3><ul class="cp">${pts.map(t => `<li>${t}</li>`).join('')}</ul></div></div>
+  <h2 class="pb"><span>2</span>ตารางเปรียบเทียบรายละเอียด</h2>${cmpHtml}
+  <p class="cn">* = ค่าประเมินจากปริมาณลมสะอาด ไม่ใช่ค่าวัดจริง · ผลจำลองเป็นค่าเพื่อเปรียบเทียบทางเลือก ควรยืนยันด้วยการตรวจวัดหน้างาน</p>
+  <div class="csg"><div>จัดทำโดย</div><div>ตรวจสอบโดย</div><div>รับทราบโดย</div></div>
+  <p class="rf">Airflow Simulator · Econova Engineering · airflow.econovaengineer.com</p>`;
+  const done = () => { el.className = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  const img = el.querySelector('img'); const go = () => { try { window.print(); } catch (e) { $('rMsg2').textContent = 'เบราว์เซอร์นี้สั่งพิมพ์ไม่ได้'; } };
+  img && !img.complete ? (img.onload = img.onerror = go) : go(); }
 function pressUI(F) {
   const pr = F.met.press, el = $('rPress'); $('rPressW').hidden = !(pr && pr.on); if (!pr || !pr.on) { el.innerHTML = ''; return; }
   const rows = pr.rooms.map((o, n) => `<tr><td>ห้อง ${n + 1}<br><small class="note">X ${f1(o.x0, 1)}–${f1(o.x1, 1)} · Z ${f1(o.z0, 1)}–${f1(o.z1, 1)}</small></td><td><b class="${o.p < -0.5 ? 'lo' : ''}">${o.fixed ? 'อ้างอิง 0' : (o.p >= 0 ? '+' : '') + f1(o.p, 1)} Pa</b></td><td>${f1(o.extra, 0)}</td><td>${f1(o.leak, 0)}${o.open ? ` · โซน ${f1(o.open, 0)}` : ''}</td></tr>`).join('');
@@ -2488,6 +2520,7 @@ $('rVol').addEventListener('change', e => { const r = room(), v = +e.target.valu
 $('rUseNet').addEventListener('change', e => { room().useNet = e.target.checked; save(); $('rMsg2').textContent = e.target.checked ? (netOn() ? 'จำลองด้วยลมที่คำนวณจากท่อ พัดลม และแดมเปอร์ กด "จำลอง 3D" ใหม่' : 'ยังใช้ลมตามแบบ เพราะท่อยังต่อไม่ครบทุกหัว') : 'จำลองด้วยลมตามแบบของแต่ละหัว กด "จำลอง 3D" ใหม่'; $('rMsg2').className = 'note'; });
 $('bCmp') && $('bCmp').addEventListener('click', () => { const t = document.querySelector('[data-rtab=sim]'); if (t) t.click(); cmpOpen(); setTimeout(() => $('rCmpBox').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}), 50); });
 $('rCmp').addEventListener('click', () => { if (!$('rCmpBox').hidden) { $('rCmpBox').hidden = true; return; } cmpOpen(); });
+$('rCmpBox').addEventListener('click', e => { if (e.target.id === 'rCmpPdf') cmpReport(); });
 $('rCmpBox').addEventListener('change', e => { if (e.target.id === 'rCmpSel') cmpRun(e.target.value); });
 $('rCmpBox').addEventListener('click', e => { if (e.target.id === 'rCmpX') $('rCmpBox').hidden = true; });
 $('rAutoLog').addEventListener('click', e => { const a = e.target.closest('[data-sel]'); if (!a) return; e.preventDefault(); const it = room().items.find(i => i.id === a.dataset.sel); if (!it) return;
