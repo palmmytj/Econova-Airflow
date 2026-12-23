@@ -2496,7 +2496,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = { fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = { connectTerms, orientFromFans, ductJoin, fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
