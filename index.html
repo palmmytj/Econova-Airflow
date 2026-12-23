@@ -291,7 +291,7 @@ td.warn{color:var(--red);font-weight:600}
       <div class="rtabs" role="tablist"><button role="tab" data-rtab="draw" aria-selected="false">ห้อง/ผนัง</button><button role="tab" data-rtab="air" aria-selected="false">หน้ากาก/แอร์</button><button role="tab" data-rtab="duct" aria-selected="false">ท่อ/เครื่อง</button><button role="tab" data-rtab="pdf" aria-selected="false">แบบ PDF</button><button role="tab" data-rtab="set" aria-selected="false">ตั้งค่าห้อง</button><button role="tab" data-rtab="sim" aria-selected="false">จำลอง</button></div>
       <div class="rpanel" data-rp="draw">
         <div class="rgrp"><div class="rbtns"><button data-tool="room"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="M3 5l3 3M21 19l-3-3"/></svg><span>วาดห้อง</span></button><button data-tool="wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M3 9h18"/></svg><span>ผนัง</span></button><button data-tool="door"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20V5h7v15"/><path d="M14 5a9 9 0 0 1 4 13"/></svg><span>ประตู</span></button><button data-tool="void"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8"/></svg><span>นอกห้อง</span></button></div><small>โครงห้อง</small></div>
-        <div class="rgrp"><div class="rbtns"><button data-tool="furn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="6"/><path d="M6 14v5M18 14v5"/></svg><span>เฟอร์นิเจอร์</span></button><button data-tool="obs"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14"/><path d="M9 9h6v6H9z"/></svg><span>สิ่งกีดขวาง</span></button></div><small>ของในห้อง</small></div>
+        <div class="rgrp"><div class="rbtns"><button data-tool="furn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="6"/><path d="M6 14v5M18 14v5"/></svg><span>เฟอร์นิเจอร์</span></button><button data-tool="col"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18"/><path d="M8 3l8 18M16 3L8 21"/></svg><span>เสา</span></button><button data-tool="obs"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14"/><path d="M9 9h6v6H9z"/></svg><span>สิ่งกีดขวาง</span></button></div><small>ของในห้อง</small></div>
         <div class="rgrp"><div class="rbtns"><button data-tool="zone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" stroke-dasharray="3 2"/><path d="M8 12h8M12 8v8"/></svg><span>โซนจำลอง</span></button></div><small>ห้องใหญ่</small></div>
         <div class="rgrp rdims"><div class="g" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div><label for="rW">กว้าง (X) m</label><input id="rW" type="number" inputmode="decimal" step="any"></div>
@@ -783,6 +783,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612230900"></script>
+<script src="room.js?v=202612231150"></script>
 </body>
 </html>

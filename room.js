@@ -300,8 +300,8 @@ function restoreRoom(js) { AF.S.room = JSON.parse(js); lastSnap = js; sel = null
 
 // ---------- ผัง 2D ----------
 const cv = $('plan'), ctx = cv.getContext('2d');
-let lastVtx = null, lastFurn = 'desk', view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null, pend = [], drag = null, pdfImg = null, scalePts = null, ghost = null;
-const HINT = {
+let lastCol = {w: 0.6, d: 0.6, round: 0}, lastVtx = null, lastFurn = 'desk', view = {s: 50, ox: 12, oy: 12}, tool = 'sel', sel = null, pend = [], drag = null, pdfImg = null, scalePts = null, ghost = null;
+const HINT = { col: 'แตะบนผังเพื่อวางเสา (สูงจากพื้นถึงฝ้า ลมไหลอ้อม) แตะต่อเพื่อวางหลายต้น · เปลี่ยนขนาด/กลม-เหลี่ยมได้ที่คุณสมบัติ',
   sel: 'แตะเพื่อเลือก · ลากเพื่อย้าย · ลากจุดสี่เหลี่ยมเพื่อปรับขนาด · ลากขอบห้องเพื่อขยาย/หดห้อง · ลากที่ว่างเพื่อเลื่อนผัง',
   sup: 'แตะบนผังตรงตำแหน่งหัวจ่าย',
   ac: 'แตะบนผังตรงตำแหน่งแอร์ (แอร์ติดผนัง/แขวนใต้ฝ้าจะชิดผนังที่ใกล้ที่สุด)',
@@ -432,6 +432,9 @@ function draw() {
     if (it.t === 'void') { ctx.fillStyle = 'rgba(43,48,54,.55)'; ctx.fillRect(X, Z, Wd, Dp); ctx.save(); ctx.beginPath(); ctx.rect(X, Z, Wd, Dp); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
       for (let q = -Dp; q < Wd; q += 10) { ctx.beginPath(); ctx.moveTo(X + q, Z + Dp); ctx.lineTo(X + q + Dp, Z); ctx.stroke(); } ctx.restore(); ctx.strokeStyle = COL.void; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
       ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; if (Wd > 50) ctx.fillText('นอกห้อง', X + 4, Z + 14); continue; }
+    if (it.t === 'col') { ctx.fillStyle = '#5b636e'; ctx.strokeStyle = it === sel ? '#f59e0b' : '#2b3036'; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.beginPath(); if (it.round) ctx.ellipse(X + Wd / 2, Z + Dp / 2, Wd / 2, Dp / 2, 0, 0, 7); else ctx.rect(X, Z, Wd, Dp); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X, Z); ctx.lineTo(X + Wd, Z + Dp); ctx.moveTo(X + Wd, Z); ctx.lineTo(X, Z + Dp); ctx.stroke(); ctx.restore();
+      if (it === sel || view.s * it.w > 20) { ctx.fillStyle = css('--mut'); ctx.font = '600 11px Inter, sans-serif'; ctx.fillText(`เสา ${it.round ? 'Ø' + Math.round(it.w * 1000) : Math.round(it.w * 1000) + '×' + Math.round(it.d * 1000)}`, X, Z + Dp + 12); } continue; }
     const col = COL[it.t];
     ctx.fillStyle = col; ctx.globalAlpha = it.t === 'obs' || it.t === 'furn' ? 0.25 : 0.35; ctx.fillRect(X, Z, Wd, Dp); ctx.globalAlpha = 1;
     ctx.strokeStyle = col; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
@@ -461,7 +464,7 @@ function segDist(p, w) { const ax = w.x1, az = w.z1, bx = w.x2, bz = w.z2, L2 = 
 function hit(p) {
   const r = room(), m = 10 / view.s;
   const inR = it => { const [x0, z0, x1, z1] = rectOf(it, r); return p.x >= x0 - m && p.x <= x1 + m && p.z >= z0 - m && p.z <= z1 + m; };
-  const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, fan: 1.5, wall: 2, duct: 2.5, furn: 3, obs: 3, void: 4};
+  const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, fan: 1.5, wall: 2, duct: 2.5, furn: 3, obs: 3, col: 2.8, void: 4};
   const onDuct = it => { const hw = Math.max(m, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 2000); for (let n = 1; n < it.pts.length; n++) if (segDist(p, {x1: it.pts[n - 1][0], z1: it.pts[n - 1][1], x2: it.pts[n][0], z2: it.pts[n][1]}).d <= hw) return true; return false; };
   const cand = r.items.filter(it => it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : it.t === 'duct' ? onDuct(it) : inR(it));
   cand.sort((a, b) => pr[a.t] - pr[b.t]); return cand[0] || null;
@@ -619,6 +622,8 @@ cv.addEventListener('pointerdown', e => {
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return;
   }
   if (tool === 'duct') { ductTap(p); if (ductPts) drag = {mode: 'ductdraw', path: [[p.x, p.z]], cx: e.clientX, cy: e.clientY, moved: false}; return; }
+  if (tool === 'col') { const c = lastCol, it = {id: nid('c'), t: 'col', x: snap(p.x), z: snap(p.z), w: c.w, d: c.d, round: c.round};
+    r.items.push(it); sel = it; props(); save(); $('rHint').textContent = `วางเสาแล้ว แตะต่อเพื่อวางต้นต่อไป (ขนาดเดียวกัน) · กด "เลือก" เมื่อเสร็จ`; draw(); return; }
   if (tool === 'fan') { const T = FANT.fcu, it = {id: nid('fn'), t: 'fan', fk: 'fcu', qr: 1000, esp: 50, p0: '', spd: 'hi', dp: 0, x: snap(p.x), z: snap(p.z), w: T.w, d: T.d, elev: +(r.H + 0.1).toFixed(2), name: ''};
     r.items.push(it); sel = it; setTool('sel'); props(); save(); return; }
   if (tool === 'furn') {
@@ -871,6 +876,9 @@ function props(onlyVals) { queueMicrotask(lockUI);
     const L = Math.hypot(sel.x2 - sel.x1, sel.z2 - sel.z1);
     h = `<h3>ผนังภายใน · ยาว ${f1(L, 2)} m</h3><div class="g">${selF('mat', 'วัสดุ', [['solid', 'ผนังทึบ'], ['glass', 'กระจก']], sel.mat || 'solid')}${inp('th', 'ความหนา m')}${inp('h', 'ความสูง m (0 = ชนฝ้า)')}${inp('x1', 'ปลาย 1 X')}${inp('z1', 'ปลาย 1 Z')}${inp('x2', 'ปลาย 2 X')}${inp('z2', 'ปลาย 2 Z')}</div>
       <p class="note">ผนังเตี้ยกว่าฝ้า (เช่น partition) ลมจะลอดข้ามด้านบนได้ ลากจุดสี่เหลี่ยมที่ปลายเพื่อยืด/หดผนัง</p>`;
+  } else if (sel.t === 'col') {
+    h = `<h3>เสา</h3><div class="g">${selF('round', 'รูปทรง', [['0', 'สี่เหลี่ยม'], ['1', 'กลม']], sel.round ? '1' : '0')}${selF('csz', 'ขนาดมาตรฐาน', [['', 'กำหนดเอง'], ['0.3', '300 มม.'], ['0.4', '400 มม.'], ['0.5', '500 มม.'], ['0.6', '600 มม.'], ['0.8', '800 มม.'], ['1', '1000 มม.']], '')}${inp('w', sel.round ? 'เส้นผ่าศูนย์กลาง m' : 'กว้าง (X) m')}${sel.round ? '' : inp('d', 'ยาว (Z) m')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
+      <p class="note">เสาสูงจากพื้นถึงฝ้า ลมไหลอ้อมเสาในการจำลอง · ลากเพื่อย้าย · ลากจุดมุมเพื่อปรับขนาด · ขนาดล่าสุดจะใช้กับเสาต้นต่อไป</p>`;
   } else if (sel.t === 'furn') {
     h = `<h3>เฟอร์นิเจอร์</h3><div class="g">${selF('fk', 'ชนิด', Object.entries(FURN).map(([v, f]) => [v, f.n]), sel.fk)}${inp('h', 'สูง m')}${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('q', 'ความร้อน W')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
       <button id="rRot" style="margin-top:8px">หมุน 90°</button><p class="note">ลมจะไหลอ้อมเฟอร์นิเจอร์ด้วย · ความร้อนใส่เพิ่มได้ เช่น คอมพิวเตอร์ 100–150 W ต่อโต๊ะ</p>`;
@@ -917,6 +925,8 @@ $('rProps').addEventListener('input', e => {
   const isSel = e.target.tagName === 'SELECT';
   sel[k] = isSel ? (['ns', 'btu'].includes(k) ? +e.target.value : e.target.value) : ((k === 'ts' || (sel.t === 'ac' && k === 'cfm')) && e.target.value === '' ? '' : +e.target.value);
   if (sel.t === 'wall') { if (wallHor(sel)) { if (k === 'z1') sel.z2 = sel.z1; if (k === 'z2') sel.z1 = sel.z2; } else { if (k === 'x1') sel.x2 = sel.x1; if (k === 'x2') sel.x1 = sel.x2; } }
+  if (sel.t === 'col') { if (k === 'round') { sel.round = sel.round === '1' || sel.round === 1 ? 1 : 0; if (sel.round) sel.d = sel.w; }
+    if (k === 'csz' && sel.csz) { sel.w = sel.d = +sel.csz; } delete sel.csz; if (sel.round && k === 'w') sel.d = sel.w; lastCol = {w: +sel.w, d: +sel.d, round: sel.round ? 1 : 0}; }
   if (sel.t === 'furn' && k === 'fk') { const c = FURN[sel.fk]; Object.assign(sel, {w: c.w, d: c.d, h: c.h, q: c.q}); lastFurn = sel.fk; }
   if (isSel || ['len', 'w', 'd', 'hg', 'cfm'].includes(k) || (sel.t === 'ac' && k === 'btu')) derive(sel, k);
   if (sel.t === 'duct' && !isSel) { const n = $('rDuctNote'); if (n) n.innerHTML = ductNote(sel); draw(); }
@@ -1490,6 +1500,7 @@ function runSim(quality) {
     const items = r.items.filter(it => it.t !== 'ac' && it.t !== 'duct' && it.t !== 'fan').map(it => {
       if (it.t === 'void') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: r.H + 1, q: 0};
       if (it.t === 'furn') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +it.d, h: +it.h, q: +it.q || 0};
+      if (it.t === 'col') return {t: 'obs', x: +it.x, z: +it.z, w: +it.w, d: +(it.round ? it.w : it.d), h: r.H + 1, q: 0};
       if (it.t !== 'sup') return Object.assign({}, it, onWall(it) ? {iw: wallInfo(it, r).iw} : {});
       const T = TYPES[kindOf(it)], inf = supInfo(it);
       return {t: 'sup', x: +it.x, z: +it.z, w: +it.w, d: +it.d || +it.w, hg: +it.hg || 0.2, my: +it.my || Math.max(0.5, r.H - 0.4), mount: T.mount, down: !!T.down,
@@ -1847,6 +1858,7 @@ function show3d(F, lines, keepCam) {
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), em); e.position.copy(m.position); sc.add(e); }
     } else if (it.t === 'door') { if (it.closed) { const hh = Math.min(F.H, +it.h || 2.1), g = new THREE.BoxGeometry(it.ax === 'z' ? 0.05 : it.w, hh - 0.02, it.ax === 'z' ? it.w : 0.05), mm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xc8a26b, transparent: pres, opacity: pres ? 0.5 : 1})); mm.position.copy(P(it.x, hh / 2 + 0.02, it.z)); sc.add(mm); }
     } else if (it.t === 'void') { const g = new THREE.BoxGeometry(it.w, F.H, it.d), mm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0x3a4048, transparent: true, opacity: pres ? 0.35 : 0.8})); mm.position.copy(P(it.x, F.H / 2, it.z)); sc.add(mm);
+    } else if (it.t === 'col') { const g = it.round ? new THREE.CylinderGeometry(it.w / 2, it.w / 2, F.H, 24) : new THREE.BoxGeometry(it.w, F.H, it.d), mm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xb9bcc0, transparent: pres, opacity: pres ? 0.5 : 1})); mm.position.copy(P(it.x, F.H / 2, it.z)); sc.add(mm);
     } else if (it.t === 'furn') { sc.add(furnMesh(it, P, pres));
     } else {
       const g = new THREE.BoxGeometry(it.w, it.h, it.d), mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xe9e7e2}));
@@ -2187,7 +2199,7 @@ if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Rayca
 }
 $('rSliceY').addEventListener('input', updateSlice);
 // ---------- ลบทั้งหมด (เลือกหมวดได้ และต้องยืนยันก่อนลบ) ----------
-const CLR = [['sup', 'หัวจ่าย'], ['ret', 'ช่องลมกลับ'], ['exh', 'ช่องลมดูดทิ้ง'], ['ac', 'แอร์'], ['fan', 'เครื่องส่งลม'], ['duct', 'ท่อลม'], ['wall', 'ผนังและประตู'], ['void', 'พื้นที่นอกห้อง'], ['furn', 'เฟอร์นิเจอร์'], ['obs', 'สิ่งกีดขวาง/เครื่องจักร'], ['zone', 'โซนจำลอง'], ['pdf', 'แบบ PDF พื้นหลัง']];
+const CLR = [['col', 'เสา'], ['sup', 'หัวจ่าย'], ['ret', 'ช่องลมกลับ'], ['exh', 'ช่องลมดูดทิ้ง'], ['ac', 'แอร์'], ['fan', 'เครื่องส่งลม'], ['duct', 'ท่อลม'], ['wall', 'ผนังและประตู'], ['void', 'พื้นที่นอกห้อง'], ['furn', 'เฟอร์นิเจอร์'], ['obs', 'สิ่งกีดขวาง/เครื่องจักร'], ['zone', 'โซนจำลอง'], ['pdf', 'แบบ PDF พื้นหลัง']];
 function clrCount(k) { const r = room(); if (k === 'zone') return r.zone ? 1 : 0; if (k === 'pdf') return r.pdf || pdfImg ? 1 : 0; if (k === 'wall') return r.items.filter(i => i.t === 'wall' || i.t === 'door').length; return r.items.filter(i => i.t === k).length; }
 function clearDialog() { const rows = CLR.map(([k, n]) => [k, n, clrCount(k)]).filter(o => o[2] > 0);
   if (!rows.length) { $('rMsg2').textContent = 'ผังว่างอยู่แล้ว ไม่มีอะไรให้ลบ'; $('rMsg2').className = 'note'; return; }
