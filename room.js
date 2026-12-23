@@ -319,12 +319,14 @@ function syncTree(force) {
   const add = (n, parent) => { const d = n.v.d; if (used.has(d)) return; used.add(d); const id = 'rd' + (++nd), rd = d.shape === 'round', c = ductCalc(d);
     items.push({id, kind: 'duct', name: `${(DK[d.dk] || DK.oth).s} ${rd ? 'Ø' + (+d.dd || 300) : (+d.dw || 300) + '×' + (+d.dh || 250)}`, parent, shape: rd ? 'round' : 'rect', w: +d.dw || 300, h: +d.dh || 250, d: +d.dd || 300, L: +Math.max(0.5, n.L).toFixed(1), K: +(c.bends * bendC(d)).toFixed(2)});
     for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(supCfm(e.term)) || 300, dp: 25, open: 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
-  for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f); P0 = Math.max(P0, C.P0); Qm += C.Qmax / CFM; Qs += +f.qr || 0; }
+  for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f); P0 = Math.max(P0, C.P0); Qm += C.Qmax / CFM; Qs += (+f.qr || 0) * fanEff(f) * (SPD[f.spd] || SPD.hi)[0]; }
   if (!items.some(i => i.kind === 'term')) return false;
   // ถ้าหน้ากากจ่ายในห้องยังต่อท่อไม่ครบ: ใช้ลมรวมคงที่ = ผลรวมลมตามแบบของหน้ากากที่ต่อแล้ว (ไม่ให้ลมทั้งเครื่องไปลงหน้ากากไม่กี่ตัว)
   const tq = items.filter(i => i.kind === 'term'), nSup = r.items.filter(i => i.t === 'sup' && !TYPES[kindOf(i)].ffu).length, full = tq.length >= nSup;
-  S.items = items; S.fan = full ? {mode: 'curve', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(Qs)} : {mode: 'fixed', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(tq.reduce((a, t) => a + t.q, 0))};
-  S.treeNote = full ? '' : `ต่อท่อถึงหน้ากากแล้ว ${tq.length} จาก ${nSup} ตัว จึงใช้ลมรวมคงที่เท่าลมตามแบบของหน้ากากที่ต่อแล้ว`; S.treeSrc = 'room';
+  S.items = items; // ลมรวมของเครื่องตามที่ตั้ง (ลมพิกัด × % ประสิทธิภาพ × ความเร็ว) ถ้าต่อท่อไม่ครบ ใช้เฉพาะส่วนของหน้ากากที่ต่อแล้ว (ตามสัดส่วนลมตามแบบ)
+  const qTerm = tq.reduce((a, t) => a + t.q, 0), qAllDes = r.items.filter(i => i.t === 'sup' && !TYPES[kindOf(i)].ffu).reduce((a, i) => a + supCfm(i), 0) || qTerm;
+  S.fan = full ? {mode: 'curve', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(Qs)} : {mode: 'fixed', p0: Math.round(P0), qmax: Math.round(Qm), qset: Math.round(Qs > 0 ? Qs * Math.min(1, qTerm / qAllDes) : qTerm)};
+  S.treeNote = full ? '' : `ต่อท่อถึงหน้ากากแล้ว ${tq.length} จาก ${nSup} ตัว จึงใช้ลมรวมคงที่ = ลมของเครื่องตามที่ตั้ง (ลมพิกัด × % ประสิทธิภาพ) เฉพาะส่วนของหน้ากากที่ต่อแล้ว`; S.treeSrc = 'room';
   if (AF.refreshTree) AF.refreshTree(); return true;
 }
 const save = () => { try { syncTree(); } catch (e) {} const cur = snapNow(); if (lastSnap !== null && cur !== lastSnap) { hist.push(lastSnap); if (hist.length > 80) hist.shift(); fut = []; } lastSnap = cur; AF.changed(); undoUI(); };
@@ -2139,8 +2141,32 @@ function stdChecks(F) {
 }
 // ---------- เปรียบเทียบโปรเจกต์ (เช่น Before / After) ----------
 let cmpHtml = '', cmpOther = null;
+// ประเมินฝุ่นหลังปรับปรุง (โปรเจกต์ออกแบบที่มีผลวัดห้องเดิมเป็น baseline): ฝุ่น ∝ แหล่งฝุ่น ÷ ลมสะอาด (สมมติผสมทั่วห้อง)
+function dustEstimate(r, cut = 0) { const B = r.baseline; if (r.test || !B || !B.particles || !+B.supply_cfm) return null;
+  const qN = r.items.filter(i => i.t === 'sup').reduce((a, i) => a + supCfm(i), 0); if (!qN) return null; const f = +B.supply_cfm / qN * (1 - cut), res = {f, qB: +B.supply_cfm, qN, cut, size: {}};
+  const n = Math.max(...DUSTS.map(k => (B.particles[k] || []).length));
+  for (const k of DUSTS) { const P = (B.particles[k] || []).map(v => v * f); if (!P.length) continue; const mx = Math.max(...P), av = P.reduce((a, b) => a + b, 0) / P.length;
+    res.size[k] = {mx, av, cls: isoOf(k, mx), clsAv: isoOf(k, av), pass: P.filter(v => v <= ISO7[k]).length, n: P.length}; }
+  res.pts = []; for (let i = 0; i < n; i++) res.pts.push(Math.max(...DUSTS.map(k => { const v = (B.particles[k] || [])[i]; return v == null ? 1 : isoOf(k, v * f); })));
+  res.cls = Math.max(...Object.values(res.size).map(o => o.cls)); return res; }
+function dustEstReport(r) { const cuts = [0, ...((r.dustEst && r.dustEst.cuts) || [0.5, 0.8])].filter((v, i, a) => a.indexOf(v) === i), E = cuts.map(c => dustEstimate(r, c)).filter(Boolean); if (!E.length) return '';
+  const B = r.baseline, need = reqIso({test: B}), cnt = pts => { const m = {}; pts.forEach(c => { m[c] = (m[c] || 0) + 1; }); return Object.keys(m).sort((a, b) => a - b).map(c => `ISO ${c > 9 ? '>9' : c}: ${m[c]}`).join(' · '); };
+  const iso = c => c > 9 ? '>ISO 9' : 'ISO ' + c, rows = [];
+  const basePts = []; for (let i = 0; i < (B.particles['0.5'] || []).length; i++) basePts.push(Math.max(...DUSTS.map(k => { const v = (B.particles[k] || [])[i]; return v == null ? 1 : isoOf(k, v); })));
+  for (const k of DUSTS) { const P = B.particles[k] || []; if (!P.length) continue; const mx = Math.max(...P), av = P.reduce((a, b) => a + b, 0) / P.length;
+    rows.push(`<tr><td>≥${k} µm สูงสุด</td><td>${fmtN(mx)} · ${isoTxt(isoOf(k, mx))}</td>${E.map(o => `<td>${fmtN(o.size[k].mx)} · ${isoTxt(o.size[k].cls)}</td>`).join('')}</tr>`);
+    rows.push(`<tr><td>≥${k} µm เฉลี่ย</td><td>${fmtN(av)} · ${iso(isoOf(k, av))}</td>${E.map(o => `<td>${fmtN(o.size[k].av)} · ${iso(o.size[k].clsAv)}</td>`).join('')}</tr>`);
+    rows.push(`<tr><td>จุดผ่าน ISO ${need} (≥${k} µm)</td><td>${P.filter(v => v <= ISO7[k]).length}/${P.length}</td>${E.map(o => `<td>${o.size[k].pass}/${o.size[k].n}</td>`).join('')}</tr>`); }
+  rows.push(`<tr><td>จำนวนจุดตามระดับ</td><td>${cnt(basePts)}</td>${E.map(o => `<td>${cnt(o.pts)}</td>`).join('')}</tr>`);
+  const head = E.map(o => `<th>${o.cut ? `ลม ${Math.round(o.qN).toLocaleString('en-US')} CFM + แหล่งฝุ่นลด ${Math.round(o.cut * 100)}%` : `เพิ่มลมอย่างเดียว ${Math.round(o.qN).toLocaleString('en-US')} CFM`}</th>`).join('');
+  const vol = +B.volume_m3 || +B.volume || r.W * r.L * r.H, worst = Math.max(...DUSTS.map(k => Math.max(...(B.particles[k] || [0])) / ISO7[k]));
+  return `<h2>ประเมินฝุ่นหลังปรับปรุง (ค่าประเมิน ยังไม่ใช่ผลวัด)</h2><p>ฐาน: ผลวัดห้องเดิม ${esc(B.by || '')} ${esc(B.report || '')} ${esc(B.date || '')} ที่ลมจ่าย ${(+B.supply_cfm).toLocaleString('en-US')} CFM · สมมติฝุ่นในห้องแปรผันตามแหล่งฝุ่น ÷ ลมสะอาด (อากาศผสมทั่วห้อง) ผลจริงอาจต่างตามการกระจายลมและแหล่งฝุ่นจริง</p>
+    <table><tr><th>หัวข้อ</th><th>ห้องเดิม (วัดจริง)</th>${head}</tr>${rows.join('')}</table>
+    ${r.dustEst && r.dustEst.note ? `<p>${esc(r.dustEst.note)}</p>` : ''}
+    <p class="note">ถ้าเพิ่มลมอย่างเดียว ต้องใช้ราว ${Math.round(worst * B.supply_cfm * 1.699 / vol).toLocaleString('en-US')} ACH ทุกจุดจึงจะผ่าน ISO ${need} ซึ่งทำไม่ได้จริง จึงต้องลดแหล่งฝุ่นควบคู่ (HEPA ใหม่ + leak test, แรงดันห้องบวก, การแต่งกาย/เครื่องจักร)</p>`; }
 function projSum(r, nm) { const sup = r.items.filter(i => i.t === 'sup'), fans = r.items.filter(i => i.t === 'fan'), T = r.test || {}, a = achInfo(r, null), S = r.simSum || null;
   const iso = {}; if (T.particles) for (const k of DUSTS) { const P = (T.particles[k] || []).filter(v => v != null); if (P.length) iso[k] = {mx: Math.max(...P), av: P.reduce((x, y) => x + y, 0) / P.length, cls: isoOf(k, Math.max(...P)), nf: P.filter(v => v > (+((T.limits || {})[k]) || ISO7[k])).length, n: P.length}; }
+  if (!T.particles) { const E = dustEstimate(r, 0); if (E) for (const k of DUSTS) if (E.size[k]) iso[k] = {mx: E.size[k].mx, av: E.size[k].av, cls: E.size[k].cls, nf: E.size[k].n - E.size[k].pass, n: E.size[k].n, est: 1}; }
   const act = fans.map(f => fanActual(f, r)).filter(Boolean)[0];
   return {nm, r, S, a, nSup: sup.length, qDesign: sup.reduce((x, i) => x + (+i.cfm || 0), 0), qMeas: sup.reduce((x, i) => x + (+i.meas || 0), 0), nRet: r.items.filter(i => i.t === 'ret').length, nDuct: r.items.filter(i => i.t === 'duct').length,
     fans: fans.map(f => ({name: f.name || 'เครื่อง', qr: +f.qr || 0, esp: +f.esp || 0, eff: Math.round(fanEff(f) * 100)})), act: act ? Math.round(act.pct * 100) : null, T, iso, ts: +r.th.ts, oa: +r.th.oa || 0, tset: +r.th.tset}; }
@@ -2155,7 +2181,7 @@ function cmpTable(A, B) { // A = เทียบกับ (เช่น Before),
   row('ประสิทธิภาพจริงจากค่าวัด', A.act, B.act, '%', 'up');
   sec('อัตราเปลี่ยนอากาศ (ACH)' + (B.r.req && B.r.req.ach ? ` — เป้า ${B.r.req.ach} ACH` : '')); row('ผลจำลอง', A.S && A.S.ach, B.S && B.S.ach, 'ACH', 'up', 1); row('วัดจริง', A.a.meas, B.a.meas, 'ACH', 'up', 1); row('สเปคเครื่อง × ประสิทธิภาพ', A.a.spec, B.a.spec, 'ACH', 'up', 1);
   sec('ผลวัดจริงหน้างาน'); row('รายงาน', A.T.report ? `${A.T.report} (${A.T.date || ''})` : null, B.T.report ? `${B.T.report} (${B.T.date || ''})` : null);
-  for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (!x && !y) continue; row(`ฝุ่น ≥${k} µm สูงสุด`, x && x.mx, y && y.mx, '/ม³', 'down'); rows.push(`<tr><td style="text-align:left">ฝุ่น ≥${k} µm ตรงกับ</td><td>${x ? isoTxt(x.cls) : '–'}</td><td>${y ? isoTxt(y.cls) : '–'}</td><td>${x && y ? (y.cls < x.cls ? `<b style="color:#1a7f37">ดีขึ้น ${x.cls - y.cls} ระดับ</b>` : y.cls > x.cls ? `<b style="color:#b00020">แย่ลง ${y.cls - x.cls} ระดับ</b>` : '<span class="note">เท่าเดิม</span>') : ''}</td></tr>`); row(`จุดที่เกิน ISO 7 (≥${k} µm)`, x && x.nf, y && y.nf, 'จุด', 'down'); }
+  for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (!x && !y) continue; row(`ฝุ่น ≥${k} µm สูงสุด${(x && x.est) || (y && y.est) ? ' <small class="note">(* = ประเมิน)</small>' : ''}`, x && x.mx, y && y.mx, '/ม³', 'down'); rows.push(`<tr><td style="text-align:left">ฝุ่น ≥${k} µm ตรงกับ</td><td>${x ? isoTxt(x.cls) + (x.est ? '*' : '') : '–'}</td><td>${y ? isoTxt(y.cls) + (y.est ? '*' : '') : '–'}</td><td>${x && y ? (y.cls < x.cls ? `<b style="color:#1a7f37">ดีขึ้น ${x.cls - y.cls} ระดับ</b>` : y.cls > x.cls ? `<b style="color:#b00020">แย่ลง ${y.cls - x.cls} ระดับ</b>` : '<span class="note">เท่าเดิม</span>') : ''}</td></tr>`); row(`จุดที่เกิน ISO 7 (≥${k} µm)`, x && x.nf, y && y.nf, 'จุด', 'down'); }
   row('แรงดันห้องวัดจริง', A.T.press_pa ?? null, B.T.press_pa ?? null, 'Pa', 'up', 2); row('อุณหภูมิวัดจริง', A.T.temp ?? null, B.T.temp ?? null, '°C', null, 1); row('ความชื้นวัดจริง', A.T.rh ?? null, B.T.rh ?? null, '%RH', null, 1);
   sec('ผลจำลอง'); const s1 = A.S || {}, s2 = B.S || {};
   row('อุณหภูมิโซนคน', s1.tocc, s2.tocc, '°C', null, 1); row('PMV', s1.pmv, s2.pmv, '', null, 2); row('PPD คนไม่พอใจ', s1.ppd, s2.ppd, '%', 'down'); row('ADPI', s1.adpi, s2.adpi, '%', 'up'); row('พื้นที่ลมโกรก', s1.dr, s2.dr, '%', 'down');
@@ -2544,6 +2570,7 @@ function buildReport() {
   ${termRows ? `<h2>ระบบท่อลม</h2><p>พัดลม: ลมรวม ${esc($('oQ').textContent)} CFM · ความดัน ${esc($('oP').textContent)}</p><table>${th(['หัวจ่าย', 'ลมตามแบบ', 'ลมจำลอง', '% ของแบบ', 'แดมเปอร์', 'วัดจริง', 'ต่างจากวัด'])}${termRows}</table>` : ''}
   ${cmpHtml && !$('rCmpBox').hidden ? `<h2>เปรียบเทียบโปรเจกต์</h2>${cmpHtml}` : ''}
   ${dustReport(F)}
+  ${dustEstReport(F.r)}
   <h2>สมมติฐาน</h2><ul><li>จำลองการไหลแบบ Navier–Stokes บนกริด ${F.nx}×${F.ny}×${F.nz} ช่อง พร้อมความหนืดปั่นป่วนคงที่และแรงลอยตัวของอากาศร้อน เฉลี่ยผลช่วงที่คงตัว</li><li>ผนังไม่ถ่ายเทความร้อนนอกจากค่าที่กรอก อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ ไม่คิดความชื้นแฝง</li><li>ความสบายตาม ISO 7730 / ASHRAE 55 ที่ ${f1(c.met, 1)} met, ${f1(c.clo, 1)} clo, ความชื้น ${f1(c.rh, 0)}% · ADPI ตาม ASHRAE 113</li><li>ระยะพุ่งเป็นค่าประมาณจากสูตรทั่วไป ควรตรวจกับแคตตาล็อกผู้ผลิต · ผลใช้ประกอบการออกแบบ ไม่ใช้แทนการวัดจริง (TAB)</li></ul>
   <p class="rf">Airflow Simulator · Econova Engineering · airflow.econovaengineer.com</p>`;
   return el;
