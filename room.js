@@ -620,7 +620,7 @@ function achUI() { const el = $('rAch'); if (!el) return; const a = achInfo(), c
 function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = room(), has = !!(r.test && r.test.particles), nd = r.items.filter(i => i.t === 'dust').length;
   b.setAttribute('aria-pressed', dustOn); b.textContent = dustOn ? 'จุดวัดฝุ่น: เปิด' : 'จุดวัดฝุ่น: ปิด'; $('rDustSz').value = dustSz; $('rDustSz').disabled = $('rDustAuto').disabled = !has;
   const T = r.test || {}, P = (T.particles || {})[dustSz] || [], lim = (T.limits || {})[dustSz] || ISO7[dustSz], nf = P.filter(v => v > lim).length;
-  $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
+  $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${P.length ? ` · ค่าสูงสุดตรงกับ <b>${isoTxt(isoOf(dustSz, Math.max(...P)))}</b>` : ''}${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
@@ -1806,14 +1806,35 @@ function buildLabels(F) {
     add(it.x, y + 0.25, it.z, ICON_V, 'pin ' + it.t);
   }
 }
+// ตาราง ISO 14644-1 (อนุภาคสูงสุด/ม³) และ FED STD 209E ที่เทียบเท่า
+const ISO_SZ = ['0.1', '0.2', '0.3', '0.5', '1.0', '5.0'];
+const ISO_T = {1: [10, 2.37, 1.02, 0.35, 0.083, 0.0029], 2: [100, 23.7, 10.2, 3.5, 0.83, 0.029], 3: [1000, 237, 102, 35, 8.3, 0.29], 4: [1e4, 2370, 1020, 352, 83, 2.9], 5: [1e5, 23700, 10200, 3520, 832, 29],
+  6: [1e6, 237000, 102000, 35200, 8320, 293], 7: [1e7, 2.37e6, 1.02e6, 352000, 83200, 2930], 8: [1e8, 2.37e7, 1.02e7, 3.52e6, 832000, 29300], 9: [1e9, 2.37e8, 1.02e8, 3.52e7, 8.32e6, 293000]};
+const ISO_FED = {3: 'Class 1', 4: 'Class 10', 5: 'Class 100', 6: 'Class 1,000', 7: 'Class 10,000', 8: 'Class 100,000', 9: 'Room air'};
+const isoLim = (c, sz) => ISO_T[c][ISO_SZ.indexOf(sz)];
+const isoOf = (sz, v) => { for (let c = 1; c <= 9; c++) if (v <= isoLim(c, sz)) return c; return 10; };
+const isoTxt = c => c > 9 ? 'เกิน ISO 9' : `ISO ${c}${ISO_FED[c] ? ` (${ISO_FED[c]})` : ''}`;
+const isoNum = v => v >= 1e6 ? (v / 10 ** Math.floor(Math.log10(v))).toFixed(2).replace(/\.?0+$/, '') + '×10' + '⁰¹²³⁴⁵⁶⁷⁸⁹'.split('').reduce((a, ch, d) => a.replaceAll(String(d), ch), String(Math.floor(Math.log10(v)))) : v < 1 ? String(v) : v.toLocaleString('en-US');
+const reqIso = r => { const l = +(((r.test || {}).limits || {})['0.5']); if (!l) return 7; for (let c = 1; c <= 9; c++) if (Math.abs(isoLim(c, '0.5') - l) / l < 0.02) return c; return 7; };
 function dustReport(F) { const r = F.r, T = r.test; if (!T || !T.particles) return '';
-  const n = Math.max(...DUSTS.map(k => (T.particles[k] || []).length)), lim = k => +((T.limits || {})[k]) || ISO7[k];
+  const n = Math.max(...DUSTS.map(k => (T.particles[k] || []).length)), lim = k => +((T.limits || {})[k]) || ISO7[k], need = reqIso(r);
+  const P = k => (T.particles[k] || []).filter(v => v != null), mx = k => P(k).length ? Math.max(...P(k)) : null, av = k => P(k).length ? P(k).reduce((a, b) => a + b, 0) / P(k).length : null;
   const cell = (k, i) => { const v = (T.particles[k] || [])[i]; if (v == null) return '<td>-</td>'; const bad = v > lim(k); return `<td style="text-align:right;${bad ? 'color:#b00020;font-weight:700' : ''}">${v.toLocaleString('en-US')}</td>`; };
-  let rows = ''; for (let i = 0; i < n; i++) rows += `<tr><td>Pos ${i + 1}</td>${DUSTS.map(k => cell(k, i)).join('')}<td>${DUSTS.every(k => (T.particles[k] || [])[i] == null || T.particles[k][i] <= lim(k)) ? 'ผ่าน' : '<b style="color:#b00020">ไม่ผ่าน</b>'}</td></tr>`;
-  const nf = k => (T.particles[k] || []).filter(v => v > lim(k)).length;
-  return `<h2>ผลวัดฝุ่น (Airborne particle count)</h2><p>ที่มา: ${esc(T.by || '-')} รายงาน ${esc(T.report || '-')} วันที่ ${esc(T.date || '-')} · สภาวะ ${esc(T.state || '-')} · เกณฑ์ ISO 14644-1 Class 7: 0.5 µm ≤ ${lim('0.5').toLocaleString('en-US')}, 1.0 µm ≤ ${lim('1.0').toLocaleString('en-US')}, 5.0 µm ≤ ${lim('5.0').toLocaleString('en-US')} อนุภาค/ม³</p>
-    <p>เกินเกณฑ์: 0.5 µm ${nf('0.5')}/${n} จุด · 1.0 µm ${nf('1.0')}/${n} จุด · 5.0 µm ${nf('5.0')}/${n} จุด${T.ach ? ` · อัตราเปลี่ยนอากาศที่วัดได้ ${T.ach} ACH` : ''}${T.press_pa != null ? ` · ความดันห้อง ${T.press_pa} Pa` : ''}${T.temp ? ` · ${T.temp} °C / ${T.rh}%RH` : ''}</p>
-    <table><tr><th>จุด</th><th>0.5 µm</th><th>1.0 µm</th><th>5.0 µm</th><th>ผล</th></tr>${rows}</table>${r.items.some(i => i.t === 'dust' && i.est) ? '<p class="note">หมายเหตุ: ตำแหน่งจุดวัดบางจุดบนผังเป็นตำแหน่งสมมติ</p>' : ''}`; }
+  const ptCls = i => Math.max(...DUSTS.map(k => { const v = (T.particles[k] || [])[i]; return v == null ? 1 : isoOf(k, v); }));
+  let rows = ''; for (let i = 0; i < n; i++) { const c = ptCls(i); rows += `<tr><td>Pos ${i + 1}</td>${DUSTS.map(k => cell(k, i)).join('')}<td style="${c > need ? 'color:#b00020;font-weight:700' : ''}">${c > 9 ? '&gt; ISO 9' : 'ISO ' + c}</td><td>${DUSTS.every(k => (T.particles[k] || [])[i] == null || T.particles[k][i] <= lim(k)) ? 'ผ่าน' : '<b style="color:#b00020">ไม่ผ่าน</b>'}</td></tr>`; }
+  const nf = k => P(k).filter(v => v > lim(k)).length;
+  const clsBy = Object.fromEntries(DUSTS.map(k => [k, mx(k) == null ? null : isoOf(k, mx(k))])), room = Math.max(...Object.values(clsBy).filter(v => v != null));
+  const sum = DUSTS.map(k => mx(k) == null ? '' : `<tr><td>≥${k} µm</td><td style="text-align:right">${mx(k).toLocaleString('en-US')}</td><td style="text-align:right">${Math.round(av(k)).toLocaleString('en-US')}</td><td style="text-align:right">${isoNum(isoLim(need, k))}</td><td><b style="${clsBy[k] > need ? 'color:#b00020' : 'color:#1a7f37'}">${isoTxt(clsBy[k])}</b></td><td>${isoTxt(isoOf(k, av(k)))}</td></tr>`).join('');
+  const hl = c => c === room && c === need ? 'background:#d9f2e1' : c === room ? 'background:#fde2e2' : c === need ? 'background:#e7f0ff' : '';
+  const ref = Object.keys(ISO_T).map(Number).map(c => `<tr style="${hl(c)}"><td><b>ISO ${c}</b>${c === need ? ' ← ที่ต้องการ' : ''}${c === room ? ' ← ห้องนี้' : ''}</td>${ISO_SZ.map(k => { const m = DUSTS.includes(k) && mx(k) != null && clsBy[k] === c; return `<td style="text-align:right;${m ? 'outline:2px solid #b00020;font-weight:700' : ''}">${isoNum(isoLim(c, k))}</td>`; }).join('')}<td>${ISO_FED[c] ? ISO_FED[c] + (c < 9 ? ' Cleanroom' : '') : ''}</td></tr>`).join('');
+  return `<h2>ผลวัดฝุ่น (Airborne particle count)</h2><p>ที่มา: ${esc(T.by || '-')} รายงาน ${esc(T.report || '-')} วันที่ ${esc(T.date || '-')} · สภาวะ ${esc(T.state || '-')} · เกณฑ์ ISO 14644-1 Class ${need}: 0.5 µm ≤ ${lim('0.5').toLocaleString('en-US')}, 1.0 µm ≤ ${lim('1.0').toLocaleString('en-US')}, 5.0 µm ≤ ${lim('5.0').toLocaleString('en-US')} อนุภาค/ม³</p>
+    <p><b>สรุป: ห้องนี้วัดได้เทียบเท่า ${isoTxt(room)}</b> ${room > need ? `ต่ำกว่าที่ต้องการ (ISO ${need}${ISO_FED[need] ? ' / FED ' + ISO_FED[need] : ''}) ${room - need > 9 ? '' : room - need} ระดับ` : `ผ่านระดับที่ต้องการ ISO ${need}`} — ตาม ISO 14644-1 ทุกจุดต้องไม่เกินค่าในตาราง จึงตัดสินจากค่าสูงสุดของทุกขนาดฝุ่น</p>
+    <table><tr><th>ขนาดฝุ่น</th><th>ค่าสูงสุดที่วัดได้ /ม³</th><th>ค่าเฉลี่ย /ม³</th><th>เกณฑ์ ISO ${need}</th><th>ค่าสูงสุดตรงกับ</th><th>ค่าเฉลี่ยตรงกับ</th></tr>${sum}</table>
+    <h3>เทียบตาราง ISO 14644-1 (อนุภาคสูงสุด/ม³)</h3>
+    <table style="font-size:12px"><tr><th>Class</th>${ISO_SZ.map(k => `<th>≥${k} µm</th>`).join('')}<th>FED STD 209E</th></tr>${ref}</table>
+    <p class="note">กรอบแดง = ระดับที่ค่าสูงสุดที่วัดได้ของขนาดนั้นตกอยู่ · พื้นฟ้า = ระดับที่ต้องการ · พื้นแดง = ระดับที่ห้องวัดได้ · ห้องนี้วัดเฉพาะ 0.5, 1.0 และ 5.0 µm</p>
+    <p>เกินเกณฑ์ ISO ${need}: 0.5 µm ${nf('0.5')}/${n} จุด · 1.0 µm ${nf('1.0')}/${n} จุด · 5.0 µm ${nf('5.0')}/${n} จุด${T.ach ? ` · อัตราเปลี่ยนอากาศที่วัดได้ ${T.ach} ACH` : ''}${T.press_pa != null ? ` · ความดันห้อง ${T.press_pa} Pa` : ''}${T.temp ? ` · ${T.temp} °C / ${T.rh}%RH` : ''}</p>
+    <table><tr><th>จุด</th><th>0.5 µm</th><th>1.0 µm</th><th>5.0 µm</th><th>ตรงกับ</th><th>ผล ISO ${need}</th></tr>${rows}</table>${r.items.some(i => i.t === 'dust' && i.est) ? '<p class="note">หมายเหตุ: ตำแหน่งจุดวัดบางจุดบนผังเป็นตำแหน่งสมมติ</p>' : ''}`; }
 function buildDust3(F, sc, P) {
   if (!R3.dlbl) { const d = document.createElement('div'); d.className = 'lbls'; R3.renderer.domElement.parentNode.appendChild(d); R3.dlbl = d; }
   R3.dlbl.innerHTML = ''; R3.dtags = []; if (R3.dustG && R3.dustG.parent) R3.dustG.parent.remove(R3.dustG); const g = new THREE.Group(); sc.add(g); R3.dustG = g; const rr0 = room();
