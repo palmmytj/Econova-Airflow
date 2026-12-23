@@ -33,6 +33,9 @@ label{display:block;font-size:13px;color:var(--mut)}
 .pn{background:var(--pn);border-radius:10px;padding:16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .locked-ui #plan{cursor:grab}#rLock[aria-pressed=true]{background:#f59e0b;color:#111;border-color:#f59e0b}.lockbar{display:none;margin:0 0 6px;padding:6px 10px;border-radius:8px;background:#f59e0b;color:#111;font-size:14px;font-weight:600}.locked-ui .lockbar{display:block}
+.cad.cadfs{position:fixed;inset:0;z-index:900;margin:0;border-radius:0;display:flex;flex-direction:column;max-width:none;width:100vw;height:100vh;height:100dvh;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.cad.cadfs .cadwork{flex:1;min-height:0}.cad.cadfs .cadcv{display:flex;flex-direction:column;min-height:0;overflow:auto}.cad.cadfs .cadprop{max-height:none;overflow:auto}
+body.cadfs-on{overflow:hidden}#rFull[aria-pressed=true]{background:var(--ink,#111);color:#fff}
 </style>
 </head>
 <body>
@@ -282,7 +285,7 @@ td.warn{color:var(--red);font-weight:600}
       <button id="rUndo" aria-label="ย้อนกลับ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H4v5"/><path d="M4 12a8 8 0 1 0 3-6"/></svg><span>ย้อน</span></button><button id="rRedo" aria-label="ทำซ้ำ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7h5v5"/><path d="M20 12a8 8 0 1 1-3-6"/></svg><span>ทำซ้ำ</span></button>
       <button id="rDup"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/></svg><span>คัดลอก</span></button><button id="rDelBtn" class="del"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>ลบ</span></button><span class="sep"></span>
       <button id="rZo" aria-label="ซูมออก"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M16 16l5 5"/></svg><span>ซูมออก</span></button><button id="rZi" aria-label="ซูมเข้า"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M16 16l5 5"/></svg><span>ซูมเข้า</span></button><button id="rFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5"/></svg><span>พอดีจอ</span></button>
-      <span class="sep"></span><button id="rLock" aria-pressed="false" title="ล็อกผัง: ดู/ซูม/เลื่อนได้ แต่แก้ไขไม่ได้"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path id="rLockSh" d="M8 11V7a4 4 0 0 1 7.5-2"/></svg><span>ล็อก</span></button><button class="pri" id="rRunQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg><span>จำลอง 3D</span></button>
+      <span class="sep"></span><button id="rLock" aria-pressed="false" title="ล็อกผัง: ดู/ซูม/เลื่อนได้ แต่แก้ไขไม่ได้"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path id="rLockSh" d="M8 11V7a4 4 0 0 1 7.5-2"/></svg><span>ล็อก</span></button><button id="rFull" aria-pressed="false" title="แก้ไขแบบเต็มจอ (Esc เพื่อออก)"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="rFullSh" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>เต็มจอ</span></button><button class="pri" id="rRunQ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg><span>จำลอง 3D</span></button>
     </div>
     <div class="ribbon">
       <div class="rtabs" role="tablist"><button role="tab" data-rtab="draw" aria-selected="false">ห้อง/ผนัง</button><button role="tab" data-rtab="air" aria-selected="false">หน้ากาก/แอร์</button><button role="tab" data-rtab="duct" aria-selected="false">ท่อ/เครื่อง</button><button role="tab" data-rtab="pdf" aria-selected="false">แบบ PDF</button><button role="tab" data-rtab="set" aria-selected="false">ตั้งค่าห้อง</button><button role="tab" data-rtab="sim" aria-selected="false">จำลอง</button></div>
@@ -780,6 +783,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612230840"></script>
+<script src="room.js?v=202612230900"></script>
 </body>
 </html>

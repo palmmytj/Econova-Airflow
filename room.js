@@ -380,7 +380,9 @@ function fit() {
   draw();
 }
 function sizeCanvas() {
-  const w = cv.clientWidth, h = Math.round(Math.min(560, Math.max(300, w * 0.72))), dpr = Math.min(2, devicePixelRatio || 1);
+  const fs = document.querySelector('.cad.cadfs'), w = cv.clientWidth;
+  // เต็มจอ: ให้ผังสูงเต็มพื้นที่ที่เหลือ (หักแถบเครื่องมือและบรรทัดคำแนะนำ)
+  const h = fs ? Math.max(300, Math.round(fs.clientHeight - (cv.getBoundingClientRect().top - fs.getBoundingClientRect().top) - 56)) : Math.round(Math.min(560, Math.max(300, w * 0.72))), dpr = Math.min(2, devicePixelRatio || 1);
   cv.style.height = h + 'px'; cv.width = w * dpr; cv.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 const probe = document.createElement('i'); probe.hidden = true; document.body.appendChild(probe);
@@ -578,7 +580,7 @@ function delSel() {
 const ptrs = new Map(); let penOn = false;
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
-const LOCK_OK = new Set(['rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+const LOCK_OK = new Set(['rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
 function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
   const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
   if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
@@ -1083,6 +1085,15 @@ function rTab(k) { if (!document.querySelector(`[data-rp="${k}"]`)) k = 'draw'; 
 document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => rTab(b.dataset.rtab)));
 { let k = 'draw'; try { k = localStorage.getItem('af_rtab') || 'draw'; } catch (e) {} rTab(k); }
 $('rRunQ').addEventListener('click', () => $('rRun').click());
+// ---------- แก้ไขแบบเต็มจอ ----------
+function setFull(on) { const c = document.querySelector('.pn.cad'); if (!c) return; c.classList.toggle('cadfs', on); document.body.classList.toggle('cadfs-on', on);
+  const b = $('rFull'); b.setAttribute('aria-pressed', on); b.querySelector('span').textContent = on ? 'ออกเต็มจอ' : 'เต็มจอ'; $('rFullSh').setAttribute('d', on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
+  try { if (on && c.requestFullscreen && !document.fullscreenElement) c.requestFullscreen().catch(() => {}); else if (on && c.webkitRequestFullscreen && !document.webkitFullscreenElement) c.webkitRequestFullscreen(); else if (!on && (document.fullscreenElement || document.webkitFullscreenElement)) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+  requestAnimationFrame(() => { sizeCanvas(); fit(); }); }
+$('rFull').addEventListener('click', () => setFull(!document.querySelector('.pn.cad.cadfs')));
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && document.querySelector('.pn.cad.cadfs')) setFull(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.pn.cad.cadfs') && !document.fullscreenElement) setFull(false); });
+window.addEventListener('resize', () => { if (document.querySelector('.pn.cad.cadfs')) { sizeCanvas(); draw(); } });
 $('rLock').addEventListener('click', () => { const r = room(); r.locked = !r.locked; if (r.locked) { setTool('sel'); ghost = null; } $('rHint').textContent = r.locked ? 'ล็อกผังแล้ว: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขไม่ได้ · กดบันทึกโปรเจกต์เพื่อให้ล็อกติดไปด้วย' : 'ปลดล็อกแล้ว แก้ไขผังได้ตามปกติ';
   AF.changed(); props(); lockUI(); draw(); });
 $('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct')) { $('rHint').textContent = 'ยังไม่มีท่อลมในผัง'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r);
