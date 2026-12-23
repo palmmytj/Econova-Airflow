@@ -653,11 +653,13 @@ function dustAuto(r) { const T = dustT(r), n = Math.max(0, ...DUSTS.map(k => ((T
   for (let i = 0; i < n; i++) { const [x, z] = best[Math.floor(i * step)]; r.items.push({id: nid('ds'), t: 'dust', pos: i + 1, x: +x.toFixed(2), z: +z.toFixed(2), w: 0.6, d: 0.6, est: 1}); }
   return n; }
 // ---------- อัตราเปลี่ยนอากาศ (Air change rate) ----------
-function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, B0 = r.baseline || {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), volT = +T.volume || +T.volume_m3, volB = +B0.volume || +B0.volume_m3, volP = Math.max(1, (r.W * r.L - voids) * r.H), vol = volT || volB || volP, volSrc = volT ? `ผลตรวจวัด${T.by ? ' ' + T.by : ''}` : volB ? `ผลตรวจวัดห้องเดิม${B0.by ? ' ' + B0.by : ''}` : voids ? 'ผังห้อง (หักช่องว่าง)' : 'ผังห้อง กว้าง×ยาว×สูง', k = 1.699 / vol;
+function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, B0 = r.baseline || {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), volT = +T.volume || +T.volume_m3, volB = +B0.volume || +B0.volume_m3, volP = Math.max(1, (r.W * r.L - voids) * r.H), volU = +r.vol, vol = volU || volT || volB || volP, volSrc = volU ? (r.volSrc || 'กำหนดในโปรเจกต์') : volT ? `ผลตรวจวัด${T.by ? ' ' + T.by : ''}` : volB ? `ผลตรวจวัดห้องเดิม${B0.by ? ' ' + B0.by : ''}` : voids ? 'ผังห้อง (หักช่องว่าง)' : 'ผังห้อง กว้าง×ยาว×สูง', k = 1.699 / vol;
   const sup = r.items.filter(i => i.t === 'sup'), qM = +T.supply_cfm || (sup.some(i => +i.meas > 0) ? sup.reduce((a, i) => a + (+i.meas || 0), 0) : 0), qF = r.items.filter(i => i.t === 'fan').reduce((a, i) => a + (+i.qr || 0) * fanEff(i), 0), effOn = r.items.some(i => i.t === 'fan' && fanEff(i) !== 1);
   const P = PRESETS[effPreset(r)], tgt = (r.req && r.req.ach) || (P && P.ach) || 0;
-  return {vol, volSrc, volP, tgt, by: r.req && r.req.ach ? r.req.by : P ? P.n : '', sim: F && F.Qs ? F.Qs / CFM * k : null, simQ: F && F.Qs ? F.Qs / CFM : null, meas: +T.ach || (qM ? qM * k : null), measQ: qM, spec: qF ? qF * k : null, specQ: qF, effOn}; }
-function achUI() { const el = $('rAch'); if (!el) return; const a = achInfo(), chip = (lab, v, q, note) => v == null ? '' : `<span class="achc${a.tgt ? (v >= a.tgt ? ' ok' : ' bad') : ''}"><small>${lab}</small><b>${f1(v, 1)}</b> ACH${q ? `<small>${Math.round(q).toLocaleString('en-US')} CFM${note || ''}</small>` : ''}</span>`;
+  return {vol, volSrc, volP, volU, tgt, by: r.req && r.req.ach ? r.req.by : P ? P.n : '', sim: F && F.Qs ? F.Qs / CFM * k : null, simQ: F && F.Qs ? F.Qs / CFM : null, meas: +T.ach || (qM ? qM * k : null), measQ: qM, spec: qF ? qF * k : null, specQ: qF, effOn}; }
+function volUI() { const r = room(), a = achInfo(r, null), i = $('rVol'), t = $('rVolSrc'); if (!i) return; if (document.activeElement !== i) i.value = +r.vol > 0 ? +r.vol : ''; i.placeholder = 'อัตโนมัติ ' + Math.round(a.vol).toLocaleString('en-US');
+  if (t) t.textContent = `ขนาดห้อง · ปริมาตรคิด ACH ${Math.round(a.vol).toLocaleString('en-US')} m³ จาก${a.volSrc}`; }
+function achUI() { volUI(); const el = $('rAch'); if (!el) return; const a = achInfo(), chip = (lab, v, q, note) => v == null ? '' : `<span class="achc${a.tgt ? (v >= a.tgt ? ' ok' : ' bad') : ''}"><small>${lab}</small><b>${f1(v, 1)}</b> ACH${q ? `<small>${Math.round(q).toLocaleString('en-US')} CFM${note || ''}</small>` : ''}</span>`;
   el.innerHTML = `<b style="margin-right:4px">Air change rate</b>${chip('ผลจำลอง', a.sim, a.simQ)}${chip('วัดจริง', a.meas, a.measQ, room().test && room().test.date ? ' · ' + esc(room().test.date) : '')}${chip(a.effOn ? 'เครื่อง × ประสิทธิภาพ' : 'สเปคเครื่อง', a.spec, a.specQ)}${a.tgt ? `<span class="achc tgt"><small>เป้า${a.by ? ' ' + esc(a.by) : ''}</small><b>${a.tgt}</b> ACH</span>` : ''}<small class="note">ACH = CFM × 1.699 ÷ ปริมาตรห้อง ${Math.round(a.vol).toLocaleString('en-US')} ม³ (${esc(a.volSrc)})</small>`;
   el.hidden = a.sim == null && a.meas == null && a.spec == null; }
 function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = room(), DT = dustT(r), has = !!DT.particles, nd = r.items.filter(i => i.t === 'dust').length;
@@ -862,12 +864,12 @@ function supCfm(it) { if (!it.term && it.t === 'sup' && netOn()) { const t = ter
   if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
 const THK = {rTout: 'tout', rRhout: 'rhout', rOdoor: 'odoor', rOa: 'oa', rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEq: 'eq', rEnv: 'env', rMet: 'met', rClo: 'clo', rRh: 'rh'};
 const r2 = v => Math.round(+v * 100) / 100;
-function syncRoom() { const r = room(); $('rUseNet').checked = r.useNet !== false; $('rPreset').value = r.preset || ''; $('rLeak').value = r.th.leak || ''; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
+function syncRoom() { const r = room(); $('rUseNet').checked = r.useNet !== false; $('rPreset').value = r.preset || ''; $('rLeak').value = r.th.leak || ''; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; volUI(); for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
 $('rPreset').addEventListener('change', e => { const r = room(), k = e.target.value; r.preset = k; const P = PRESETS[k];
   if (P) { const o = presetApply(r, P); $('rHint').textContent = `ตั้งค่าตาม "${P.n}" แล้ว: ${r.th.people} คน · ไฟ ${P.light} W/m² · อุปกรณ์ ${P.eq} W/m² · ห้อง ${r.th.tset} °C · ลมจ่าย ${r.th.ts} °C · OA ${r.th.oa} CFM (${o.oaWhy}) · ความชื้น ${r.th.rh}% · ACH ขั้นต่ำ ${o.ach} (${P.std})`; }
   syncRoom(); save(); });
 for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
-for (const k of ['W', 'L', 'H']) $('r' + k).addEventListener('input', e => { const v = +e.target.value; if (v > 0.5 && v < 200) { room()[k] = v; save(); draw(); } });
+for (const k of ['W', 'L', 'H']) $('r' + k).addEventListener('input', e => { const v = +e.target.value; if (v > 0.5 && v < 200) { room()[k] = v; save(); draw(); volUI(); } });
 $('rDuctDone').addEventListener('click', ductDone);
 $('rDuctCol').addEventListener('change', e => { e.target.dataset.v = e.target.value; const r = room(); if (r.pdf) r.pdf.dcol = e.target.value; if (!e.target.value && detected) detected.dcol = null; detectFromPdf(); });
 $('rDuctUndo').addEventListener('click', () => { if (ductPts && ductPts.length) { ductPts.pop(); ductBar(); draw(); } });
@@ -2482,6 +2484,7 @@ async function fixPass() {
   btn.disabled = false; $('rAuto').disabled = false;
 }
 $('rFix').addEventListener('click', fixPass);
+$('rVol').addEventListener('change', e => { const r = room(), v = +e.target.value; if (v > 0) { r.vol = Math.round(v * 10) / 10; r.volSrc = 'กำหนดในโปรเจกต์'; } else { delete r.vol; delete r.volSrc; } save(); achUI(); });
 $('rUseNet').addEventListener('change', e => { room().useNet = e.target.checked; save(); $('rMsg2').textContent = e.target.checked ? (netOn() ? 'จำลองด้วยลมที่คำนวณจากท่อ พัดลม และแดมเปอร์ กด "จำลอง 3D" ใหม่' : 'ยังใช้ลมตามแบบ เพราะท่อยังต่อไม่ครบทุกหัว') : 'จำลองด้วยลมตามแบบของแต่ละหัว กด "จำลอง 3D" ใหม่'; $('rMsg2').className = 'note'; });
 $('bCmp') && $('bCmp').addEventListener('click', () => { const t = document.querySelector('[data-rtab=sim]'); if (t) t.click(); cmpOpen(); setTimeout(() => $('rCmpBox').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}), 50); });
 $('rCmp').addEventListener('click', () => { if (!$('rCmpBox').hidden) { $('rCmpBox').hidden = true; return; } cmpOpen(); });
