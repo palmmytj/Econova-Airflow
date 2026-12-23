@@ -2278,11 +2278,11 @@ function fixDiff(js0, r) { const a = JSON.parse(js0), A = new Map(a.items.map(i 
   return {rows: [...g.values()], n: raw.length, marks}; }
 // ---------- คำแนะนำจากผลวัดจริงหน้างาน (เช่น รายงานทดสอบคลีนรูม) ----------
 function measAdvice(r, F) { const T = r.test; if (!T || !T.particles) return '';
-  const sup = r.items.filter(i => i.t === 'sup'), mq = i => +i.meas > 0 ? +i.meas : +i.cfm || 0, Q = +T.supply_cfm || sup.reduce((a, i) => a + mq(i), 0), vol = (+T.volume || +T.volume_m3) || r.W * r.L * r.H;
+  const sup0 = r.items.filter(i => i.t === 'sup'), sup = sup0.some(i => +i.meas > 0) ? sup0.filter(i => +i.meas > 0) : sup0, mq = i => +i.meas > 0 ? +i.meas : +i.cfm || 0, Q = +T.supply_cfm || sup.reduce((a, i) => a + mq(i), 0), vol = (+T.volume || +T.volume_m3) || r.W * r.L * r.H;
   const lim5 = +((T.limits || {})['0.5']) || ISO7['0.5'], cls = lim5 <= 35200 ? 6 : lim5 <= 352000 ? 7 : 8, RQ = r.req || {}, achT = RQ.ach || (cls === 6 ? 90 : cls === 7 ? 40 : 20), achM = +T.ach || Q * 1.699 / vol, li = [];
   const ms = sup.filter(i => +i.meas > 0).map(i => +i.meas).sort((a, b) => a - b), med = ms[ms.length >> 1] || 0, low = sup.filter(i => +i.meas > 0 && +i.meas < med * 0.7);
-  const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0), qF = fans.reduce((a, i) => a + +i.qr * fanEff(i), 0);
-  if (qF) li.push(`<b>เครื่องส่งลมตามสเปค</b> ${fans.map(i => `${esc(i.name || '')} ${(+i.qr).toLocaleString('en-US')} CFM${fanEff(i) !== 1 ? ` × ${Math.round(fanEff(i) * 100)}%` : ''}`).join(' + ')} = ${Math.round(qF).toLocaleString('en-US')} CFM (${f1(qF * 1.699 / vol, 1)} ACH${achT ? `, เป้า ${achT} ACH` : ''}) แต่วัดที่หน้า HEPA ได้รวม ${Math.round(Q).toLocaleString('en-US')} CFM = ${Math.round(Q / qF * 100)}% ของสเปค — ลมหายไประหว่างทางราว ${Math.round(qF - Q).toLocaleString('en-US')} CFM ควรตรวจลมที่ปากเครื่อง, ไส้กรอง G4/F8 ตัน, damper และรอยรั่วท่อ${fans.some(i => i.spec && /9[7-9]%/.test(JSON.stringify(i.spec))) ? ' · มอเตอร์ใช้แรงเกือบเต็มแล้ว ถ้าต้องเพิ่มลมต้องเปลี่ยนมอเตอร์/พัดลม' : ''}`);
+  const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0), qF = fans.reduce((a, i) => a + +i.qr, 0);
+  if (qF) li.push(`<b>เครื่องส่งลมตามสเปค</b> ${fans.map(i => `${esc(i.name || '')} ${(+i.qr).toLocaleString('en-US')} CFM`).join(' + ')} = ${Math.round(qF).toLocaleString('en-US')} CFM (${f1(qF * 1.699 / vol, 1)} ACH${achT ? `, เป้า ${achT} ACH` : ''}) แต่วัดที่หน้า HEPA ได้รวม ${Math.round(Q).toLocaleString('en-US')} CFM = ${Math.round(Q / qF * 100)}% ของสเปค — ลมหายไประหว่างทางราว ${Math.round(qF - Q).toLocaleString('en-US')} CFM ควรตรวจลมที่ปากเครื่อง, ไส้กรอง G4/F8 ตัน, damper และรอยรั่วท่อ${fans.some(i => i.spec && /9[7-9]%/.test(JSON.stringify(i.spec))) ? ' · มอเตอร์ใช้แรงเกือบเต็มแล้ว ถ้าต้องเพิ่มลมต้องเปลี่ยนมอเตอร์/พัดลม' : ''}`);
   if (achM < achT) { const need = achT * vol / 1.699, hepa = sup.filter(i => TYPES[kindOf(i)].down), area = hepa.length ? hepa.reduce((a, i) => a + i.w * i.d, 0) / hepa.length : 0.72, vmax = 0.45 * area / 0.000472;
     const per = need / Math.max(1, sup.length), addN = Math.ceil(Math.max(0, need - sup.length * vmax) / vmax);
     li.push(`<b>อัตราเปลี่ยนอากาศ</b> วัดได้ ${f1(achM, 1)} ACH (ลมจ่ายรวม ${Math.round(Q).toLocaleString('en-US')} CFM) แต่ ${RQ.ach ? `${esc(RQ.by || '')} กำหนด` : `ISO Class ${cls} ควรได้ราว`} ${achT} ACH = ${Math.round(need).toLocaleString('en-US')} CFM ต้องเพิ่มอีก ${Math.round(need - Q).toLocaleString('en-US')} CFM — ${per <= vmax ? `เร่งลมหัว HEPA เดิม ${sup.length} หัวเป็นเฉลี่ยหัวละ ${Math.round(per)} CFM (ความเร็วหน้า HEPA ไม่เกิน 0.45 m/s)` : `หัวเดิมเร่งได้ไม่เกินหัวละ ~${Math.round(vmax)} CFM จึงต้องติด HEPA เพิ่มราว ${addN} หัว`} และเครื่องส่งลม/AHU ต้องจ่ายได้ ${Math.round(need).toLocaleString('en-US')} CFM`); }
@@ -2302,6 +2302,18 @@ function measAdvice(r, F) { const T = r.test; if (!T || !T.particles) return '';
   else if (!r.items.some(i => i.t === 'dust')) li.push('ยังไม่ได้วางจุดวัดฝุ่นบนผัง กดปุ่ม "จุดวัดฝุ่น" ใต้ภาพ 3D แล้วกดแก้ให้ผ่านเกณฑ์อีกครั้ง จะได้คำแนะนำรายจุด');
   if (!li.length) return '';
   return `<h4 style="margin:14px 0 6px">จากผลวัดจริงหน้างาน (${esc(T.by || '')} ${esc(T.report || '')} ${esc(T.date || '')})</h4><ul>${li.map(x => `<li>${x}</li>`).join('')}</ul>`; }
+// วางหัวจ่ายเพิ่มในจุดที่ลมไปไม่ถึง: ห่างหัวเดิม, อากาศค้างนาน, ฝุ่นวัดได้สูง
+function addSups(r, n, F, proto, cfm) { const added = [], sup = () => r.items.filter(i => i.t === 'sup'), g = 0.5, cl = Math.max(0.9, Math.max(proto.w, proto.d) / 2 + 0.6);
+  const blocked = (x, z) => x < cl || z < cl || x > r.W - cl || z > r.L - cl || r.items.some(o => (o.t === 'void' || o.t === 'col' || (o.t === 'obs' && +o.h > r.H - 0.3)) && Math.abs(x - o.x) < o.w / 2 + cl && Math.abs(z - o.z) < o.d / 2 + cl) || r.items.some(w => w.t === 'wall' && segDist({x, z}, w).d < cl);
+  const dust = r.items.filter(i => i.t === 'dust').map(i => ({x: i.x, z: i.z, k: dustInfo(i, r, '0.5').k || 0}));
+  let ageMax = 1; const ageAt = (x, z) => { try { return F && F.age ? F.age(x, 1.1, z) || 0 : 0; } catch (e) { return 0; } };
+  const cand = []; for (let z = cl; z <= r.L - cl; z += g) for (let x = cl; x <= r.W - cl; x += g) if (!blocked(x, z)) { const a = ageAt(x, z); ageMax = Math.max(ageMax, a); cand.push({x, z, a}); }
+  for (let k = 0; k < n; k++) { const S = sup(); let best = null, bs = -1;
+    for (const c of cand) { const d = Math.min(...S.map(i => Math.hypot(i.x - c.x, i.z - c.z))); if (d < 1.6) continue;
+      const dz = dust.reduce((a, p) => a + Math.log10(1 + p.k) / (1 + Math.hypot(p.x - c.x, p.z - c.z) ** 2 / 4), 0), sc = Math.min(d, 6) / 6 + 0.8 * c.a / ageMax + 0.6 * dz;
+      if (sc > bs) { bs = sc; best = c; } }
+    if (!best) break; const it = JSON.parse(JSON.stringify(proto)); Object.assign(it, {id: nid('s'), x: snap(best.x), z: snap(best.z), cfm, meas: '', term: '', name: 'ใหม่-' + (k + 1), ts: ''}); r.items.push(it); added.push(it); }
+  return added; }
 // ---------- แก้ให้ผ่านเกณฑ์ (ปรับค่าตั้งอัตโนมัติจนผ่านมาตรฐานของชนิดห้อง) ----------
 async function fixPass() {
   const r = room(), RHO = 1.2, CP = 1005, tset = +r.th.tset || 25, btn = $('rFix'), P = PRESETS[effPreset(r)], log = [];
@@ -2314,7 +2326,7 @@ async function fixPass() {
   try {
     st('แก้ให้ผ่านเกณฑ์: ตรวจสภาพปัจจุบัน…');
     let F = await doRun(true); const before = stdChecks(F).rows, b0 = {tocc: F.met.tocc, pmv: F.cmf.pmv, cfm: F.Qs / CFM, ts: +r.th.ts};
-    let needAdd = 0, best = {n: before.filter(o => !o.ok).length, js: snapNow()}, drStep = 0, swirl = false, relaid = false, lastN = best.n, stall = 0;
+    let needAdd = 0, addCnt = 0, best = {n: before.filter(o => !o.ok).length, js: snapNow()}, drStep = 0, swirl = false, relaid = false, lastN = best.n, stall = 0;
     const trimSides = () => { let n = 0; for (const i of sups()) { const T = TYPES[kindOf(i)]; if (!T.blow || T.mount !== 'ceil') continue;
       const cur = i.blow || 'xXzZ', gaps = ['x', 'X', 'z', 'Z'].map(d => [d, wallGap(i, d, r)]);
       let keep = gaps.filter(([d, g]) => cur.includes(d) && g >= 0.6).map(([d]) => d);
@@ -2338,6 +2350,8 @@ async function fixPass() {
         if (cold && a.ts !== '' && +a.ts > 0) { a.ts = ''; acts.push('ให้แอร์ทำงานตามเทอร์โมสตัท (ยกเลิกอุณหภูมิลมออกที่กรอกไว้)'); }
         if ((fail('dr') || fail('adpi') || fail('grad')) && T.mount === 'wall' && acTilt(a) > 10) { a.tilt = 10; acts.push(`ปรับบานสวิงแอร์ ${f1(+a.btu / 1000, 0)}k ให้ลมออกเกือบแนวนอน (ลมเย็นไม่พุ่งใส่คนโดยตรง)`); }
         else if (fail('dr') && !warm) { const cur = acCfm(a), lo = Math.round(acAutoCfm(a) * 0.6); if (cur > lo) { a.cfm = Math.max(lo, Math.round(cur * 0.85 / 5) * 5); acts.push(`ลดความแรงพัดลมแอร์ ${f1(+a.btu / 1000, 0)}k เป็น ${a.cfm} CFM เพื่อลดลมโกรก`); } } }
+      if (fail('down')) { let q = 0; for (const i of sups()) if (TYPES[kindOf(i)].mount === 'ceil' && !TYPES[kindOf(i)].down) { i.kind = 'hepa'; q++; }
+        if (q) acts.push(`เปลี่ยนหัวจ่ายฝ้า ${q} หัวเป็นแบบ HEPA ลงตรง (คลีนรูมต้องใช้ HEPA ที่ฝ้าเหนือพื้นที่ทำงาน)`); }
       // 3) หัวจ่าย: ปริมาณลมและอุณหภูมิลมจ่ายจากสมดุลพลังงาน
       const fs = free();
       if (fs.length) {
@@ -2349,7 +2363,11 @@ async function fixPass() {
         if (Math.abs(k - 1) > 0.05 && !(cold && k > 1 && !fail('ach')) && !(warm && k < 1 && !fail('ach'))) { fs.forEach(i => { i.cfm = Math.max(20, Math.round(i.cfm * k / 5) * 5); });
           acts.push(`${k < 1 ? 'ลด' : 'เพิ่ม'}ลมจ่ายหัวที่กรอกเอง ×${f1(k, 2)} (รวม ${f1((fixedQ + curFree) / CFM, 0)} → ${f1(fixedQ / CFM + fs.reduce((a, i) => a + +i.cfm, 0), 0)} CFM)`); }
         // คลีนรูม: หัวจ่ายแต่ละหัวเร่งได้ไม่เกินความเร็วหน้า ~0.5 m/s ส่วนที่เกินต้องเพิ่มจำนวนหัว
+        if (clean && it === 1) { const ms = fs.map(i => +i.cfm).sort((a, b) => a - b), med = ms[ms.length >> 1] || 0, lo = fs.filter(i => +i.cfm < med * 0.7);
+          if (lo.length) { lo.forEach(i => { i.cfm = Math.round(med / 5) * 5; }); acts.push(`ปรับ damper/เปลี่ยนฟิลเตอร์ HEPA ที่ลมต่ำ ${lo.length} หัว (${lo.slice(0, 8).map(i => i.name || i.id).join(', ')}${lo.length > 8 ? '…' : ''}) ให้ได้ลมเท่าหัวทั่วไป ~${Math.round(med)} CFM`); } }
         if (clean) { let ex = 0, nc = 0, capSum = 0; for (const i of fs) { const cap = Math.max(+i.meas || 0, Math.round(0.5 * i.w * i.d / 0.000472 / 5) * 5); capSum += cap; if (+i.cfm > cap) { ex += +i.cfm - cap; i.cfm = cap; nc++; } }
+          if (nc && addCnt < 80) { const avgCap = capSum / fs.length, addN = Math.min(80 - addCnt, Math.ceil(ex / Math.max(1, avgCap))), proto = fs.slice().sort((a, b) => b.w * b.d - a.w * a.d)[0], cfmN = Math.round(Math.max(+proto.meas || 0, 0.5 * proto.w * proto.d / 0.000472) / 5) * 5;
+            const ad = addSups(r, addN, F, proto, cfmN); addCnt += ad.length; if (ad.length) acts.push(`ติดหัวจ่าย/HEPA เพิ่ม ${ad.length} หัว (${esc(proto.size || '')} หัวละ ${cfmN} CFM) ในจุดที่ลมไปไม่ถึง อากาศค้าง และฝุ่นสูง เพราะหัวเดิมเร่งลมได้ไม่เกินความเร็วหน้าหัว ~0.5 m/s`); if (ad.length >= addN) nc = 0; }
           if (nc) { const addN = Math.ceil(ex / Math.max(1, capSum / fs.length)); needAdd = Math.max(needAdd, addN); acts.push(`หัวจ่าย ${nc} หัวเร่งลมได้ไม่เกินความเร็วหน้าหัว ~0.5 m/s (ตั้งไว้ที่ค่าสูงสุดแล้ว) ลมที่ยังขาด ${f1(ex, 0)} CFM ต้องติดหัวจ่าย/HEPA เพิ่มราว ${addN} หัว`); } }
         const Qn = fixedQ + fs.reduce((a, i) => a + +i.cfm, 0) * CFM, ts0 = +r.th.ts || 14;
         let ts = Math.abs(k - 1) > 0.05 ? tset - loadS / (RHO * CP * Qn) - 0.3 + pmvT * 0.5 : ts0 + 0.85 * eT;
