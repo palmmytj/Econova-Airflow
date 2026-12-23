@@ -670,7 +670,7 @@ function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = roo
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
-const LOCK_OK = new Set(['rCmp', 'rCmpPdf', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+const LOCK_OK = new Set(['rAgent', 'agQB', 'agAll', 'agX', 'agRe', 'rCmp', 'rCmpPdf', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
 function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
   const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
   if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
@@ -859,7 +859,8 @@ $('rApplyScale').addEventListener('click', () => {
 
 // ---------- ช่องกรอกค่า ----------
 const terms = () => (AF.S.items || []).filter(x => x.kind === 'term');
-const netOn = () => { const r = room(); return r.useNet !== false && AF.S.treeSrc === 'room' && AF.S.fan && AF.S.fan.mode === 'curve' && !!AF.R; };
+let agNoNet = false;
+const netOn = () => { if (agNoNet) return false; const r = room(); return r.useNet !== false && AF.S.treeSrc === 'room' && AF.S.fan && AF.S.fan.mode === 'curve' && !!AF.R; };
 function supCfm(it) { if (!it.term && it.t === 'sup' && netOn()) { const t = terms().find(x => x.sid === it.id); if (t) return AF.R.q[t.id] || 0; }
   if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
 const THK = {rTout: 'tout', rRhout: 'rhout', rOdoor: 'odoor', rOa: 'oa', rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEq: 'eq', rEnv: 'env', rMet: 'met', rClo: 'clo', rRh: 'rh'};
@@ -2576,7 +2577,136 @@ $('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; 
 
 // เริ่มต้น
 AF.syncTree = syncTree;
-AF.onLoad = () => { queueMicrotask(lockUI); queueMicrotask(dustUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
+// ===== ผู้ช่วยวิเคราะห์ (Agent หลัก + Subagent 4 ด้าน) — ทำงานในเครื่อง ไม่ใช้ API =====
+let agLast = null;
+const agSev = {3: ['วิกฤต', 'a3'], 2: ['ควรแก้', 'a2'], 1: ['ข้อสังเกต', 'a1'], 0: ['ผ่าน', 'a0']};
+function agCtx(r, F, nm) { const pk = effPreset(r), P = PRESETS[pk] || null, clean = !!(P && /14644/.test(P.std)), S = r.simSum || null, a = achInfo(r, F || null), RQ = r.req || {};
+  const fans = r.items.filter(i => i.t === 'fan'), sups = r.items.filter(i => i.t === 'sup'), down = sups.filter(i => TYPES[kindOf(i)].down && !TYPES[kindOf(i)].ffu);
+  const iso = (String(pk).match(/iso(\d)/) || [])[1]; return {r, F, nm, P, pk, clean, S, a, RQ, fans, sups, down, rets: r.items.filter(i => i.t === 'ret'), isoT: iso ? +iso : clean ? 7 : null, cur: r === room()}; }
+const agF = (sev, title, why, fix, act) => ({sev, title, why, fix, act});
+const agN = v => Math.round(v).toLocaleString('en-US');
+// Subagent 1 — การกระจายลม / ACH
+function agAir(c) { const {r, S, a, fans} = c, out = [];
+  if (!S) out.push(agF(2, 'ยังไม่มีผลจำลองของโปรเจกต์นี้', 'ผู้ช่วยต้องใช้ผลจำลองเพื่อดูอุณหภูมิ ลมโกรก และ ACH ที่เกิดขึ้นจริงในห้อง', 'กด "จำลอง 3D" แล้ววิเคราะห์อีกครั้ง', c.cur ? {label: 'จำลอง 3D ตอนนี้', desc: 'รันการจำลอง 3D ของโปรเจกต์นี้', sim: 1} : null));
+  const ach = S && S.ach != null ? S.ach : a.sim ?? a.spec, tgt = a.tgt;
+  if (ach != null && tgt) { const ref = c.RQ.achBy ? 'ค่าอ้างอิง' : 'เป้า', need = tgt * a.vol / 1.699, have = ach * a.vol / 1.699;
+    if (ach < tgt) { const effs = fans.map(f => Math.round(fanEff(f) * 100)), k = need / Math.max(1, have), effNew = fans.map(f => Math.min(150, Math.round(fanEff(f) * 100 * k / 5) * 5)), capd = effNew.some((e, i) => e < Math.round(fanEff(fans[i]) * 100 * k)), short = capd ? need - fans.reduce((s, f, i) => s + have * (fanEff(f) * 100 > 0 ? effNew[i] / (fanEff(f) * 100) : 1) / fans.length, 0) : 0;
+      const why = [`ห้องปริมาตร ${agN(a.vol)} ม³ ต้องการลม ${agN(need)} CFM แต่ได้ ${agN(have)} CFM (ขาด ${agN(need - have)} CFM)`];
+      if (fans.length) why.push(`พัดลมตั้งทำงานที่ ${effs.join(' / ')}%`); const dirty = fans.filter(f => (f.filt || {}).st === 'dirty'); if (dirty.length) why.push('ไส้กรองในเครื่องอยู่ในสภาพตัน ลมตก');
+      const capMax = fans.reduce((s, f) => s + (+f.qr || 0), 0) * 2; if (capMax && need > capMax) why.push(`แม้เร่งพัดลมถึง 200% ก็ได้ราว ${agN(capMax)} CFM ไม่พอ ต้องเพิ่มแหล่งลม (FFU/เครื่องหมุนเวียน)`);
+      out.push(agF(ach < tgt * 0.8 ? 3 : 2, `อัตราเปลี่ยนอากาศ ${f1(ach, 1)} ACH ต่ำกว่า${ref} ${tgt} ACH`, why.join(' · '),
+        fans.length ? `เพิ่มลมราว ${Math.round((k - 1) * 100)}%: ตั้งพัดลมเป็น ${effNew.join(' / ')}%${effNew.some(e => e > 100) ? ' (เกิน 100% ต้องเพิ่มรอบ/มอเตอร์ กำลังมอเตอร์เพิ่มราว ×' + f1(Math.max(...effNew) ** 3 / 1e6, 1) + ')' : ''} ${capd ? ` · จำกัดไว้ที่ 150% เพื่อความปลอดภัยของมอเตอร์ ยังขาดราว ${agN(Math.max(0, short))} CFM ต้องเพิ่มแหล่งลม เช่น FFU/เครื่องกรองหมุนเวียน` : ''} หรือกด "แก้ให้ผ่านเกณฑ์" ให้ระบบเพิ่ม/ปรับหัวจ่าย` : 'เพิ่มหัวจ่าย หรือกด "แก้ให้ผ่านเกณฑ์"',
+        fans.length ? {label: `ตั้งพัดลมเป็น ${effNew.join(' / ')}%`, desc: `เปลี่ยนประสิทธิภาพพัดลม ${fans.map((f, i) => `${f.name || 'เครื่อง'} ${effs[i]}% → ${effNew[i]}%`).join(', ')}`, run: () => fans.forEach((f, i) => { f.eff = effNew[i]; })} : (c.cur ? {label: 'แก้ให้ผ่านเกณฑ์อัตโนมัติ', desc: 'ให้ระบบปรับ/เพิ่มหัวจ่ายเอง', click: 'rFix'} : null))); }
+    else out.push(agF(0, `อัตราเปลี่ยนอากาศ ${f1(ach, 1)} ACH ถึง${ref} ${tgt} ACH`, '', '')); }
+  const hot = c.down.map(it => { const A = (+it.w || 0.6) * (+it.d || 0.6), v = supCfm(it) * CFM / A; return {it, v}; }).filter(o => o.v > 0.6).sort((x, y) => y.v - x.v);
+  if (hot.length) { const net = c.cur && !agNoNet && netOn();
+    out.push(agF(hot[0].v > 1 ? 2 : 1, `หัว HEPA ลมเกินพิกัดหน้าแผ่น ${hot.length} หัว`, `สูงสุด ${hot.slice(0, 4).map(o => `${esc(o.it.name || 'หัว')} ${f1(o.v, 2)} m/s`).join(', ')} · ค่าที่เหมาะ ~0.45 m/s ลมแรงเกินทำให้แผ่นกรองเสื่อมเร็วและเกิดลมโกรก`,
+      net ? 'หรี่แดมเปอร์หัวที่ลมเกินให้เหลือราว 0.45 m/s แล้วจำลองซ้ำ (ลมส่วนเกินจะไปหัวอื่น)' : 'ปรับแดมเปอร์หน้างาน (TAB) ให้แต่ละหัวไม่เกิน ~0.45 m/s',
+      net ? {label: `หรี่แดมเปอร์ ${hot.length} หัว`, desc: hot.map(o => `${o.it.name || 'หัว'} ${Math.round(+o.it.dmp || 100)}% → ${Math.max(10, Math.round((+o.it.dmp || 100) * 0.45 / o.v))}%`).join(', '), run: () => hot.forEach(o => { o.it.dmp = Math.max(10, Math.round((+o.it.dmp || 100) * 0.45 / o.v)); })} : null)); }
+  const loud = c.sups.filter(it => !TYPES[kindOf(it)].down && supInfo(it).warn).map(it => ({it, z: suggestSize(it)})).filter(o => o.z && o.z !== o.it.size);
+  if (loud.length) out.push(agF(1, `หน้ากากลมเร็วเกิน (เสียงดัง) ${loud.length} หัว`, loud.slice(0, 4).map(o => `${esc(o.it.name || 'หัว')} ${f1(supInfo(o.it).v0, 1)} m/s`).join(', '), 'เปลี่ยนเป็นขนาดที่แนะนำ',
+    {label: `เปลี่ยนขนาด ${loud.length} หัว`, desc: loud.map(o => `${o.it.name || 'หัว'} ${o.it.size || '-'} → ${o.z}`).join(', '), run: () => loud.forEach(o => { const p = parseSize(o.z); Object.assign(o.it, {size: o.z, w: p.w, d: p.d, hg: p.d, round: p.round ? 1 : 0}); })}));
+  const q = c.down.map(it => supCfm(it)).filter(v => v > 0).sort((x, y) => x - y);
+  if (q.length >= 6) { const med = q[q.length >> 1], low = c.down.filter(it => supCfm(it) < med * 0.5);
+    if (low.length) { const net = c.cur && !agNoNet && netOn();
+      out.push(agF(2, `ลมกระจายไม่สม่ำเสมอ: ${low.length} หัวได้ลมต่ำกว่าครึ่งของค่ากลาง`, `ค่ากลาง ${agN(med)} CFM/หัว · หัวที่ต่ำ: ${low.slice(0, 5).map(it => `${esc(it.name || 'หัว')} ${agN(supCfm(it))}`).join(', ')}${low.length > 5 ? ' …' : ''} · มักเกิดจากหัวอยู่ปลายสาย/แดมเปอร์ปิด/ท่อแคบ`,
+        net ? 'เปิดแดมเปอร์หัวที่ลมน้อยให้สุด แล้วจำลองซ้ำ' : 'ตรวจแดมเปอร์และท่อแยกของหัวเหล่านี้หน้างาน',
+        net ? {label: `เปิดแดมเปอร์ ${low.length} หัวเป็น 100%`, desc: low.map(it => `${it.name || 'หัว'} ${Math.round(+it.dmp || 100)}% → 100%`).join(', '), run: () => low.forEach(it => { it.dmp = 100; })} : null)); } }
+  if (c.sups.length) { const qS = (S && S.Qs) || c.sups.reduce((s, i) => s + supCfm(i), 0), per = c.rets.length ? qS / c.rets.length : Infinity;
+    if (!c.rets.length) out.push(agF(2, 'ไม่มีช่องลมกลับในห้อง', 'ลมจ่ายต้องมีทางกลับ ไม่เช่นนั้นการไหลและแรงดันห้องผิดจากจริง', 'วางช่องลมกลับ (คลีนรูมควรอยู่ผนังระดับต่ำ)'));
+    else if (per > 3000) out.push(agF(1, `ช่องลมกลับน้อย (${c.rets.length} จุด ~${agN(per)} CFM/จุด)`, 'ลมกลับไหลรวมเป็นทางเดียว เกิดโซนลมนิ่งด้านตรงข้าม', 'เพิ่มช่องลมกลับให้กระจายรอบห้อง ไม่เกินราว 2,000–2,500 CFM/จุด')); }
+  if (S) { if (S.dr > 25) out.push(agF(2, `พื้นที่ลมโกรก ${S.dr}% ของโซนคน`, 'ลมความเร็วสูง/ลมเย็นตกลงตรงคน', 'ลดลมหัวที่แรงเกิน (ดูข้อหัว HEPA) หรือเพิ่มอุณหภูมิลมจ่าย'));
+    if (S.still > 15) out.push(agF(1, `โซนลมนิ่ง ${S.still}%`, 'มีมุมที่ลมไม่ถึง ฝุ่น/ความร้อนสะสม', 'ย้าย/เพิ่มหัวจ่ายหรือช่องลมกลับใกล้มุมนั้น'));
+    if (S.age > 5) out.push(agF(1, `อายุอากาศเฉลี่ย ${f1(S.age, 1)} นาที`, 'อากาศสดใช้เวลานานกว่าจะถึงคน', 'เพิ่มลมหรือย้ายช่องลมกลับให้ไกลจากหัวจ่าย'));
+    if (c.P && c.P.adpi && S.adpi < 80) out.push(agF(1, `ADPI ${S.adpi}% (ควร ≥ 80%)`, 'ความเร็วลม/อุณหภูมิโซนคนไม่สม่ำเสมอ', 'ปรับสมดุลลมหัวจ่าย')); }
+  return out; }
+// Subagent 2 — อุณหภูมิ / ความชื้น / ภาระความเย็น
+function agThermal(c) { const {r, S, F, P, RQ} = c, out = [], th = r.th || {}, tr = RQ.t || (P && P.tr) || [23, 26], ts = +th.ts || 14;
+  if (S && S.tocc != null) { const t = S.tocc, mid = (tr[0] + tr[1]) / 2;
+    if (t > tr[1] || t < tr[0]) { const up = t < tr[0], d = Math.min(3, Math.ceil(Math.abs(t - mid) * 2) / 2), tsN = Math.max(12.5, Math.min(22, ts + (up ? d : -d)));
+      out.push(agF(Math.abs(t - mid) > 2 ? 3 : 2, `อุณหภูมิโซนคน ${f1(t, 1)} °C นอกช่วง ${tr[0]}–${tr[1]} °C`, `ลมจ่าย ${f1(ts, 1)} °C${F && F.met ? ` · ความร้อนในห้อง ${agN(F.met.load)} W เทียบความสามารถทำความเย็น ${agN(F.met.cap)} W` : ''}`, `${up ? 'เพิ่ม' : 'ลด'}อุณหภูมิลมจ่ายเป็น ${f1(tsN, 1)} °C แล้วจำลองซ้ำ`,
+        {label: `ตั้งลมจ่าย ${f1(tsN, 1)} °C`, desc: `อุณหภูมิลมจ่าย ${f1(ts, 1)} → ${f1(tsN, 1)} °C`, run: () => { r.th.ts = tsN; r.items.forEach(i => { if (i.t === 'sup') i.ts = ''; }); }})); }
+    else out.push(agF(0, `อุณหภูมิโซนคน ${f1(t, 1)} °C อยู่ในช่วง ${tr[0]}–${tr[1]} °C`, '', ''));
+    if (S.tmax - S.tmin > 4) out.push(agF(1, `อุณหภูมิในโซนคนต่างกัน ${f1(S.tmin, 1)}–${f1(S.tmax, 1)} °C`, 'บางจุดได้ลมเย็นมาก บางจุดลมไม่ถึง', 'ปรับสมดุลลมและตำแหน่งหัวจ่าย')); }
+  if (S && S.pmv != null) { if (Math.abs(S.pmv) > 0.5) out.push(agF(2, `PMV ${f1(S.pmv, 2)} (ควรอยู่ −0.5 ถึง +0.5)`, S.pmv < 0 ? 'คนรู้สึกเย็นเกิน: ลมเย็น/ลมแรง/ชุดบาง' : 'คนรู้สึกร้อน: ลมไม่พอหรือภาระความร้อนสูง', S.pmv < 0 ? 'เพิ่มอุณหภูมิห้อง/ลมจ่าย หรือลดความเร็วลมที่โซนคน' : 'ลดอุณหภูมิลมจ่ายหรือเพิ่มลม'));
+    else out.push(agF(0, `ความสบาย PMV ${f1(S.pmv, 2)} / PPD ${S.ppd}%`, '', '')); }
+  if (F && F.met && F.met.load > F.met.cap) { const m = F.met, dT = Math.max(2, (+th.tset || 25) - ts), qAdd = (m.load - m.cap) / (1.2 * 1005 * dT) / CFM;
+    out.push(agF(2, `ภาระความร้อน ${agN(m.load)} W มากกว่าที่ลมจ่ายทำความเย็นได้ ${agN(m.cap)} W`, `ขาด ${agN(m.load - m.cap)} W ห้องจะอุ่นกว่าที่ตั้งไว้`, `เพิ่มลมราว ${agN(qAdd)} CFM หรือลดอุณหภูมิลมจ่าย (ตรวจคอยล์/น้ำเย็นของ AHU รองรับด้วย)`)); }
+  if (S && S.grad > 3) out.push(agF(2, `อุณหภูมิศีรษะ–พื้นต่างกัน ${f1(S.grad, 1)} °C`, 'ลมร้อนลอยค้างด้านบน (ASHRAE 55 ≤ 3 °C)', 'เพิ่มลมกลับ/ลมดูดด้านบน หรือจ่ายลมลงให้ถึงพื้น'));
+  if (S && S.rh != null) { const rr = RQ.rh || (P && P.rhr); if (rr && (S.rh > rr[1] + 10 || S.rh < rr[0] - 10)) out.push(agF(1, `ความชื้นที่คำนวณได้ ~${S.rh}% (เกณฑ์ ${rr[0]}–${rr[1]}%)`, 'ค่าประมาณจากสมมติฐานลมจ่าย ยังไม่ใช่ค่าวัด', 'ยืนยันด้วยค่าวัดจริง ถ้าสูงจริงให้ลดอุณหภูมิคอยล์/เพิ่ม reheat')); }
+  if (!+th.people && c.P && c.P.ap) out.push(agF(1, 'ยังไม่ได้ใส่จำนวนคน', 'ภาระความร้อนจะต่ำกว่าจริง', 'ใส่จำนวนคนในส่วนภาระความร้อน'));
+  return out; }
+// Subagent 3 — ฝุ่น / ISO 14644 / แรงดันห้อง
+function agDust(c) { const {r, RQ, isoT} = c, out = [], T = r.test || {};
+  if (!c.clean && !T.particles) { out.push(agF(0, 'ห้องนี้ไม่ใช่คลีนรูม ไม่ต้องตรวจคลาสฝุ่น', '', '')); return out; }
+  const ps = projSum(r, c.nm), lim = ISO7;
+  for (const k of ['0.5', '1.0', '5.0']) { const x = ps.iso[k]; if (!x) continue; const L = isoT ? ISO_T[isoT][3 + DUSTS.indexOf(k)] : lim[k], fac = L ? x.mx / L : 0;
+    if (isoT && x.cls > isoT) { out.push(agF(3, `ฝุ่น ≥${k} µm ${x.est ? 'ประเมินได้' : 'วัดได้'} ${isoTxt(x.cls)} (เป้า ISO ${isoT})`, `ค่าสูงสุด ${agN(x.mx)} /ม³ เกินเกณฑ์ ${f1(fac, 1)} เท่า · ${x.nf}/${x.n} จุดเกิน${fac > 5 ? ' · เกินมากขนาดนี้ส่วนใหญ่มาจากแหล่งฝุ่นในห้อง (HEPA รั่ว แรงดันห้องต่ำ คน/เครื่องจักร) มากกว่าปริมาณลม' : ''}`,
+      `ต้องลดฝุ่นลงราว ${Math.round((1 - 1 / fac) * 100)}% : ทดสอบรอยรั่ว HEPA (ISO 14644-3) ทำแรงดันห้องบวก ควบคุมชุด/การเข้าออก แล้วจึงเพิ่มลม`)); break; }
+    else if (isoT && k === '0.5') out.push(agF(0, `ฝุ่น ≥0.5 µm ${isoTxt(x.cls)}${x.est ? ' (ประเมิน)' : ''} ผ่าน ISO ${isoT}`, '', '')); }
+  if (!Object.keys(ps.iso).length && c.clean) out.push(agF(1, 'ยังไม่มีข้อมูลฝุ่นวัดจริง', 'ประเมินคลาส ISO ไม่ได้', 'ใส่ผลวัดฝุ่น (ข้อมูลวัดจริง) หรือผลวัดห้องเดิมเพื่อประเมิน'));
+  const pM = T.press_pa, pT = RQ.press; if (pM != null && pT && pM < pT) out.push(agF(2, `แรงดันห้องวัดได้ ${f1(pM, 2)} Pa ต่ำกว่า ${pT} Pa`, 'ห้องดันอากาศออกไม่พอ ฝุ่นจากภายนอกรั่วเข้าทางประตู/ช่องท่อ', 'เพิ่มอากาศใหม่ที่กรองแล้ว ลดลมกลับเล็กน้อย และอุดรอยรั่ว'));
+  if (c.clean && c.S && c.S.press == null) out.push(agF(1, 'แบบจำลองยังไม่ได้คำนวณแรงดันห้อง', 'ยังไม่ได้ตั้งค่ารอยรั่ว/ประตู', 'ตั้งค่าการรั่วของห้องเพื่อประเมิน Pa'));
+  const H = r.hepa || {}; if (c.down.length && H.st === 'dirty') out.push(agF(2, 'HEPA อยู่ในสภาพตัน', 'แรงดันตกสูง ลมผ่านหัวจ่ายลดลง', 'เปลี่ยน HEPA แล้วตั้งสถานะเป็นใหม่', {label: 'ตั้ง HEPA เป็นของใหม่', desc: 'สถานะ HEPA: ตัน → ใหม่', run: () => { r.hepa = Object.assign({}, r.hepa, {st: 'new'}); }}));
+  if (c.clean && !c.down.length && !c.sups.some(i => TYPES[kindOf(i)].ffu)) out.push(agF(3, 'ไม่มีหัวจ่าย HEPA/FFU แบบลงตรง', 'คลีนรูมต้องจ่ายลมผ่าน HEPA ลงพื้นที่ทำงาน', 'เปลี่ยนหัวจ่ายเป็น HEPA หรือกด "แก้ให้ผ่านเกณฑ์"', c.cur ? {label: 'แก้ให้ผ่านเกณฑ์อัตโนมัติ', desc: 'ให้ระบบเปลี่ยน/เพิ่มหัว HEPA', click: 'rFix'} : null));
+  return out; }
+// Subagent 4 — พัดลม / ท่อ / ไส้กรอง
+function agFan(c) { const {r, fans} = c, out = [];
+  if (!fans.length) { if (c.sups.length) out.push(agF(1, 'ยังไม่ได้ใส่เครื่องส่งลม (AHU/พัดลม)', 'วิเคราะห์ % การทำงานและแรงดันไม่ได้', 'วางเครื่องส่งลมและใส่สเปค CFM/ESP')); return out; }
+  for (const f of fans) { const nm = esc(f.name || 'เครื่อง'), e = fanEff(f), act = fanActual(f, r), F_ = f.filt || {};
+    if (e > 1.5) out.push(agF(3, `${nm} ตั้งทำงาน ${Math.round(e * 100)}% ของสเปค`, `รอบพัดลม ×${f1(e, 2)} กำลังมอเตอร์ ×${f1(e ** 3, 1)} แรงดัน ×${f1(e * e, 1)} เกินพิกัดเครื่องเดิมมาก`, 'ต้องเปลี่ยนมอเตอร์/พัดลม หรือเพิ่มแหล่งลมแทน ยืนยันกับผู้ผลิตก่อน'));
+    else if (e > 1) out.push(agF(2, `${nm} ตั้งทำงาน ${Math.round(e * 100)}% ของสเปค`, `กำลังมอเตอร์เพิ่ม ×${f1(e ** 3, 2)} ตรวจพิกัดมอเตอร์และสายพาน`, 'ยืนยันกับผู้ผลิตก่อนเพิ่มรอบ'));
+    if (act && act.pct < 0.7) out.push(agF(2, `${nm} ส่งลมได้จริง ${Math.round(act.pct * 100)}% ของสเปค (จากค่าวัด)`, `วัดได้ ${agN(act.q)} จาก ${agN(act.qr)} CFM · สาเหตุที่พบบ่อย: ไส้กรองตัน สายพานหย่อน แดมเปอร์ปิด ท่อรั่ว`, 'เปลี่ยนไส้กรอง ตรวจสายพาน/รอบ แล้ววัดซ้ำ'));
+    if (F_.st === 'dirty') { const fx = Object.assign({}, f, {filt: Object.assign({}, F_, {st: 'new'})}), save_ = filtExtra(f) - filtExtra(fx);
+      out.push(agF(2, `${nm} ไส้กรองอยู่ในสภาพตัน`, `แรงดันตกเพิ่มราว ${agN(save_)} Pa เทียบกับไส้กรองใหม่ ทำให้ลมลด`, 'เปลี่ยนไส้กรอง', {label: `ตั้งไส้กรอง ${nm} เป็นของใหม่`, desc: `สถานะไส้กรอง ${f.name || 'เครื่อง'}: ตัน → ใหม่`, run: () => { f.filt = Object.assign({}, f.filt, {st: 'new'}); }})); }
+    if (c.clean && !F_.med) out.push(agF(1, `${nm} ไม่ได้ระบุไส้กรองกลาง (Medium)`, 'คลีนรูมควรมี Pre + Medium ก่อน HEPA เพื่อยืดอายุ HEPA', 'ระบุ G4 + F8 (หรือเทียบเท่า)')); }
+  const ducts = r.items.filter(i => i.t === 'duct'); if (c.cur && !agNoNet && ducts.length && r.useNet !== false && !netOn()) out.push(agF(1, 'ระบบท่อยังไม่ได้ใช้คำนวณลมแต่ละหัว', 'ท่อยังเชื่อมไม่ครบหรือยังไม่ได้ตั้งค่าโค้งพัดลม ลมแต่ละหัวจึงใช้ค่าที่กรอก', 'เชื่อมหัวจ่ายเข้ากับท่อที่ใกล้ที่สุด', {label: 'เชื่อมหัวจ่ายเข้าท่ออัตโนมัติ', desc: 'ต่อหัวจ่ายที่ยังไม่ต่อเข้าท่อใกล้สุด (ไม่เกิน 3.5 ม.)', run: () => { connectTerms(r); }}));
+  if (!out.length) out.push(agF(0, 'พัดลม ไส้กรอง และระบบท่อไม่พบปัญหา', '', ''));
+  return out; }
+const AG_SUBS = [{k: 'air', n: 'การกระจายลม / ACH', fn: agAir}, {k: 'th', n: 'อุณหภูมิ / ความชื้น / ภาระความเย็น', fn: agThermal}, {k: 'dust', n: 'ฝุ่น / ISO 14644 / แรงดันห้อง', fn: agDust}, {k: 'fan', n: 'พัดลม / ท่อ / ไส้กรอง', fn: agFan}];
+function agAnalyze(r, F, nm) { const c = agCtx(r, F, nm), subs = AG_SUBS.map(s => { let f = []; try { f = s.fn(c); } catch (e) { f = [agF(1, 'วิเคราะห์ส่วนนี้ไม่สำเร็จ', esc(e.message || String(e)), '')]; } f.forEach(x => { x.sub = s.k; }); const bad = f.filter(x => x.sev > 0);
+    return Object.assign({}, s, {f, score: Math.max(0, 100 - bad.reduce((a, x) => a + [0, 3, 10, 22][x.sev], 0))}); });
+  const all = subs.flatMap(s => s.f).filter(x => x.sev > 0).sort((a, b) => b.sev - a.sev), score = Math.round(subs.reduce((a, s) => a + s.score, 0) / subs.length);
+  const n3 = all.filter(x => x.sev === 3).length, n2 = all.filter(x => x.sev === 2).length, worst = subs.slice().sort((a, b) => a.score - b.score)[0];
+  const verdict = !all.length ? 'ไม่พบปัญหา ระบบผ่านทุกด้านที่ตรวจ' : `${n3 ? `พบปัญหาวิกฤต ${n3} ข้อ` : 'ไม่มีปัญหาวิกฤต'}${n2 ? ` และควรแก้ ${n2} ข้อ` : ''} · ด้านที่ต้องดูก่อนคือ${worst.n}`;
+  return {c, subs, all, score, verdict}; }
+function agFind(id) { const [i, j] = id.split('.').map(Number); return agLast && agLast.subs[i] && agLast.subs[i].f[j]; }
+function agItem(x, id, cur) { const [t, cls] = agSev[x.sev]; return `<div class="agi ${cls}"><div class="agh"><span class="ags">${t}</span><b>${x.title}</b></div>${x.why ? `<p><i>สาเหตุ</i>${x.why}</p>` : ''}${x.fix ? `<p><i>ทางแก้</i>${x.fix}</p>` : ''}${x.act && cur ? `<button type="button" class="agb" data-ag="${id}">${esc(x.act.label)}</button>` : ''}</div>`; }
+function agRender(Rz, box) { const cur = Rz.c.cur, sc = Rz.score, col = sc >= 85 ? '#1a7f37' : sc >= 60 ? '#b26a00' : '#b00020';
+  const subH = Rz.subs.map((s, i) => { const bad = s.f.filter(x => x.sev > 0).length; return `<details class="agsub"${bad ? ' open' : ''}><summary><span class="agsc" style="color:${s.score >= 85 ? '#1a7f37' : s.score >= 60 ? '#b26a00' : '#b00020'}">${s.score}</span> Subagent: ${s.n} <small class="note">${bad ? `${bad} ประเด็น` : 'ผ่าน'}</small></summary>${s.f.map((x, j) => agItem(x, i + '.' + j, cur)).join('')}</details>`; }).join('');
+  const top = Rz.all.slice(0, 5).map((x, n) => `<li><b>${x.title}</b>${x.fix ? ` — ${x.fix}` : ''}</li>`).join('');
+  box.innerHTML = `<div class="agtop"><div class="agscore" style="border-color:${col};color:${col}">${sc}<small>/100</small></div><div><b>Agent หลัก: ${esc(Rz.c.nm || 'โปรเจกต์นี้')}</b><p>${Rz.verdict}</p><p class="note">${Rz.c.S ? `ใช้ผลจำลองล่าสุด ${new Date(Rz.c.S.at).toLocaleString('th-TH', {dateStyle: 'short', timeStyle: 'short'})}` : 'ยังไม่มีผลจำลอง'} · วิเคราะห์ในเครื่อง ไม่มีค่าใช้จ่าย</p></div></div>
+    ${top ? `<div class="agplan"><b>ลำดับการแก้ที่แนะนำ</b><ol>${top}</ol></div>` : ''}
+    <div class="agask"><input id="agQ" placeholder="ถามผู้ช่วย เช่น ทำไม ACH ต่ำ / ห้องร้อน / ฝุ่นผ่าน ISO ไหม / พัดลม" autocomplete="off"><button type="button" id="agQB">ถาม</button></div><div id="agAns"></div>
+    ${subH}
+    <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">${cur ? '<button type="button" class="pri" id="agRe">จำลองแล้ววิเคราะห์ซ้ำ</button>' : ''}<button type="button" id="agAll">วิเคราะห์ทุกโปรเจกต์</button><button type="button" id="agX">ปิด</button></div><div id="agAllRes"></div>`; }
+function agOpen() { const box = $('rAgentBox'); box.hidden = false; agLast = agAnalyze(room(), lastF, AF.S.name || 'โปรเจกต์นี้');
+  box.innerHTML = `<div class="agrun">${AG_SUBS.map(s => `<div><span class="agspin"></span>Subagent: ${s.n}</div>`).join('')}<div><span class="agspin"></span>Agent หลัก: รวมผลและจัดลำดับการแก้</div></div>`;
+  const rows = [...box.querySelectorAll('.agrun>div')]; rows.forEach((d, i) => setTimeout(() => { d.classList.add('ok'); }, 180 + i * 160));
+  setTimeout(() => { agRender(agLast, box); box.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 180 + rows.length * 160 + 150); }
+const AG_KW = [['air', /ach|ลม|หัวจ่าย|โกรก|กระจาย|diffuser|hepa|ลมกลับ|air/i], ['th', /ร้อน|เย็น|อุณหภูมิ|ชื้น|rh|pmv|สบาย|โหลด|ความร้อน|temp/i], ['dust', /ฝุ่น|iso|particle|แรงดัน|pa\b|คลีน|clean|รั่ว/i], ['fan', /พัดลม|ahu|fan|มอเตอร์|ไส้กรอง|filter|ท่อ|duct|แดมเปอร์|%/i]];
+function agAsk(q) { const out = $('agAns'); if (!agLast || !out) return; const hit = AG_KW.filter(([, re]) => re.test(q)).map(([k]) => k), subs = agLast.subs.filter(s => !hit.length || hit.includes(s.k));
+  const items = subs.flatMap(s => s.f.map((x, j) => [x, agLast.subs.indexOf(s) + '.' + j])).sort((a, b) => b[0].sev - a[0].sev);
+  out.innerHTML = `<div class="agans"><p class="note">${hit.length ? `ส่งคำถามให้ Subagent: ${subs.map(s => s.n).join(', ')}` : 'ไม่แน่ใจว่าถามด้านไหน จึงสรุปทุกด้าน'}</p>${items.length ? items.slice(0, 6).map(([x, id]) => agItem(x, id, agLast.c.cur)).join('') : '<p>ไม่พบประเด็นในด้านนี้</p>'}</div>`; }
+async function agAllRun() { const out = $('agAllRes'); if (!AF.sb) { out.innerHTML = '<p class="lo">ต้องเข้าสู่ระบบก่อน</p>'; return; } out.innerHTML = '<p class="note">กำลังโหลดโปรเจกต์ทั้งหมด…</p>';
+  const {data, error} = await AF.sb.from('airflow_projects').select('id,name,updated_at,data').order('updated_at', {ascending: false}).limit(100); if (error) { out.innerHTML = `<p class="lo">โหลดไม่สำเร็จ: ${esc(error.message)}</p>`; return; }
+  const rows = []; agNoNet = true; try { for (const p of data || []) { const r = p.data && p.data.room; if (!r || !Array.isArray(r.items)) continue; let Rz; try { Rz = agAnalyze(r, null, p.name); } catch (e) { continue; }
+    rows.push(`<tr><td style="text-align:left">${esc(p.name)}</td><td><b style="color:${Rz.score >= 85 ? '#1a7f37' : Rz.score >= 60 ? '#b26a00' : '#b00020'}">${Rz.score}</b></td><td>${Rz.all.filter(x => x.sev === 3).length} / ${Rz.all.filter(x => x.sev === 2).length}</td><td style="text-align:left">${Rz.all[0] ? Rz.all[0].title : 'ไม่พบปัญหา'}</td></tr>`); } } finally { agNoNet = false; }
+  out.innerHTML = `<div style="overflow-x:auto;margin-top:8px"><table class="stack cmp" style="font-size:13px;min-width:520px"><thead><tr><th style="text-align:left">โปรเจกต์</th><th>คะแนน</th><th>วิกฤต / ควรแก้</th><th style="text-align:left">ประเด็นสำคัญที่สุด</th></tr></thead><tbody>${rows.join('')}</tbody></table></div><p class="note">วิเคราะห์จากข้อมูลและผลจำลองที่บันทึกไว้ของแต่ละโปรเจกต์ (ไม่ใช้ลมจากระบบท่อ) · เปิดโปรเจกต์แล้วกด "ผู้ช่วยวิเคราะห์" เพื่อดูรายละเอียดและแก้</p>`; }
+$('rAgent').addEventListener('click', () => { if (!$('rAgentBox').hidden) { $('rAgentBox').hidden = true; return; } agOpen(); });
+$('rAgentBox').addEventListener('keydown', e => { if (e.target.id === 'agQ' && e.key === 'Enter') agAsk(e.target.value); });
+$('rAgentBox').addEventListener('click', async e => { const t = e.target, id = t.id;
+  if (id === 'agX') { $('rAgentBox').hidden = true; return; } if (id === 'agQB') { agAsk($('agQ').value); return; } if (id === 'agAll') { agAllRun(); return; }
+  if (id === 'agRe') { $('rRun').click(); const t0 = lastF; for (let i = 0; i < 600 && lastF === t0; i++) await new Promise(ok => setTimeout(ok, 500)); agOpen(); return; }
+  const ag = t.dataset && t.dataset.ag; if (!ag) return; const x = agFind(ag); if (!x || !x.act) return; const A = x.act;
+  if (A.sim) { $('rRun').click(); return; } if (A.click) { $(A.click).click(); return; }
+  if (isLocked()) { alert('โปรเจกต์ถูกล็อกอยู่ กด "ปลดล็อก" ก่อนจึงจะแก้ได้'); return; }
+  if (!confirm(`ผู้ช่วยจะแก้ดังนี้:\n${A.desc}\n\nยืนยันหรือไม่? (กดย้อนกลับ/Undo ได้)`)) return;
+  try { A.run(); } catch (err) { alert('แก้ไม่สำเร็จ: ' + (err.message || err)); return; }
+  save(); syncRoom(); props(); draw(); try { achUI(); } catch (er) {}
+  t.outerHTML = '<p class="agdone">แก้แล้ว — กด "จำลองแล้ววิเคราะห์ซ้ำ" เพื่อดูผลใหม่</p>'; });
+
+AF.onLoad = () => { $('rAgentBox').hidden = true; agLast = null; queueMicrotask(lockUI); queueMicrotask(dustUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
 room(); lastSnap = snapNow(); undoUI(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
 $('rUndo').addEventListener('click', () => { if (!hist.length) return; fut.push(snapNow()); restoreRoom(hist.pop()); });
