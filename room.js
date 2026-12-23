@@ -576,6 +576,19 @@ function delSel() {
 }
 
 const ptrs = new Map(); let penOn = false;
+// ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
+const isLocked = () => !!(AF.S.room && AF.S.room.locked);
+const LOCK_OK = new Set(['rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
+  const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
+  if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
+function lockBlocked() { $('rHint').textContent = 'ผังล็อกอยู่: ซูม เลื่อน และดูได้อย่างเดียว กด "ปลดล็อก" ก่อนถ้าต้องการแก้ไข'; }
+for (const ev of ['click', 'input', 'change']) document.addEventListener(ev, e => {
+  if (!isLocked()) return; const t = e.target; if (!t || !t.closest) return; const box = t.closest('.qbar,.ribbon,.cadprop,#rCadLay'); if (!box) return;
+  if (t.closest('[data-rtab]')) return; const btn = t.closest('button,input,select,label,textarea'); if (!btn) return;
+  if (LOCK_OK.has(btn.id) || btn.dataset.tool === 'sel') return; e.preventDefault(); e.stopImmediatePropagation(); if (ev === 'click') lockBlocked(); }, true);
+document.addEventListener('keydown', e => { if (!isLocked() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+  if (['Delete', 'Backspace'].includes(e.key) || ((e.ctrlKey || e.metaKey) && /^[zyd]$/i.test(e.key)) || (!e.ctrlKey && !e.metaKey && /^[wdsrf]$/i.test(e.key))) { e.preventDefault(); e.stopImmediatePropagation(); lockBlocked(); } }, true);
 cv.addEventListener('pointerdown', e => {
   // ปากกา (Apple Pencil / ปากกา Surface): ให้ปากกามาก่อนเสมอ ฝ่ามือที่วางบนจอไม่นับเป็นนิ้วที่สอง
   if (e.pointerType === 'pen') { penOn = true; ptrs.clear(); if (drag && drag.mode === 'pinch') drag = null; }
@@ -585,6 +598,7 @@ cv.addEventListener('pointerdown', e => {
   if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = {mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2}; ghost = null; pend = []; try { cv.setPointerCapture(e.pointerId); } catch (x) {} draw(); return; }
   if (ptrs.size > 2) return;
   const p = toWorld(e), r = room(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+  if (isLocked()) { if (tool !== 'sel') setTool('sel'); const it = hit(p); sel = it || null; props(); drag = {mode: 'pan', cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy}; draw(); return; }
   if (tool === 'sel') {
     if (sel) { const hd = handles(sel).find(hd => Math.hypot(sx(hd.x) - sx(p.x), sz(hd.z) - sz(p.z)) < 14); if (hd) { drag = {mode: 'handle', it: sel, k: hd.k}; return; } }
     const it = hit(p);
@@ -811,7 +825,7 @@ function derive(it, changed) {
     if (it.pos !== 'ceil') snapWall(it);
   }
 }
-function props(onlyVals) {
+function props(onlyVals) { queueMicrotask(lockUI);
   const el = $('rProps');
   if (!sel) { el.innerHTML = '<p class="note" style="font-size:14px">ยังไม่ได้เลือกรายการ แตะหัวจ่าย ช่องลมกลับ หรือสิ่งกีดขวางบนผังเพื่อแก้ค่า</p>'; return; }
   if (onlyVals) { for (const k of ['x', 'z', 'x1', 'z1', 'x2', 'z2']) { const i = $('rp-' + k); if (i && document.activeElement !== i) i.value = sel[k]; } return; }
@@ -1069,6 +1083,8 @@ function rTab(k) { if (!document.querySelector(`[data-rp="${k}"]`)) k = 'draw'; 
 document.querySelectorAll('[data-rtab]').forEach(b => b.addEventListener('click', () => rTab(b.dataset.rtab)));
 { let k = 'draw'; try { k = localStorage.getItem('af_rtab') || 'draw'; } catch (e) {} rTab(k); }
 $('rRunQ').addEventListener('click', () => $('rRun').click());
+$('rLock').addEventListener('click', () => { const r = room(); r.locked = !r.locked; if (r.locked) { setTool('sel'); ghost = null; } $('rHint').textContent = r.locked ? 'ล็อกผังแล้ว: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขไม่ได้ · กดบันทึกโปรเจกต์เพื่อให้ล็อกติดไปด้วย' : 'ปลดล็อกแล้ว แก้ไขผังได้ตามปกติ';
+  AF.changed(); props(); lockUI(); draw(); });
 $('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct')) { $('rHint').textContent = 'ยังไม่มีท่อลมในผัง'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r);
   save(); draw(); props(); $('rHint').textContent = `ต่อท่อแล้ว: ต่อเข้าข้างท่อ (สามทาง) ${st.tee} · ต่อตรง ${st.merge} · ข้องอ ${st.elbow} จุด · ท่ออ่อนเข้าหน้ากาก ${st.flex} ชุด · ลบท่อลอย ${st.removed} · ปรับระดับท้องท่อให้เท่ากันทั้งกลุ่ม · เหลือท่อ ${r.items.filter(i => i.t === 'duct').length} จาก ${n0} แนว ข้องอทั้งหมดเป็นแบบโค้งรัศมี เปลี่ยนชนิดได้ที่คุณสมบัติท่อ (กด ↶ เพื่อยกเลิก)`; });
 document.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || e.ctrlKey || e.metaKey) return;
@@ -2187,7 +2203,7 @@ $('rReset').addEventListener('click', () => { AF.S.room = exRoom(); sel = null; 
 
 // เริ่มต้น
 AF.syncTree = syncTree;
-AF.onLoad = () => { sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
+AF.onLoad = () => { queueMicrotask(lockUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
 room(); lastSnap = snapNow(); undoUI(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
 $('rUndo').addEventListener('click', () => { if (!hist.length) return; fut.push(snapNow()); restoreRoom(hist.pop()); });
