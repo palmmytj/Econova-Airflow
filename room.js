@@ -1875,7 +1875,8 @@ function show3d(F, lines, keepCam) {
   R3.vref = vref; R3.tlo = lo; R3.thi = hi; R3.tmid = tmid; R3.valV = v => cmap(v / vref);
   R3.valT = t => hmap((t - lo) / (hi - lo));
   const cf = (l, i) => R3.valV(l[i * STR + 3]);
-  const rad = Math.min(D, 14) * 0.0016 * flowThk, fg = new THREE.Group();   // ห้องใหญ่ไม่ให้เส้นหนาตามขนาดห้อง sc.add(fg); R3.flowG = fg;
+  // ห้องใหญ่ไม่ให้เส้นหนาตามขนาดห้อง
+  const rad = Math.min(D, 14) * 0.0016 * flowThk, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
   const plo = Math.min(mt.tsup, mt.tmin), phi = Math.max(plo + 1, mt.tmax, mt.tret);
   if (pres) fg.add(glowLines(lines, (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo)), rad * 0.8, cx, cz, (F.W + F.L) * 0.7));
   else { fg.add(tubes(lines, cf, rad, cx, cz)); fg.add(arrows(lines, cf, rad * 1.3, cx, cz, Math.max(1.5, D * 0.3))); }
@@ -2240,7 +2241,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = {fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = { fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
