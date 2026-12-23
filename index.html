@@ -511,7 +511,10 @@ function balance(){
   const m=Math.max(...ts.map(t=>t.open));ts.forEach(t=>t.open=Math.max(5,Math.min(100,t.open*100/m)));
  }
  ts.forEach(t=>t.open=Math.round(t.open*10)/10);
+ keepDmp(ts);
 }
+// เก็บ % เปิดแดมเปอร์ไว้ที่หัวจ่ายในผังห้อง เพื่อไม่ให้หายเมื่อสร้างผังท่อใหม่
+function keepDmp(ts){const it=(S.room&&S.room.items)||[];for(const t of ts){const s=it.find(i=>i.t==='sup'&&(i.name||'')===t.name);if(s)s.dmp=t.open}try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
 const cls=p=>p<90?'lo':p>110?'hi':'';
 const ducts=()=>S.items.filter(x=>x.kind==='duct');
@@ -610,8 +613,8 @@ function start(d){
  window.claude?.hot?.snapshot?.(()=>S);
  all();
  for(const id of['fMode','fP0','fQm','fQs'])$(id).addEventListener('input',e=>{S.treeSrc='manual';const f={fMode:'mode',fP0:'p0',fQm:'qmax',fQs:'qset'}[id];S.fan[f]=id==='fMode'?e.target.value:+e.target.value;compute()});
- $('ed').addEventListener('input',e=>{const t=e.target,x=S.items.find(i=>i.id===t.dataset.id);if(!x)return;S.treeSrc='manual';const f=t.dataset.f;
-  x[f]=(t.type==='number')?(t.value===''?0:+t.value):t.value;
+ $('ed').addEventListener('input',e=>{const t=e.target,x=S.items.find(i=>i.id===t.dataset.id);if(!x)return;const f=t.dataset.f;if(!(f==='open'&&x.kind==='term'))S.treeSrc='manual';
+  x[f]=(t.type==='number')?(t.value===''?0:+t.value):t.value;if(f==='open'&&x.kind==='term')keepDmp([x]);
   if(f==='shape'||f==='parent'||(f==='name'&&x.kind==='duct'&&e.type==='change'))renderEd();compute()});
  $('ed').addEventListener('change',e=>{if(e.target.dataset.f==='name'){renderEd();compute()}});
  $('ed').addEventListener('click',e=>{const k=e.target.dataset.edt;if(k){edOpen.has(k)?edOpen.delete(k):edOpen.add(k);renderEd();compute();return}const id=e.target.dataset.del;if(!id)return;const x=S.items.find(i=>i.id===id);
@@ -795,6 +798,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612232110"></script>
+<script src="room.js?v=202612232130"></script>
 </body>
 </html>
