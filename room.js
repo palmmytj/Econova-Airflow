@@ -2430,6 +2430,7 @@ async function fixPass() {
   btn.disabled = false; $('rAuto').disabled = false;
 }
 $('rFix').addEventListener('click', fixPass);
+$('bCmp') && $('bCmp').addEventListener('click', () => { const t = document.querySelector('[data-rtab=sim]'); if (t) t.click(); cmpOpen(); setTimeout(() => $('rCmpBox').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}), 50); });
 $('rCmp').addEventListener('click', () => { if (!$('rCmpBox').hidden) { $('rCmpBox').hidden = true; return; } cmpOpen(); });
 $('rCmpBox').addEventListener('change', e => { if (e.target.id === 'rCmpSel') cmpRun(e.target.value); });
 $('rCmpBox').addEventListener('click', e => { if (e.target.id === 'rCmpX') $('rCmpBox').hidden = true; });

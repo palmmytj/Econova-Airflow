@@ -121,7 +121,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 <section class="wrap">
   <div class="pn cl">
     <div class="row"><input id="pName" maxlength="120" placeholder="ชื่อโปรเจกต์ เช่น อาคาร A ชั้น 3" aria-label="ชื่อโปรเจกต์">
-      <button class="pri" id="bSave">บันทึก</button><button id="bList">เปิดโปรเจกต์</button><button id="bNew">ใหม่</button></div>
+      <button class="pri" id="bSave">บันทึก</button><button id="bList">เปิดโปรเจกต์</button><button id="bNew">ใหม่</button><button id="bCmp">เปรียบเทียบโปรเจกต์</button></div>
     <div class="row"><span id="who">กำลังเชื่อมต่อ…</span></div>
   </div>
 </section>
@@ -390,7 +390,7 @@ td.warn{color:var(--red);font-weight:600}
     <p id="rHint" class="cmdline"></p>
     <div id="rDuctBar" hidden class="row" style="align-items:center;gap:8px;margin:4px 0 8px"><b id="rDuctN" style="font-size:14px"></b><button class="pri" id="rDuctDone">จบเส้น</button><button id="rDuctUndo">ย้อนจุด</button><button id="rDuctCancel">ยกเลิก</button></div>
         <p id="rMsg2" class="note" style="font-weight:600;font-size:15px" role="status"></p>
-        <div id="rCmpBox" class="pn" hidden style="background:var(--soft);margin-top:8px;font-size:14px"></div>
+        <div id="rCmpBox" class="pn" hidden style="scroll-margin-top:80px;background:var(--soft);margin-top:8px;font-size:14px"></div>
         <div id="rAutoLog" class="pn" hidden style="background:var(--soft);margin-top:8px;font-size:14px"></div>
       </div>
       <aside class="cadprop"><div class="cadph">คุณสมบัติ</div><div class="lockbar" role="status">ล็อกอยู่: ดูได้อย่างเดียว</div><div id="rProps"></div></aside>
@@ -795,6 +795,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612231850"></script>
+<script src="room.js?v=202612231900"></script>
 </body>
 </html>
