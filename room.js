@@ -15,6 +15,7 @@ const TYPES = {
   swirl: {n: 'Swirl diffuser (ลมหมุนวน)', mount: 'ceil', free: 0.25, K: 1.0, vf: 0.45, sizes: ['400x400', '500x500', '600x600', 'Ø400', 'Ø600']},
   slot: {n: 'Linear slot diffuser (สล็อต)', mount: 'ceil', K: 1.5, slot: 1},
   hepa: {n: 'HEPA / Laminar flow (ลงตรง)', mount: 'ceil', free: 0.85, K: 2.0, down: 1, sizes: ['600x600', '600x1200', '1200x600', '1200x1200', '1200x1800']},
+  ffu: {n: 'FFU (พัดลม + HEPA ในตัว ดูดลมหมุนเวียนจากฝ้า)', ffu: 1, mount: 'ceil', free: 0.85, K: 2.0, down: 1, sizes: ['600x600', '600x1200', '1200x600', '1200x1200', '1200x1800']},
   perf: {n: 'Perforated (หน้ากากรูพรุน ลงตรง)', mount: 'ceil', free: 0.25, K: 1.2, down: 1, sizes: ['300x300', '450x450', '600x600']},
   grille: {n: 'Supply grille ติดผนัง (Double deflection)', mount: 'wall', free: 0.7, K: 2.6, sizes: ['200x100', '300x150', '400x200', '600x200', '800x300', '1000x300']},
   nozzle: {n: 'Jet nozzle ติดผนัง (พ่นไกล)', mount: 'wall', free: 1, K: 3.2, sizes: ['Ø100', 'Ø160', 'Ø200', 'Ø250', 'Ø315']}
@@ -89,8 +90,8 @@ function fanCurve(f) { const Qr = Math.max(50, +f.qr || 1000) * CFM, Pr = Math.m
 const effNote = f => { const e = fanEff(f), q = (+f.qr || 0) * e * (SPD[f.spd] || SPD.hi)[0]; return `ลมที่จุดพิกัดประมาณ <b>${Math.round(q).toLocaleString('en-US')} CFM</b> จากสเปค ${(+f.qr || 0).toLocaleString('en-US')} CFM${e < 1 ? ' (เครื่องเสื่อม/ไส้กรองตัน/สายพานหลวม)' : e > 1 ? ' (เร่งเกินพิกัด ต้องเช็คมอเตอร์)' : ''}`; };
 // ปรับจูนเครื่องส่งลมให้จ่ายลมตามหัวจ่ายหลังแก้: % ของสเปค, แรงดัน, กำลังมอเตอร์ (กฎพัดลม)
 function fanTune(r) { const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0); if (!fans.length) return [];
-  const sup = r.items.filter(i => i.t === 'sup'), qAllSup = sup.reduce((a, i) => a + supCfm(i), 0), qAll = fans.reduce((a, i) => a + +i.qr, 0);
-  return fans.map(f => { let per = []; try { const res = fanNet(f, r); if (res && res.term) per = [...res.term.keys()].filter(t => t.t === 'sup'); } catch (e) {}
+  const sup = r.items.filter(i => i.t === 'sup' && !TYPES[kindOf(i)].ffu), qAllSup = sup.reduce((a, i) => a + supCfm(i), 0), qAll = fans.reduce((a, i) => a + +i.qr, 0);
+  return fans.map(f => { let per = []; try { const res = fanNet(f, r); if (res && res.term) per = [...res.term.keys()].filter(t => t.t === 'sup' && !TYPES[kindOf(t)].ffu); } catch (e) {}
     const qNeed = per.length >= 3 ? per.reduce((a, t) => a + supCfm(t), 0) : qAllSup * +f.qr / qAll, k = qNeed / +f.qr, act = fanActual(f, r);
     const mrow = ((f.spec || {}).rows || []).find(x => /มอเตอร์/.test(x[0])), mm = mrow ? String(mrow[1]).match(/([\d.]+)\s*\/\s*([\d.]+)/) : null, kwU = mm ? +mm[1] : null, kwR = mm ? +mm[2] : null;
     const kwNeed = kwU ? kwU * k ** 3 : null, espNeed = (+f.esp || 0) * k * k, old = Math.round(fanEff(f) * 100), pct = Math.round(Math.min(150, Math.max(10, k * 100)));
@@ -106,7 +107,7 @@ function fanTuneHtml(T) { if (!T.length) return ''; const row = o => { const a =
 function fanActual(f, r = room()) { const qr = +f.qr || 0; if (!qr) return null;
   let per = []; try { const res = fanNet(f, r); if (res && res.term) per = [...res.term.keys()].filter(t => t.t === 'sup' && +t.meas > 0); } catch (e) {}
   if (per.length >= 3) { const q = per.reduce((a, t) => a + +t.meas, 0); return {pct: q / qr, q, qr, n: per.length, mode: 'per'}; }
-  const T = r.test || {}, sup = r.items.filter(i => i.t === 'sup' && +i.meas > 0), qM = +T.supply_cfm || sup.reduce((a, i) => a + +i.meas, 0); if (!qM) return null;
+  const T = r.test || {}, sup = r.items.filter(i => i.t === 'sup' && +i.meas > 0 && !TYPES[kindOf(i)].ffu), qM = +T.supply_cfm || sup.reduce((a, i) => a + +i.meas, 0); if (!qM) return null;
   const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0), qAll = fans.reduce((a, i) => a + +i.qr, 0), q = qM * qr / qAll;
   return {pct: qM / qAll, q, qr, qAll, qM, n: sup.length, nf: fans.length, mode: 'total', src: T.by ? `${T.by} ${T.date || ''}` : 'ค่าวัดที่หัวจ่าย'}; }
 function actualNote(f) { const a = fanActual(f); if (!a) return '<p class="note" style="margin:4px 0 0">ยังไม่มีค่าลมวัดจริงที่หัวจ่าย จึงวิเคราะห์ประสิทธิภาพจริงไม่ได้ (กรอก "ค่าวัดจริง CFM" ที่หัวจ่าย)</p>';
@@ -638,7 +639,7 @@ function dustAuto(r) { const T = r.test || {}, n = Math.max(0, ...DUSTS.map(k =>
   for (let i = 0; i < n; i++) { const [x, z] = best[Math.floor(i * step)]; r.items.push({id: nid('ds'), t: 'dust', pos: i + 1, x: +x.toFixed(2), z: +z.toFixed(2), w: 0.6, d: 0.6, est: 1}); }
   return n; }
 // ---------- อัตราเปลี่ยนอากาศ (Air change rate) ----------
-function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), vol = (+T.volume || +T.volume_m3) || Math.max(1, (r.W * r.L - voids) * r.H), k = 1.699 / vol;
+function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, B0 = r.baseline || {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), vol = (+T.volume || +T.volume_m3 || +B0.volume || +B0.volume_m3) || Math.max(1, (r.W * r.L - voids) * r.H), k = 1.699 / vol;
   const sup = r.items.filter(i => i.t === 'sup'), qM = +T.supply_cfm || (sup.some(i => +i.meas > 0) ? sup.reduce((a, i) => a + (+i.meas || 0), 0) : 0), qF = r.items.filter(i => i.t === 'fan').reduce((a, i) => a + (+i.qr || 0) * fanEff(i), 0), effOn = r.items.some(i => i.t === 'fan' && fanEff(i) !== 1);
   const P = PRESETS[effPreset(r)], tgt = (r.req && r.req.ach) || (P && P.ach) || 0;
   return {vol, tgt, by: r.req && r.req.ach ? r.req.by : P ? P.n : '', sim: F && F.Qs ? F.Qs / CFM * k : null, simQ: F && F.Qs ? F.Qs / CFM : null, meas: +T.ach || (qM ? qM * k : null), measQ: qM, spec: qF ? qF * k : null, specQ: qF, effOn}; }
