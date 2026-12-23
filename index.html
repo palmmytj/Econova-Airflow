@@ -398,7 +398,7 @@ td.warn{color:var(--red);font-weight:600}
       <label style="display:flex;align-items:center;gap:8px;font-size:14px">ความหนาเส้นลม <select id="rFThk" style="width:auto"><option value="0.5">บาง</option><option value="0.8" selected>ปกติ</option><option value="1.3">หนา</option></select></label>
     </div>
     <button id="rPres" aria-pressed="false" style="width:100%;margin-top:10px">โหมดนำเสนอ</button>
-    <div class="seg" role="group" aria-label="เลือกสิ่งที่แสดง"><button data-view="flow" aria-pressed="true">ลมอย่างเดียว</button><button data-view="temp" aria-pressed="false">อุณหภูมิอย่างเดียว</button><button data-view="both" aria-pressed="false">ทั้งคู่</button></div>
+    <div class="seg" role="group" aria-label="เลือกสิ่งที่แสดง"><button data-view="flow" aria-pressed="true">ลมอย่างเดียว</button><button data-view="temp" aria-pressed="false">อุณหภูมิอย่างเดียว</button><button data-view="both" aria-pressed="false">ทั้งคู่</button><button data-view="none" aria-pressed="false">ปิดทั้งคู่</button></div>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><button id="rDust" aria-pressed="false">จุดวัดฝุ่น: ปิด</button><label style="display:flex;gap:6px;align-items:center;font-size:14px">ขนาดฝุ่น <select id="rDustSz" style="width:auto"><option value="0.5">0.5 µm</option><option value="1.0">1.0 µm</option><option value="5.0">5.0 µm</option></select></label><button id="rDustAuto">วางจุดอัตโนมัติ</button><span id="rDustNote" class="note" style="font-size:13px;flex:1;min-width:200px"></span></div>
     <div id="rLeg"></div>
     <div class="row" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px;flex:none"><input type="checkbox" id="rSlice" style="width:22px;min-height:22px"> ระนาบแนวนอนที่ความสูง</label>
@@ -789,6 +789,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612231400"></script>
+<script src="room.js?v=202612231356"></script>
 </body>
 </html>

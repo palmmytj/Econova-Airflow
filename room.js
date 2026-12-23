@@ -1735,17 +1735,18 @@ function updateSlice() {
 function legend() {
   const F = R3.F, rows = [];
   if (R3.pres) { $('rLeg').innerHTML = `<div class="lg"><b>อุณหภูมิลม</b><span>${f1(R3.plo, 1)} °C</span><i class="pg"></i><span>${f1(R3.phi, 1)} °C</span></div><p class="note" style="margin:0">โหมดนำเสนอ: สีเส้นลมตามอุณหภูมิ ฟ้า = ลมเย็นจากหัวจ่าย ส้ม = ลมที่อุ่นขึ้น</p>`; return; }
-  if (R3.mode !== 'temp') rows.push(`<div class="lg"><b>ความเร็วลม</b><span>0</span><i></i><span>${f1(R3.vref, 2)} m/s</span></div>`);
-  if (R3.mode !== 'flow') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">แผนที่สีบนพื้น = อุณหภูมิที่ความสูง ${f1(+$('rSliceY').value, 2)} ม. · ป้ายในแต่ละห้อง = อุณหภูมิเฉลี่ยโซนคน</p>`);
+  if (R3.mode === 'none') rows.push('<p class="note">ปิดเส้นลมและอุณหภูมิอยู่ แสดงเฉพาะตัวห้องและอุปกรณ์</p>');
+  if (R3.mode === 'flow' || R3.mode === 'both') rows.push(`<div class="lg"><b>ความเร็วลม</b><span>0</span><i></i><span>${f1(R3.vref, 2)} m/s</span></div>`);
+  if (R3.mode === 'temp' || R3.mode === 'both') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">แผนที่สีบนพื้น = อุณหภูมิที่ความสูง ${f1(+$('rSliceY').value, 2)} ม. · ป้ายในแต่ละห้อง = อุณหภูมิเฉลี่ยโซนคน</p>`);
   else if ($('rSlice').checked || $('rVSlice').checked) {}
   $('rLeg').innerHTML = rows.join('');
 }
 function setView(mode, init) {
   if (!R3) return; R3.mode = mode;
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === mode));
-  if (!init) { $('rSlice').checked = mode !== 'flow'; $('rVSlice').checked = false; }
-  if (R3.flowG) R3.flowG.visible = R3.pres || mode !== 'temp';
-  if (R3.lbl) R3.lbl.hidden = R3.pres || mode === 'flow';
+  if (!init || mode === 'none') { $('rSlice').checked = mode === 'temp' || mode === 'both'; $('rVSlice').checked = false; }
+  if (R3.flowG) R3.flowG.visible = R3.pres || mode === 'flow' || mode === 'both';
+  if (R3.lbl) R3.lbl.hidden = R3.pres || mode === 'flow' || mode === 'none';
   document.querySelector('.seg').style.display = R3.pres ? 'none' : '';
   updateSlice();
 }
