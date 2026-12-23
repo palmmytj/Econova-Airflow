@@ -846,7 +846,7 @@ const THK = {rTout: 'tout', rRhout: 'rhout', rOdoor: 'odoor', rOa: 'oa', rTs: 't
 const r2 = v => Math.round(+v * 100) / 100;
 function syncRoom() { const r = room(); $('rPreset').value = r.preset || ''; $('rLeak').value = r.th.leak || ''; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
 $('rPreset').addEventListener('change', e => { const r = room(), k = e.target.value; r.preset = k; const P = PRESETS[k];
-  if (P) { Object.assign(r.th, {people: Math.max(1, Math.round(r.W * r.L / P.ap)), light: P.light, eq: P.eq, tset: P.tset, rh: P.rh, met: P.met, clo: P.clo}); $('rHint').textContent = `ตั้งค่าตาม "${P.n}" แล้ว: ${r.th.people} คน · ไฟ ${P.light} W/m² · อุปกรณ์ ${P.eq} W/m² · ${P.tset} °C · ACH ขั้นต่ำ ${P.ach} (${P.std})`; }
+  if (P) { const o = presetApply(r, P); $('rHint').textContent = `ตั้งค่าตาม "${P.n}" แล้ว: ${r.th.people} คน · ไฟ ${P.light} W/m² · อุปกรณ์ ${P.eq} W/m² · ห้อง ${r.th.tset} °C · ลมจ่าย ${r.th.ts} °C · OA ${r.th.oa} CFM (${o.oaWhy}) · ความชื้น ${r.th.rh}% · ACH ขั้นต่ำ ${o.ach} (${P.std})`; }
   syncRoom(); save(); });
 for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
 for (const k of ['W', 'L', 'H']) $('r' + k).addEventListener('input', e => { const v = +e.target.value; if (v > 0.5 && v < 200) { room()[k] = v; save(); draw(); } });
@@ -2108,11 +2108,22 @@ $('rRun').addEventListener('click', () => doRun());
 // รายการตรวจตามมาตรฐาน (ใช้ทั้งแสดงผลและปุ่มแก้ให้ผ่าน)
 // ห้องที่มีผลวัดฝุ่นแต่ยังไม่ได้เลือกชนิดห้อง: ถือเป็นคลีนรูมตามเกณฑ์ในรายงาน
 const effPreset = r => PRESETS[r.preset] ? r.preset : r.test && r.test.particles ? (+((r.test.limits || {})['0.5']) > 352000 ? 'iso8' : 'iso7') : r.preset;
+// ตั้งค่าห้องตามชนิดห้องให้เหมาะสม: คน (ตามพื้นที่สุทธิ), ไฟ, อุปกรณ์, อุณหภูมิ, ความชื้น, ลมจ่าย (จากสมดุลความร้อน), อากาศภายนอก
+function presetApply(r, P) { const RQ = /14644/.test(P.std) ? r.req || {} : {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), area = Math.max(1, r.W * r.L - voids), vol = area * r.H;
+  const tset = RQ.t ? (RQ.t[0] + RQ.t[1]) / 2 : P.tset, rh = RQ.rh ? (RQ.rh[0] + RQ.rh[1]) / 2 : P.rh, people = Math.max(1, Math.round(area / P.ap)), clean = /14644|170/.test(P.std), ach = RQ.ach || P.ach;
+  Object.assign(r.th, {people, light: P.light, eq: P.eq, tset, rh, met: P.met, clo: P.clo});
+  // ลมจ่าย: ใช้ลมของหัวจ่ายที่มี (หรือขั้นต่ำตาม ACH) แล้วหาอุณหภูมิลมจ่ายจากความร้อนรวม
+  const sup = r.items.filter(i => i.t === 'sup'), qSup = sup.reduce((a, i) => a + supCfm(i), 0), qAch = ach * vol / 1.699, q = Math.max(qSup, clean ? qAch : 0) * CFM;
+  const load = people * 75 + (P.light + P.eq) * area + (+r.th.env || 0);
+  let ts = q > 0 ? tset - load / (1.2 * 1005 * q) : tset - 10; ts = Math.round(Math.max(12.5, Math.min(clean ? tset - 2 : 18, ts)) * 2) / 2; r.th.ts = ts; r.items.forEach(i => { if (i.t === 'sup') i.ts = ''; });
+  let oa, oaWhy; if (P.rp) { oa = (P.rp * people + P.ra * area) * 2.119; oaWhy = 'ASHRAE 62.1'; } else if (P.oach) { oa = P.oach * vol / 1.699; oaWhy = `ASHRAE 170 ${P.oach} ACH`; }
+  else if (clean) { oa = Math.max((2.5 * people + 0.3 * area) * 2.119, 0.1 * Math.max(qSup, qAch)); oaWhy = 'คน + 10% ของลมจ่าย เพื่อรักษาแรงดันบวก'; } else { oa = (2.5 * people + 0.3 * area) * 2.119; oaWhy = 'ขั้นต่ำ ASHRAE 62.1'; }
+  r.th.oa = Math.ceil(oa / 5) * 5; return {ach, oaWhy}; }
 function stdChecks(F) {
   const m = F.met, c = F.cmf; let P = PRESETS[effPreset(F.r)]; const th = F.r.th, rows = [], chk = (k, ok, label, val, x) => rows.push(Object.assign({k, ok, label, val}, x || {}));
   const acsI = F.r.items.filter(i => i.t === 'ac'), vol = F.r.W * F.r.L * F.r.H, qac = acsI.reduce((a, i) => a + acCfm(i), 0), clean = P && /14644|170/.test(P.std);
   const volA = achInfo(F.r, F).vol, achX = (clean && qac ? Math.max(0, F.Qs / CFM - qac) : F.Qs / CFM) * 1.699 / volA, oaT = (+th.oa || 0) + acsI.reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
-  const RQ = F.r.req || {}; if (P && (RQ.ach || RQ.t || RQ.press)) P = Object.assign({}, P, RQ.ach ? {ach: RQ.ach} : {}, RQ.t ? {tr: RQ.t} : {}, RQ.rh ? {rhr: RQ.rh} : {});
+  const RQ = F.r.req || {}; if (P && /14644/.test(P.std) && (RQ.ach || RQ.t || RQ.press)) P = Object.assign({}, P, RQ.ach ? {ach: RQ.ach} : {}, RQ.t ? {tr: RQ.t} : {}, RQ.rh ? {rhr: RQ.rh} : {});
   if (P) { chk('ach', achX >= P.ach, `อัตราเปลี่ยนอากาศ ≥ ${P.ach} ACH${RQ.ach ? ` (${esc(RQ.by || 'ผู้ใช้')} กำหนด)` : ''}${clean && qac ? ' (ไม่นับลมหมุนเวียนของแอร์ เพราะไม่ผ่านแผ่นกรองของระบบ)' : ''}`, f1(achX, 1) + ' ACH', {need: P.ach * volA / 1.699, have: achX * volA / 1.699});
     if (P.rp) { const need = (P.rp * (+th.people || 0) + P.ra * F.r.W * F.r.L) * 2.119; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${f1(need, 0)} CFM — ASHRAE 62.1: ${P.rp} L/s ต่อคน + ${P.ra} L/s ต่อ m²`, f1(oaT, 0) + ' CFM', {need}); }
     if (P.oach) { const need = P.oach * vol / 1.699; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${P.oach} ACH = ${f1(need, 0)} CFM (ASHRAE 170)`, f1(oaT, 0) + ' CFM', {need}); }
