@@ -318,7 +318,7 @@ function syncTree(force) {
   const items = [], used = new Set(); let nd = 0, nt = 0, P0 = 0, Qm = 0, Qs = 0;
   const add = (n, parent) => { const d = n.v.d; if (used.has(d)) return; used.add(d); const id = 'rd' + (++nd), rd = d.shape === 'round', c = ductCalc(d);
     items.push({id, kind: 'duct', name: `${(DK[d.dk] || DK.oth).s} ${rd ? 'Ø' + (+d.dd || 300) : (+d.dw || 300) + '×' + (+d.dh || 250)}`, parent, shape: rd ? 'round' : 'rect', w: +d.dw || 300, h: +d.dh || 250, d: +d.dd || 300, L: +Math.max(0.5, n.L).toFixed(1), K: +(c.bends * bendC(d)).toFixed(2)});
-    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(supCfm(e.term)) || 300, dp: 25, open: +e.term.dmp > 0 ? +e.term.dmp : 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
+    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, sid: e.term.id, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(e.term.term ? supCfm(e.term) : +e.term.cfm || 0) || 300, dp: 25, open: +e.term.dmp > 0 ? +e.term.dmp : 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
   for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f), Rint = Math.max(0, +f.dp || 0) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2); P0 = Math.max(P0, C.P0); Qm += Math.sqrt(C.P0 / (C.P0 / C.Qmax ** 2 + Rint)) / CFM;   /* แรงดันเพิ่ม (ไส้กรองตัน) ลดลมสูงสุด */ Qs += (+f.qr || 0) * fanEff(f) * (SPD[f.spd] || SPD.hi)[0]; }
   // ตัดท่อที่ไม่มีหน้ากากต่ออยู่ปลายทาง (ท่อตัน/ท่อสำรอง) ออกจากผังท่อ ไม่ให้ดูเหมือนต่อไม่ถึง
   for (let ch = true; ch;) { ch = false; for (let n = items.length - 1; n >= 0; n--) { const it = items[n]; if (it.kind === 'duct' && !items.some(o => o.parent === it.id)) { items.splice(n, 1); ch = true; } } }
@@ -846,10 +846,12 @@ $('rApplyScale').addEventListener('click', () => {
 
 // ---------- ช่องกรอกค่า ----------
 const terms = () => (AF.S.items || []).filter(x => x.kind === 'term');
-function supCfm(it) { if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
+const netOn = () => { const r = room(); return r.useNet !== false && AF.S.treeSrc === 'room' && AF.S.fan && AF.S.fan.mode === 'curve' && !!AF.R; };
+function supCfm(it) { if (!it.term && it.t === 'sup' && netOn()) { const t = terms().find(x => x.sid === it.id); if (t) return AF.R.q[t.id] || 0; }
+  if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
 const THK = {rTout: 'tout', rRhout: 'rhout', rOdoor: 'odoor', rOa: 'oa', rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEq: 'eq', rEnv: 'env', rMet: 'met', rClo: 'clo', rRh: 'rh'};
 const r2 = v => Math.round(+v * 100) / 100;
-function syncRoom() { const r = room(); $('rPreset').value = r.preset || ''; $('rLeak').value = r.th.leak || ''; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
+function syncRoom() { const r = room(); $('rUseNet').checked = r.useNet !== false; $('rPreset').value = r.preset || ''; $('rLeak').value = r.th.leak || ''; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
 $('rPreset').addEventListener('change', e => { const r = room(), k = e.target.value; r.preset = k; const P = PRESETS[k];
   if (P) { const o = presetApply(r, P); $('rHint').textContent = `ตั้งค่าตาม "${P.n}" แล้ว: ${r.th.people} คน · ไฟ ${P.light} W/m² · อุปกรณ์ ${P.eq} W/m² · ห้อง ${r.th.tset} °C · ลมจ่าย ${r.th.ts} °C · OA ${r.th.oa} CFM (${o.oaWhy}) · ความชื้น ${r.th.rh}% · ACH ขั้นต่ำ ${o.ach} (${P.std})`; }
   syncRoom(); save(); });
@@ -2171,7 +2173,7 @@ function projSum(r, nm) { const sup = r.items.filter(i => i.t === 'sup'), fans =
   if (!T.particles) { const E = dustEstimate(r, 0); if (E) for (const k of DUSTS) if (E.size[k]) iso[k] = {mx: E.size[k].mx, av: E.size[k].av, cls: E.size[k].cls, nf: E.size[k].n - E.size[k].pass, n: E.size[k].n, est: 1}; }
   const act = fans.map(f => fanActual(f, r)).filter(Boolean)[0];
   return {nm, r, S, a, nSup: sup.length, qDesign: sup.reduce((x, i) => x + (+i.cfm || 0), 0), qMeas: sup.reduce((x, i) => x + (+i.meas || 0), 0), nRet: r.items.filter(i => i.t === 'ret').length, nDuct: r.items.filter(i => i.t === 'duct').length,
-    fans: fans.map(f => ({name: f.name || 'เครื่อง', qr: +f.qr || 0, esp: +f.esp || 0, eff: Math.round(fanEff(f) * 100)})), act: act ? Math.round(act.pct * 100) : null, T, iso, ts: +r.th.ts, oa: +r.th.oa || 0, tset: +r.th.tset}; }
+    fans: fans.map(f => { const a = fanActual(f, r); return {name: f.name || 'เครื่อง', qr: +f.qr || 0, esp: +f.esp || 0, eff: Math.round(fanEff(f) * 100), act: a ? Math.round(a.pct * 100) : null}; }), act: act ? Math.round(act.pct * 100) : null, T, iso, ts: +r.th.ts, oa: +r.th.oa || 0, tset: +r.th.tset}; }
 function cmpTable(A, B) { // A = เทียบกับ (เช่น Before), B = โปรเจกต์นี้ (เช่น After)
   const fmt = (v, u = '', d = 0) => v == null || v === '' || Number.isNaN(v) ? '–' : (typeof v === 'number' ? (d ? f1(v, d) : Math.round(v).toLocaleString('en-US')) : esc(v)) + (u ? ' ' + u : '');
   const diff = (x, y, better, d = 0) => { if (x == null || y == null || typeof x !== 'number' || typeof y !== 'number') return ''; const dv = y - x; if (Math.abs(dv) < 10 ** -d / 2) return '<span class="note">เท่าเดิม</span>';
@@ -2179,8 +2181,7 @@ function cmpTable(A, B) { // A = เทียบกับ (เช่น Before),
   const rows = [], sec = t => rows.push(`<tr><th colspan="4" style="text-align:left;background:var(--soft)">${t}</th></tr>`), row = (l, x, y, u, better, d) => rows.push(`<tr><td style="text-align:left">${l}</td><td>${fmt(x, u, d)}</td><td>${fmt(y, u, d)}</td><td>${diff(x, y, better, d)}</td></tr>`);
   sec('ระบบลม'); row('จำนวนหัวจ่าย', A.nSup, B.nSup, 'หัว', 'up'); row('ลมจ่ายรวมตามที่ตั้ง', A.qDesign, B.qDesign, 'CFM', 'up'); row('ลมวัดจริงที่หัวจ่ายรวม', A.qMeas || null, B.qMeas || null, 'CFM', 'up'); row('ช่องลมกลับ', A.nRet, B.nRet, 'จุด'); row('ท่อดัก', A.nDuct, B.nDuct, 'เส้น');
   row('อุณหภูมิลมจ่าย', A.ts, B.ts, '°C', null, 1); row('อากาศภายนอก (OA)', A.oa, B.oa, 'CFM');
-  const nf = Math.max(A.fans.length, B.fans.length); for (let i = 0; i < nf; i++) { const x = A.fans[i], y = B.fans[i]; row(`เครื่อง ${esc((y || x).name)}: ลมตามสเปค`, x && x.qr, y && y.qr, 'CFM', 'up'); row(`เครื่อง ${esc((y || x).name)}: ตั้งทำงานที่`, x && x.eff, y && y.eff, '%', 'up'); }
-  row('ประสิทธิภาพจริงจากค่าวัด', A.act, B.act, '%', 'up');
+  const nf = Math.max(A.fans.length, B.fans.length); for (let i = 0; i < nf; i++) { const x = A.fans[i], y = B.fans[i]; row(`เครื่อง ${esc((y || x).name)}: ลมตามสเปค`, x && x.qr, y && y.qr, 'CFM', 'up'); row(`เครื่อง ${esc((y || x).name)}: ตั้งทำงานที่`, x && x.eff, y && y.eff, '%', 'up'); row(`เครื่อง ${esc((y || x).name)}: ทำได้จริงจากค่าวัด`, x && x.act, y && y.act, '%', 'up'); }
   sec('อัตราเปลี่ยนอากาศ (ACH)' + (B.r.req && B.r.req.ach ? ` — เป้า ${B.r.req.ach} ACH` : '')); row('ผลจำลอง', A.S && A.S.ach, B.S && B.S.ach, 'ACH', 'up', 1); row('วัดจริง', A.a.meas, B.a.meas, 'ACH', 'up', 1); row('สเปคเครื่อง × ประสิทธิภาพ', A.a.spec, B.a.spec, 'ACH', 'up', 1);
   sec('ผลวัดจริงหน้างาน'); row('รายงาน', A.T.report ? `${A.T.report} (${A.T.date || ''})` : null, B.T.report ? `${B.T.report} (${B.T.date || ''})` : null);
   for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (!x && !y) continue; row(`ฝุ่น ≥${k} µm สูงสุด${(x && x.est) || (y && y.est) ? ' <small class="note">(* = ประเมิน)</small>' : ''}`, x && x.mx, y && y.mx, '/ม³', 'down'); rows.push(`<tr><td style="text-align:left">ฝุ่น ≥${k} µm ตรงกับ</td><td>${x ? isoTxt(x.cls) + (x.est ? '*' : '') : '–'}</td><td>${y ? isoTxt(y.cls) + (y.est ? '*' : '') : '–'}</td><td>${x && y ? (y.cls < x.cls ? `<b style="color:#1a7f37">ดีขึ้น ${x.cls - y.cls} ระดับ</b>` : y.cls > x.cls ? `<b style="color:#b00020">แย่ลง ${y.cls - x.cls} ระดับ</b>` : '<span class="note">เท่าเดิม</span>') : ''}</td></tr>`); row(`จุดที่เกิน ISO 7 (≥${k} µm)`, x && x.nf, y && y.nf, 'จุด', 'down'); }
@@ -2349,7 +2350,7 @@ async function fixPass() {
   const st = msg => { $('rMsg2').textContent = msg; $('rMsg2').className = 'note'; };
   const sups = () => r.items.filter(i => i.t === 'sup' && supCfm(i) > 0), free = () => sups().filter(i => !i.term), acs = () => r.items.filter(i => i.t === 'ac');
   if (!sups().length && !acs().length) { $('rMsg2').textContent = 'ยังไม่มีหัวจ่ายหรือแอร์ในห้อง'; $('rMsg2').className = 'lo'; return; }
-  const h0 = hist.length, s0 = snapNow(); btn.disabled = true; $('rAuto').disabled = true;
+  const h0 = hist.length, s0 = snapNow(); btn.disabled = true; $('rAuto').disabled = true; const net0 = r.useNet; r.useNet = false;
   const cl = (v, a, b) => Math.max(a, Math.min(b, v)), vlim = it => kindOf(it) === 'nozzle' ? 12 : TYPES[kindOf(it)].mount === 'wall' ? 5 : 4;
   const sizeFor = (it, fac) => { const T = TYPES[kindOf(it)]; if (!T.sizes) return null; for (const z of T.sizes) { const p = parseSize(z), tmp = Object.assign({}, it, {size: z, w: p.w, d: p.d, hg: p.d, round: p.round ? 1 : 0}); if (supInfo(tmp).v0 <= vlim(it) * fac) return z; } return T.sizes[T.sizes.length - 1]; };
   try {
@@ -2459,6 +2460,7 @@ async function fixPass() {
   btn.disabled = false; $('rAuto').disabled = false;
 }
 $('rFix').addEventListener('click', fixPass);
+$('rUseNet').addEventListener('change', e => { room().useNet = e.target.checked; save(); $('rMsg2').textContent = e.target.checked ? (netOn() ? 'จำลองด้วยลมที่คำนวณจากท่อ พัดลม และแดมเปอร์ กด "จำลอง 3D" ใหม่' : 'ยังใช้ลมตามแบบ เพราะท่อยังต่อไม่ครบทุกหัว') : 'จำลองด้วยลมตามแบบของแต่ละหัว กด "จำลอง 3D" ใหม่'; $('rMsg2').className = 'note'; });
 $('bCmp') && $('bCmp').addEventListener('click', () => { const t = document.querySelector('[data-rtab=sim]'); if (t) t.click(); cmpOpen(); setTimeout(() => $('rCmpBox').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}), 50); });
 $('rCmp').addEventListener('click', () => { if (!$('rCmpBox').hidden) { $('rCmpBox').hidden = true; return; } cmpOpen(); });
 $('rCmpBox').addEventListener('change', e => { if (e.target.id === 'rCmpSel') cmpRun(e.target.value); });
@@ -2525,7 +2527,7 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /IN
   if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); $('rUndo').click(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); $('rRedo').click(); } });
 $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent = 'แตะเลือกรายการที่ต้องการคัดลอกก่อน'; return; }
   const c = JSON.parse(JSON.stringify(sel)); c.id = nid(sel.t[0]); moveItem(c, 0.5, 0.5); if (onWall(c)) snapWall(c); room().items.push(c); sel = c; save(); draw(); props(); });
-window.__room = { connectTerms, orientFromFans, ductJoin, fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
+window.__room = { supCfm: i => supCfm(i), netOn: () => netOn(), connectTerms, orientFromFans, ductJoin, fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
 function buildReport() {
