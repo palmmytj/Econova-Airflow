@@ -84,6 +84,13 @@ const FANP = {
   ef: [[150, 100], [300, 150], [600, 200], [1000, 250], [2000, 300]]
 };
 const SPD = {hi: [1, 'สูง (High)'], med: [0.85, 'กลาง (Med)'], lo: [0.7, 'ต่ำ (Low)']};
+// ไส้กรอง: แรงดันตก Pa (ใหม่ / ค่าออกแบบกลางอายุ / ตันต้องเปลี่ยน) ค่าทั่วไปจาก EN 779/ISO 16890 และ EN 1822
+const FILT = {G3: {n: 'G3 (หยาบ)', i: 40, d: 90, f: 150}, G4: {n: 'G4 (Pre filter)', i: 50, d: 100, f: 150}, M5: {n: 'M5 / F5', i: 70, d: 150, f: 250}, F7: {n: 'F7 (Medium)', i: 100, d: 175, f: 250}, F8: {n: 'F8 (Medium)', i: 120, d: 210, f: 300}, F9: {n: 'F9', i: 140, d: 230, f: 300},
+  H13: {n: 'HEPA H13 (99.95% MPPS)', i: 200, d: 250, f: 450}, H14: {n: 'HEPA H14 (99.995% MPPS)', i: 250, d: 300, f: 500}};
+const FST = {new: ['i', 'ใหม่ (เพิ่งเปลี่ยน)'], mid: ['d', 'กลางอายุ (ค่าออกแบบ)'], dirty: ['f', 'ตัน (ถึงเวลาเปลี่ยน)']};
+// แรงดันตกในเครื่องที่ต่างจากจุดออกแบบ (สเปค ESP คิดที่ไส้กรองกลางอายุแล้ว): ใหม่ = ลมมากขึ้น, ตัน = ลมน้อยลง
+const filtExtra = f => { const F = f.filt || {}, k = (FST[F.st] || FST.mid)[0]; return ['pre', 'med'].reduce((a, s) => { const x = FILT[F[s]]; return a + (x ? x[k] - x.d : 0); }, 0); };
+const hepaDp = (r, it) => { const H = (r && r.hepa) || {}, x = FILT[H.cls]; if (!x || !it || it.t !== 'sup' || !TYPES[kindOf(it)].down || TYPES[kindOf(it)].ffu) return 0; return x[(FST[H.st] || FST.mid)[0]]; };
 const fanEff = f => { const e = +f.eff; return e > 0 ? Math.min(1.5, e / 100) : 1; };
 function fanCurve(f) { const Qr = Math.max(50, +f.qr || 1000) * CFM, Pr = Math.max(5, +f.esp || 50), P0 = Math.max(Pr * 1.05, +f.p0 > 0 ? +f.p0 : Pr * 1.7), n = (SPD[f.spd] || SPD.hi)[0] * fanEff(f);
   const Qmax = Qr / Math.sqrt(1 - Pr / P0); return {P0: P0 * n * n, Qmax: Qmax * n, at: Q => Math.max(0, P0 * n * n * (1 - (Q / (Qmax * n)) ** 2))}; }
@@ -219,7 +226,7 @@ function ductR(d, s1, s2, Q) { const c = ductCalc(d, Math.max(30, Q / CFM)), Lse
     if ((u[0] * v[0] + u[1] * v[1]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1) < 0.97 && acc > s1 && acc <= s2) bends++; }
   return 1.2 / (2 * c.A * c.A) * (c.dpm > 0 ? c.dpm / (1.2 * c.V * c.V / 2) * Lseg : 0.02 * Lseg / c.De) + 1.2 / (2 * c.A * c.A) * bendC(d) * bends; }
 // ความต้านทานหน้ากาก: Δp ≈ 1.5 × แรงดันความเร็วที่พื้นที่ลมผ่านจริง (ค่าทั่วไปของหน้ากากฝ้า/ช่องลมกลับ)
-function termR(t) { let ak; if (t.t === 'sup') ak = supInfo(t).ak; else ak = Math.max(0.005, (+t.w || 0.6) * (t.pos === 'ceil' ? +t.d || 0.6 : +t.hg || 0.3) * 0.7); return 1.5 * 1.2 / (2 * ak * ak); }
+function termR(t) { const hd = hepaDp(room(), t), qd = Math.max(1e-4, (+t.cfm || 300) * CFM); let ak; if (t.t === 'sup') ak = supInfo(t).ak; else ak = Math.max(0.005, (+t.w || 0.6) * (t.pos === 'ceil' ? +t.d || 0.6 : +t.hg || 0.3) * 0.7); return 1.5 * 1.2 / (2 * ak * ak) + hd / (qd * qd); }
 const parR = Rs => { const g = Rs.filter(R => R > 0).reduce((a, R) => a + 1 / Math.sqrt(R), 0); return g ? 1 / (g * g) : Infinity; };
 // สร้างโครงข่ายท่อที่ต่อกับเครื่อง แล้วหาจุดทำงาน (CFM, แรงดัน) และลมที่ออกแต่ละหน้ากาก
 function fanNet(f, r) {
@@ -244,7 +251,7 @@ function fanNet(f, r) {
     for (const e of n.ev) { const dp = n.R === Infinity ? 0 : null; const Rpar = e.Rdown == null ? e.Rb : parR([e.Rb, e.Rdown]), p = Rpar * q * q, qb = e.Rdown == null ? q : Math.sqrt(p / e.Rb);
       if (e.kid) flow(e.kid, qb, out); else out.term.set(e.term, qb); q -= qb; if (q < 1e-6) break; } };
   let Q = (+f.qr || 1000) * CFM, res = null;
-  const C = fanCurve(f), Rint = Math.max(0, +f.dp || 0) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2);
+  const C = fanCurve(f), Rint = (Math.max(0, +f.dp || 0) + filtExtra(f)) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2);
   for (let it = 0; it < 5; it++) {   // วนปรับแรงเสียดทานตามลมจริงในแต่ละท่อ
     const Rs = supT.length ? parR(supT.map(n => Rof(n, Q))) : 0, Rr0 = suc.length ? parR(suc.map(n => Rof(n, Q))) : 0, Rr = isFinite(Rr0) ? Rr0 : 0, Rsys = Rs + Rr + Rint;   // ท่อกลับที่ไม่ถึงหน้ากาก = ดูดจากฝ้า/ห้องโดยตรง (ไม่คิดความต้านทาน)
     if (!(supT.length || suc.length)) { res = {err: 'ยังไม่มีท่อต่อกับเครื่อง: วาดท่อให้เริ่ม (หรือจบ) ที่ตัวเครื่อง โดยแตะบนเครื่องเป็นจุดแรกหรือจุดสุดท้าย'}; break; }
@@ -318,8 +325,8 @@ function syncTree(force) {
   const items = [], used = new Set(); let nd = 0, nt = 0, P0 = 0, Qm = 0, Qs = 0;
   const add = (n, parent) => { const d = n.v.d; if (used.has(d)) return; used.add(d); const id = 'rd' + (++nd), rd = d.shape === 'round', c = ductCalc(d);
     items.push({id, kind: 'duct', name: `${(DK[d.dk] || DK.oth).s} ${rd ? 'Ø' + (+d.dd || 300) : (+d.dw || 300) + '×' + (+d.dh || 250)}`, parent, shape: rd ? 'round' : 'rect', w: +d.dw || 300, h: +d.dh || 250, d: +d.dd || 300, L: +Math.max(0.5, n.L).toFixed(1), K: +(c.bends * bendC(d)).toFixed(2)});
-    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, sid: e.term.id, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(e.term.term ? supCfm(e.term) : +e.term.cfm || 0) || 300, dp: 25, open: +e.term.dmp > 0 ? +e.term.dmp : 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
-  for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f), Rint = Math.max(0, +f.dp || 0) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2); P0 = Math.max(P0, C.P0); Qm += Math.sqrt(C.P0 / (C.P0 / C.Qmax ** 2 + Rint)) / CFM;   /* แรงดันเพิ่ม (ไส้กรองตัน) ลดลมสูงสุด */ Qs += (+f.qr || 0) * fanEff(f) * (SPD[f.spd] || SPD.hi)[0]; }
+    for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, sid: e.term.id, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(e.term.term ? supCfm(e.term) : +e.term.cfm || 0) || 300, dp: 25 + hepaDp(r, e.term), open: +e.term.dmp > 0 ? +e.term.dmp : 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
+  for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f), Rint = (Math.max(0, +f.dp || 0) + filtExtra(f)) / Math.max(1e-6, ((+f.qr || 1000) * CFM) ** 2); P0 = Math.max(P0, C.P0); Qm += Math.sqrt(C.P0 / Math.max(C.P0 / C.Qmax ** 2 * 0.25, C.P0 / C.Qmax ** 2 + Rint)) / CFM;   /* แรงดันเพิ่ม (ไส้กรองตัน) ลดลมสูงสุด */ Qs += (+f.qr || 0) * fanEff(f) * (SPD[f.spd] || SPD.hi)[0]; }
   // ตัดท่อที่ไม่มีหน้ากากต่ออยู่ปลายทาง (ท่อตัน/ท่อสำรอง) ออกจากผังท่อ ไม่ให้ดูเหมือนต่อไม่ถึง
   for (let ch = true; ch;) { ch = false; for (let n = items.length - 1; n >= 0; n--) { const it = items[n]; if (it.kind === 'duct' && !items.some(o => o.parent === it.id)) { items.splice(n, 1); ch = true; } } }
   if (!items.some(i => i.kind === 'term')) return false;
@@ -629,12 +636,15 @@ const ptrs = new Map(); let penOn = false;
 // ---------- จุดวัดฝุ่น (ผลทดสอบห้องสะอาด ISO 14644-1) ----------
 const DUSTS = ['0.5', '1.0', '5.0'], ISO7 = {'0.5': 352000, '1.0': 83200, '5.0': 2930};
 let dustOn = false, dustSz = '0.5'; try { dustOn = localStorage.getItem('af_dust') === '1'; dustSz = localStorage.getItem('af_dsz') || '0.5'; } catch (e) {}
-function dustInfo(it, r = room(), sz = dustSz) { const T = r.test || {}, P = (T.particles || {})[sz] || [], v = +P[(+it.pos || 0) - 1], lim = +((T.limits || {})[sz]) || ISO7[sz];
+// ข้อมูลฝุ่นที่ใช้แสดง: ผลวัดจริง หรือ (โปรเจกต์ปรับปรุง) ค่าประมาณจากผลวัดห้องเดิม × ลมเดิม/ลมใหม่ × (1 − แหล่งฝุ่นที่ลด)
+function dustT(r = room()) { if (r.test) return r.test; const B = r.baseline; if (!B || !B.particles) return {}; const cut = r.dustEst && r.dustEst.show != null ? +r.dustEst.show : 0, E = dustEstimate(r, cut); if (!E) return {};
+  const P = {}; for (const k of DUSTS) P[k] = (B.particles[k] || []).map(v => Math.round(v * E.f)); return Object.assign({}, B, {particles: P, est: 1, cut, supply_cfm: Math.round(E.qN), by: 'ค่าประมาณจาก ' + (B.by || 'ผลวัดห้องเดิม'), report: (B.report || '') + ' (ประมาณ)'}); }
+function dustInfo(it, r = room(), sz = dustSz) { const T = dustT(r), P = (T.particles || {})[sz] || [], v = +P[(+it.pos || 0) - 1], lim = +((T.limits || {})[sz]) || ISO7[sz];
   return {v: isFinite(v) ? v : null, lim, k: isFinite(v) && lim ? v / lim : null}; }
 const dustCol = k => k == null ? '#8a94a0' : k <= 1 ? '#1a7f37' : k < 5 ? '#d97706' : '#b00020';
 const fmtN = v => v >= 1e6 ? f1(v / 1e6, 1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : Math.round(v).toLocaleString('en-US');
 // วางจุดวัดอัตโนมัติ (ตารางสม่ำเสมอในพื้นที่ห้องที่ไม่ใช่นอกห้อง/เสา) เมื่อยังไม่มีผังจุดวัดจริง — ทำเครื่องหมาย est
-function dustAuto(r) { const T = r.test || {}, n = Math.max(0, ...DUSTS.map(k => ((T.particles || {})[k] || []).length)); if (!n) return 0;
+function dustAuto(r) { const T = dustT(r), n = Math.max(0, ...DUSTS.map(k => ((T.particles || {})[k] || []).length)); if (!n) return 0;
   const blocked = (x, z) => r.items.some(v => (v.t === 'void' || v.t === 'col') && Math.abs(x - v.x) < v.w / 2 + 0.6 && Math.abs(z - v.z) < v.d / 2 + 0.6);
   let best = null; for (let g = Math.sqrt(r.W * r.L / n); g > 0.4 && !best; g *= 0.92) { const cand = [];
     for (let z = g / 2; z < r.L; z += g) for (let x = g / 2; x < r.W; x += g) if (!blocked(x, z)) cand.push([x, z]);
@@ -650,10 +660,11 @@ function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, B0 = r.ba
 function achUI() { const el = $('rAch'); if (!el) return; const a = achInfo(), chip = (lab, v, q, note) => v == null ? '' : `<span class="achc${a.tgt ? (v >= a.tgt ? ' ok' : ' bad') : ''}"><small>${lab}</small><b>${f1(v, 1)}</b> ACH${q ? `<small>${Math.round(q).toLocaleString('en-US')} CFM${note || ''}</small>` : ''}</span>`;
   el.innerHTML = `<b style="margin-right:4px">Air change rate</b>${chip('ผลจำลอง', a.sim, a.simQ)}${chip('วัดจริง', a.meas, a.measQ, room().test && room().test.date ? ' · ' + esc(room().test.date) : '')}${chip(a.effOn ? 'เครื่อง × ประสิทธิภาพ' : 'สเปคเครื่อง', a.spec, a.specQ)}${a.tgt ? `<span class="achc tgt"><small>เป้า${a.by ? ' ' + esc(a.by) : ''}</small><b>${a.tgt}</b> ACH</span>` : ''}<small class="note">ปริมาตรห้อง ${Math.round(a.vol).toLocaleString('en-US')} ม³</small>`;
   el.hidden = a.sim == null && a.meas == null && a.spec == null; }
-function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = room(), has = !!(r.test && r.test.particles), nd = r.items.filter(i => i.t === 'dust').length;
+function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = room(), DT = dustT(r), has = !!DT.particles, nd = r.items.filter(i => i.t === 'dust').length;
   b.setAttribute('aria-pressed', dustOn); b.textContent = dustOn ? 'จุดวัดฝุ่น: เปิด' : 'จุดวัดฝุ่น: ปิด'; $('rDustSz').value = dustSz; $('rDustSz').disabled = $('rDustAuto').disabled = !has;
-  const T = r.test || {}, P = (T.particles || {})[dustSz] || [], lim = (T.limits || {})[dustSz] || ISO7[dustSz], nf = P.filter(v => v > lim).length;
-  $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${P.length ? ` · ค่าสูงสุดตรงกับ <b>${isoTxt(isoOf(dustSz, Math.max(...P)))}</b>` : ''}${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
+  const T = DT, P = (T.particles || {})[dustSz] || [], lim = (T.limits || {})[dustSz] || ISO7[dustSz], nf = P.filter(v => v > lim).length;
+  const cs = $('rDustCut'); if (cs) { cs.hidden = !DT.est; if (DT.est) cs.value = String(DT.cut || 0); }
+  $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${DT.est ? `<b>ค่าประมาณหลังปรับปรุง</b> (ลม ${(+DT.supply_cfm).toLocaleString('en-US')} CFM, แหล่งฝุ่นลด ${Math.round((DT.cut || 0) * 100)}%) · ` : ''}${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${P.length ? ` · ค่าสูงสุดตรงกับ <b>${isoTxt(isoOf(dustSz, Math.max(...P)))}</b>` : ''}${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
@@ -952,7 +963,7 @@ function props(onlyVals) { queueMicrotask(lockUI);
     const L = Math.hypot(sel.x2 - sel.x1, sel.z2 - sel.z1);
     h = `<h3>ผนังภายใน · ยาว ${f1(L, 2)} m</h3><div class="g">${selF('mat', 'วัสดุ', [['solid', 'ผนังทึบ'], ['glass', 'กระจก']], sel.mat || 'solid')}${inp('th', 'ความหนา m')}${inp('h', 'ความสูง m (0 = ชนฝ้า)')}${inp('x1', 'ปลาย 1 X')}${inp('z1', 'ปลาย 1 Z')}${inp('x2', 'ปลาย 2 X')}${inp('z2', 'ปลาย 2 Z')}</div>
       <p class="note">ผนังเตี้ยกว่าฝ้า (เช่น partition) ลมจะลอดข้ามด้านบนได้ ลากจุดสี่เหลี่ยมที่ปลายเพื่อยืด/หดผนัง</p>`;
-  } else if (sel.t === 'dust') { const r = room(), T = r.test || {};
+  } else if (sel.t === 'dust') { const r = room(), T = dustT(r);
     const rows = DUSTS.map(k => { const d = dustInfo(sel, r, k); return `<tr><td>${k} µm</td><td style="text-align:right">${d.v == null ? '-' : d.v.toLocaleString('en-US')}</td><td style="text-align:right">${d.lim.toLocaleString('en-US')}</td><td style="color:${dustCol(d.k)};font-weight:700">${d.k == null ? '-' : d.k <= 1 ? 'ผ่าน' : 'เกิน ' + (d.k >= 10 ? Math.round(d.k) : f1(d.k, 1)) + '×'}</td></tr>`; }).join('');
     h = `<h3>จุดวัดฝุ่น Pos ${esc(sel.pos)}</h3><table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th style="text-align:left">ขนาด</th><th style="text-align:right">วัดได้ /ม³</th><th style="text-align:right">เกณฑ์ ISO 7</th><th></th></tr>${rows}</table>
       <div class="g" style="margin-top:8px">${inp('pos', 'เลขจุด (Pos)')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>
@@ -977,6 +988,13 @@ function props(onlyVals) { queueMicrotask(lockUI);
         <p class="note" id="rEffN" style="margin:2px 0 0">${effNote(sel)}</p><div id="rEffA">${actualNote(sel)}</div></div>
       ${selF('spd', 'ความเร็วพัดลม', Object.entries(SPD).map(([v, o]) => [v, o[1]]), sel.spd || 'hi')}${inp('dp', 'แรงดันเพิ่ม (ไส้กรองตัน/อุปกรณ์เสริม) Pa')}${inp('elev', 'ระดับติดตั้ง m')}
       <div><label for="rp-fname">ชื่อ/รหัสเครื่อง</label><input id="rp-fname" data-txt="name" maxlength="40" value="${esc(sel.name || '')}" placeholder="เช่น FCU-01"></div></div>
+      <div style="margin-top:8px;padding:8px 10px;border:1px solid var(--ln);border-radius:8px"><b>ระบบกรอง</b><div class="g" style="margin-top:6px">
+        ${selF('fpre', 'ไส้กรองหยาบในเครื่อง', [['', '— ไม่มี/ไม่ระบุ —'], ...['G3', 'G4'].map(k => [k, FILT[k].n])], (sel.filt || {}).pre || '')}
+        ${selF('fmed', 'ไส้กรองกลางในเครื่อง', [['', '— ไม่มี/ไม่ระบุ —'], ...['M5', 'F7', 'F8', 'F9'].map(k => [k, FILT[k].n])], (sel.filt || {}).med || '')}
+        ${selF('fst', 'สภาพไส้กรองในเครื่อง', Object.entries(FST).map(([k, v]) => [k, v[1]]), (sel.filt || {}).st || 'mid')}
+        ${selF('hcls', 'HEPA ที่หัวจ่าย (ทั้งห้อง)', [['', '— ไม่คิดแรงดันตก —'], ...['H13', 'H14'].map(k => [k, FILT[k].n])], (room().hepa || {}).cls || '')}
+        ${selF('hst', 'สภาพ HEPA', Object.entries(FST).map(([k, v]) => [k, v[1]]), (room().hepa || {}).st || 'mid')}</div>
+        <p class="note" style="margin:4px 0 0">${(() => { const H = room().hepa || {}, x = FILT[H.cls], e = filtExtra(sel); return `ไส้กรองในเครื่องต่างจากจุดออกแบบ ${e > 0 ? '+' : ''}${e} Pa${x ? ` · HEPA ${H.cls} ตก ${x[(FST[H.st] || FST.mid)[0]]} Pa ต่อหัว (ที่ลมตามแบบ)` : ''} · สเปค ESP ของเครื่องคิดที่ไส้กรองกลางอายุแล้ว ใส่ใหม่ลมจะมากขึ้น ตันลมจะลดลง`; })()}</p></div>
       ${sel.spec ? `<details open style="margin-top:8px"><summary><b>สเปคเครื่องตามเอกสาร</b>${sel.spec.src ? ` <small class="note">${esc(sel.spec.src)}</small>` : ''}</summary><table class="stack" style="font-size:13px">${(sel.spec.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>${sel.spec.note ? `<p class="note">${esc(sel.spec.note)}</p>` : ''}</details>` : ''}
       <div id="rFanRes"></div>`;
   } else if (sel.t === 'duct') {
@@ -1004,6 +1022,9 @@ $('rProps').addEventListener('input', e => {
   if (e.target.dataset.blow !== undefined) { sel.blow = [...$('rProps').querySelectorAll('[data-blow]')].filter(c => c.checked).map(c => c.dataset.blow).join(''); if (!sel.blow) { e.target.checked = true; sel.blow = e.target.dataset.blow; } save(); draw(); props(); return; }
   if (sel && sel.t === 'fan' && e.target.dataset.k === 'preset') { const [q, p] = e.target.value.split('|'); if (q) { sel.qr = +q; sel.esp = +p; sel.p0 = ''; } save(); props(); draw(); return; }
   if (sel && sel.t === 'fan' && e.target.dataset.k === 'fk') { const T = FANT[e.target.value]; sel.fk = e.target.value; if (T) { sel.w = T.w; sel.d = T.d; const p = (FANP[sel.fk] || [])[Math.floor((FANP[sel.fk] || []).length / 2)]; if (p) { sel.qr = p[0]; sel.esp = p[1]; sel.p0 = ''; } } save(); props(); draw(); return; }
+  if (sel && sel.t === 'fan' && ['fpre', 'fmed', 'fst', 'hcls', 'hst'].includes(e.target.dataset.k)) { const k = e.target.dataset.k, v = e.target.value, r = room();
+    if (k[0] === 'f') { sel.filt = Object.assign({}, sel.filt, {[{fpre: 'pre', fmed: 'med', fst: 'st'}[k]]: v}); } else { r.hepa = Object.assign({st: 'mid'}, r.hepa, {[k === 'hcls' ? 'cls' : 'st']: v}); }
+    save(); props(); draw(); return; }
   if (sel && sel.t === 'duct' && e.target.dataset.k === 'dh') sel.hEst = 0;
   if (e.target.dataset.txt !== undefined) { sel[e.target.dataset.txt] = e.target.value.slice(0, 60); save(); draw(); return; }
   const k = e.target.dataset.k; if (!k) return;
@@ -1191,8 +1212,9 @@ for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEve
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.pn.cad.cadfs') && !document.fullscreenElement) setFull(false); });
 window.addEventListener('resize', () => { if (document.querySelector('.pn.cad.cadfs')) { sizeCanvas(); draw(); } });
 $('rDust').addEventListener('click', () => { dustOn = !dustOn; try { localStorage.setItem('af_dust', dustOn ? '1' : '0'); } catch (e) {} const r = room();
-  if (dustOn && r.test && r.test.particles && !r.items.some(i => i.t === 'dust') && !isLocked()) { const n = dustAuto(r); if (n) { save(); $('rHint').textContent = `วางจุดวัดฝุ่น ${n} จุดแบบสมมติ (เส้นประ) ลากย้ายให้ตรงจุดที่วัดจริง`; } }
+  if (dustOn && dustT(r).particles && !r.items.some(i => i.t === 'dust') && !isLocked()) { const n = dustAuto(r); if (n) { save(); $('rHint').textContent = `วางจุดวัดฝุ่น ${n} จุดแบบสมมติ (เส้นประ) ลากย้ายให้ตรงจุดที่วัดจริง`; } }
   if (!dustOn && sel && sel.t === 'dust') { sel = null; props(); } dustUI(); draw(); });
+$('rDustCut').addEventListener('change', e => { const r = room(); r.dustEst = Object.assign({cuts: [0.5, 0.8, 0.9]}, r.dustEst, {show: +e.target.value}); save(); dustUI(); draw(); });
 $('rDustSz').addEventListener('change', e => { dustSz = e.target.value; try { localStorage.setItem('af_dsz', dustSz); } catch (x) {} dustUI(); draw(); if (sel && sel.t === 'dust') props(); });
 $('rDustAuto').addEventListener('click', () => { if (isLocked()) return lockBlocked(); const r = room(); if (r.items.some(i => i.t === 'dust' && !i.est) && !confirm('มีจุดวัดที่จัดตำแหน่งแล้ว จะวางใหม่ทั้งหมดแบบสมมติหรือไม่?')) return; const n = dustAuto(r); dustOn = true; try { localStorage.setItem('af_dust', '1'); } catch (e) {} save(); dustUI(); draw(); $('rHint').textContent = n ? `วางจุดวัดฝุ่น ${n} จุดแล้ว (ตำแหน่งสมมติ)` : 'ไม่มีผลวัดฝุ่นในโปรเจกต์'; });
 $('rLock').addEventListener('click', () => { const r = room(); r.locked = !r.locked; if (r.locked) { setTool('sel'); ghost = null; } $('rHint').textContent = r.locked ? 'ล็อกผังแล้ว: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขไม่ได้ · กดบันทึกโปรเจกต์เพื่อให้ล็อกติดไปด้วย' : 'ปลดล็อกแล้ว แก้ไขผังได้ตามปกติ';
