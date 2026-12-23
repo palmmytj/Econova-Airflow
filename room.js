@@ -404,7 +404,7 @@ function draw() {
   // ผนังรอบห้อง (ลากขอบได้)
   ctx.strokeStyle = ink; ctx.globalAlpha = 0.85; ctx.lineWidth = 6; ctx.strokeRect(sx(0) - 3, sz(0) - 3, r.W * view.s + 6, r.L * view.s + 6); ctx.globalAlpha = 1;
   ctx.font = '12px Inter, sans-serif'; ctx.fillStyle = mut;
-  ctx.fillText(`${f1(r.W)} × ${f1(r.L)} m · สูง ${f1(r.H)} m`, sx(0), sz(0) - 10);
+  { const a = achInfo(r), v = a.sim ?? a.meas ?? a.spec; ctx.fillText(`${f1(r.W)} × ${f1(r.L)} m · สูง ${f1(r.H)} m${v != null ? ` · ${f1(v, 1)} ACH${a.sim != null ? ' (จำลอง)' : a.meas != null ? ' (วัดจริง)' : ' (สเปค)'}${a.tgt ? ` / เป้า ${a.tgt}` : ''}` : ''}`, sx(0), sz(0) - 10); }
   const order = [...r.items].sort((a, b) => ({obs: 0, furn: 0, wall: 1, door: 2}[a.t] ?? 3) - ({obs: 0, furn: 0, wall: 1, door: 2}[b.t] ?? 3));
   for (const it of order) {
     if (it.t === 'duct') continue;
@@ -607,7 +607,15 @@ function dustAuto(r) { const T = r.test || {}, n = Math.max(0, ...DUSTS.map(k =>
   if (!best) return 0; const step = best.length / n; r.items = r.items.filter(i => i.t !== 'dust');
   for (let i = 0; i < n; i++) { const [x, z] = best[Math.floor(i * step)]; r.items.push({id: nid('ds'), t: 'dust', pos: i + 1, x: +x.toFixed(2), z: +z.toFixed(2), w: 0.6, d: 0.6, est: 1}); }
   return n; }
-function dustUI() { const b = $('rDust'); if (!b) return; const r = room(), has = !!(r.test && r.test.particles), nd = r.items.filter(i => i.t === 'dust').length;
+// ---------- อัตราเปลี่ยนอากาศ (Air change rate) ----------
+function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), vol = (+T.volume || +T.volume_m3) || Math.max(1, (r.W * r.L - voids) * r.H), k = 1.699 / vol;
+  const sup = r.items.filter(i => i.t === 'sup'), qM = +T.supply_cfm || (sup.some(i => +i.meas > 0) ? sup.reduce((a, i) => a + (+i.meas || 0), 0) : 0), qF = r.items.filter(i => i.t === 'fan').reduce((a, i) => a + (+i.qr || 0), 0);
+  const P = PRESETS[effPreset(r)], tgt = (r.req && r.req.ach) || (P && P.ach) || 0;
+  return {vol, tgt, by: r.req && r.req.ach ? r.req.by : P ? P.n : '', sim: F && F.Qs ? F.Qs / CFM * k : null, simQ: F && F.Qs ? F.Qs / CFM : null, meas: +T.ach || (qM ? qM * k : null), measQ: qM, spec: qF ? qF * k : null, specQ: qF}; }
+function achUI() { const el = $('rAch'); if (!el) return; const a = achInfo(), chip = (lab, v, q, note) => v == null ? '' : `<span class="achc${a.tgt ? (v >= a.tgt ? ' ok' : ' bad') : ''}"><small>${lab}</small><b>${f1(v, 1)}</b> ACH${q ? `<small>${Math.round(q).toLocaleString('en-US')} CFM${note || ''}</small>` : ''}</span>`;
+  el.innerHTML = `<b style="margin-right:4px">Air change rate</b>${chip('ผลจำลอง', a.sim, a.simQ)}${chip('วัดจริง', a.meas, a.measQ, room().test && room().test.date ? ' · ' + esc(room().test.date) : '')}${chip('สเปคเครื่อง', a.spec, a.specQ)}${a.tgt ? `<span class="achc tgt"><small>เป้า${a.by ? ' ' + esc(a.by) : ''}</small><b>${a.tgt}</b> ACH</span>` : ''}<small class="note">ปริมาตรห้อง ${Math.round(a.vol).toLocaleString('en-US')} ม³</small>`;
+  el.hidden = a.sim == null && a.meas == null && a.spec == null; }
+function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = room(), has = !!(r.test && r.test.particles), nd = r.items.filter(i => i.t === 'dust').length;
   b.setAttribute('aria-pressed', dustOn); b.textContent = dustOn ? 'จุดวัดฝุ่น: เปิด' : 'จุดวัดฝุ่น: ปิด'; $('rDustSz').value = dustSz; $('rDustSz').disabled = $('rDustAuto').disabled = !has;
   const T = r.test || {}, P = (T.particles || {})[dustSz] || [], lim = (T.limits || {})[dustSz] || ISO7[dustSz], nf = P.filter(v => v > lim).length;
   $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
@@ -1966,7 +1974,7 @@ function show3d(F, lines, keepCam) {
   const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = (pres ? new THREE.Vector3(1, 0.42, 1.3) : new THREE.Vector3(1, 0.85, 1.15)).normalize().multiplyScalar(dist * (pres ? 0.95 : 1));
   if (!keepCam) { R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update(); }
   $('rSliceY').max = (F.H - 0.05).toFixed(2); $('rVSliceZ').max = (F.L - 0.05).toFixed(2); if (+$('rVSliceZ').value > F.L) $('rVSliceZ').value = (F.L / 2).toFixed(2);
-  stepParts(true); buildLabels(F); R3.sc3 = sc; R3.P3 = P; buildDust3(F, sc, P); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
+  stepParts(true); buildLabels(F); R3.sc3 = sc; R3.P3 = P; buildDust3(F, sc, P); achUI(); setView(R3.mode || 'flow', !!R3.shown); R3.shown = true;
 }
 function stepArrows(init) {
   const A = R3.marr; if (!A) return; const t = R3.flowU.time.value, dt = init || A.last === null ? 0 : Math.max(0, Math.min(0.1, t - A.last)); A.last = t;
@@ -2163,7 +2171,7 @@ function fixDiff(js0, r) { const a = JSON.parse(js0), A = new Map(a.items.map(i 
   return {rows: [...g.values()], n: raw.length, marks}; }
 // ---------- คำแนะนำจากผลวัดจริงหน้างาน (เช่น รายงานทดสอบคลีนรูม) ----------
 function measAdvice(r, F) { const T = r.test; if (!T || !T.particles) return '';
-  const sup = r.items.filter(i => i.t === 'sup'), mq = i => +i.meas > 0 ? +i.meas : +i.cfm || 0, Q = +T.supply_cfm || sup.reduce((a, i) => a + mq(i), 0), vol = +T.volume || r.W * r.L * r.H;
+  const sup = r.items.filter(i => i.t === 'sup'), mq = i => +i.meas > 0 ? +i.meas : +i.cfm || 0, Q = +T.supply_cfm || sup.reduce((a, i) => a + mq(i), 0), vol = (+T.volume || +T.volume_m3) || r.W * r.L * r.H;
   const lim5 = +((T.limits || {})['0.5']) || ISO7['0.5'], cls = lim5 <= 35200 ? 6 : lim5 <= 352000 ? 7 : 8, RQ = r.req || {}, achT = RQ.ach || (cls === 6 ? 90 : cls === 7 ? 40 : 20), achM = +T.ach || Q * 1.699 / vol, li = [];
   const ms = sup.filter(i => +i.meas > 0).map(i => +i.meas).sort((a, b) => a - b), med = ms[ms.length >> 1] || 0, low = sup.filter(i => +i.meas > 0 && +i.meas < med * 0.7);
   const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0), qF = fans.reduce((a, i) => a + +i.qr, 0);
