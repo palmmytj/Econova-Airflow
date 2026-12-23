@@ -94,7 +94,7 @@ const hepaDp = (r, it) => { const H = (r && r.hepa) || {}, x = FILT[H.cls]; if (
 const fanEff = f => { const e = +f.eff; return e > 0 ? Math.min(1.5, e / 100) : 1; };
 function fanCurve(f) { const Qr = Math.max(50, +f.qr || 1000) * CFM, Pr = Math.max(5, +f.esp || 50), P0 = Math.max(Pr * 1.05, +f.p0 > 0 ? +f.p0 : Pr * 1.7), n = (SPD[f.spd] || SPD.hi)[0] * fanEff(f);
   const Qmax = Qr / Math.sqrt(1 - Pr / P0); return {P0: P0 * n * n, Qmax: Qmax * n, at: Q => Math.max(0, P0 * n * n * (1 - (Q / (Qmax * n)) ** 2))}; }
-const effNote = f => { const e = fanEff(f), q = (+f.qr || 0) * e * (SPD[f.spd] || SPD.hi)[0]; return `ลมที่จุดพิกัดประมาณ <b>${Math.round(q).toLocaleString('en-US')} CFM</b> จากสเปค ${(+f.qr || 0).toLocaleString('en-US')} CFM${e < 1 ? ' (เครื่องเสื่อม/ไส้กรองตัน/สายพานหลวม)' : e > 1 ? ' (เร่งเกินพิกัด ต้องเช็คมอเตอร์)' : ''}`; };
+const effNote = f => { const e = fanEff(f), q = (+f.qr || 0) * e * (SPD[f.spd] || SPD.hi)[0]; return `ลมที่จุดพิกัดประมาณ <b>${Math.round(q).toLocaleString('en-US')} CFM</b> จากสเปค ${(+f.qr || 0).toLocaleString('en-US')} CFM${e < 1 ? ' (เครื่องเสื่อม/ไส้กรองตัน/สายพานหลวม)' : e > 1 ? ` (เร่งเกินพิกัด: รอบพัดลม +${Math.round((e - 1) * 100)}% ต้องเปลี่ยนพูลเลย์/ใช้ VSD และกำลังมอเตอร์เพิ่มราว ${f1(e ** 3, 1)} เท่า ต้องเช็คมอเตอร์)` : ''}`; };
 // ปรับจูนเครื่องส่งลมให้จ่ายลมตามหัวจ่ายหลังแก้: % ของสเปค, แรงดัน, กำลังมอเตอร์ (กฎพัดลม)
 function fanTune(r) { const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0); if (!fans.length) return [];
   const sup = r.items.filter(i => i.t === 'sup' && !TYPES[kindOf(i)].ffu), qAllSup = sup.reduce((a, i) => a + supCfm(i), 0), qAll = fans.reduce((a, i) => a + +i.qr, 0);
@@ -984,7 +984,7 @@ function props(onlyVals) { queueMicrotask(lockUI);
       ${selF('preset', 'ขนาดมาตรฐาน (datasheet ทั่วไป)', [['', '— เลือกเพื่อเติมค่า —'], ...ps.map(([q, p]) => [q + '|' + p, `${q.toLocaleString('en-US')} CFM @ ESP ${p} Pa`])], '')}
       ${inp('qr', 'ลมพิกัด CFM (จาก datasheet)')}${inp('esp', 'แรงดันภายนอกที่พิกัด ESP Pa')}${inp('p0', 'แรงดันสูงสุดตอนลมเป็น 0 Pa', 'อัตโนมัติ ' + Math.round(Math.max(5, +sel.esp || 50) * 1.7))}
       <div style="grid-column:1/-1"><label for="rp-effr">ประสิทธิภาพเครื่อง (ลมที่ทำได้จริงเทียบสเปค) <b id="rEffV">${Math.round(fanEff(sel) * 100)}%</b></label>
-        <div style="display:flex;gap:8px;align-items:center"><input id="rp-effr" data-k="eff" type="range" min="10" max="120" step="1" value="${Math.round(fanEff(sel) * 100)}" style="flex:1"><input id="rp-eff" data-k="eff" type="number" min="10" max="150" step="1" inputmode="numeric" value="${esc(sel.eff ?? '')}" placeholder="100" style="width:80px"></div>
+        <div style="display:flex;gap:8px;align-items:center"><input id="rp-effr" data-k="eff" type="range" min="10" max="150" step="1" value="${Math.round(fanEff(sel) * 100)}" style="flex:1"><input id="rp-eff" data-k="eff" type="number" min="10" max="150" step="1" inputmode="numeric" value="${esc(sel.eff ?? '')}" placeholder="100" style="width:80px"></div>
         <p class="note" id="rEffN" style="margin:2px 0 0">${effNote(sel)}</p><div id="rEffA">${actualNote(sel)}</div></div>
       ${selF('spd', 'ความเร็วพัดลม', Object.entries(SPD).map(([v, o]) => [v, o[1]]), sel.spd || 'hi')}${inp('dp', 'แรงดันเพิ่ม (ไส้กรองตัน/อุปกรณ์เสริม) Pa')}${inp('elev', 'ระดับติดตั้ง m')}
       <div><label for="rp-fname">ชื่อ/รหัสเครื่อง</label><input id="rp-fname" data-txt="name" maxlength="40" value="${esc(sel.name || '')}" placeholder="เช่น FCU-01"></div></div>
