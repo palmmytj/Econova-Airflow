@@ -1768,7 +1768,7 @@ function show3d(F, lines, keepCam) {
     const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500), ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
     R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView, lbl, flowU: {time: {value: 0}}};
     const ro = new ResizeObserver(() => { const w = box.clientWidth, h = Math.round(Math.min(620, Math.max(340, w * 0.8))); renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }); ro.observe(box);
-    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (!reduce && !R3.paused) R3.flowU.time.value = window.__flowT ?? performance.now() / 1000; if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
+    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (!reduce && !R3.paused) { const nw = performance.now() / 1000; R3.ft = (R3.ft || 0) + Math.min(0.1, Math.max(0, nw - (R3.lt || nw))) * flowSpd; R3.lt = nw; R3.flowU.time.value = window.__flowT ?? R3.ft; } if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
     loop();
   }
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
@@ -1875,7 +1875,7 @@ function show3d(F, lines, keepCam) {
   R3.vref = vref; R3.tlo = lo; R3.thi = hi; R3.tmid = tmid; R3.valV = v => cmap(v / vref);
   R3.valT = t => hmap((t - lo) / (hi - lo));
   const cf = (l, i) => R3.valV(l[i * STR + 3]);
-  const rad = D * 0.0016, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
+  const rad = Math.min(D, 14) * 0.0016 * flowThk, fg = new THREE.Group();   // ห้องใหญ่ไม่ให้เส้นหนาตามขนาดห้อง sc.add(fg); R3.flowG = fg;
   const plo = Math.min(mt.tsup, mt.tmin), phi = Math.max(plo + 1, mt.tmax, mt.tret);
   if (pres) fg.add(glowLines(lines, (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo)), rad * 0.8, cx, cz, (F.W + F.L) * 0.7));
   else { fg.add(tubes(lines, cf, rad, cx, cz)); fg.add(arrows(lines, cf, rad * 1.3, cx, cz, Math.max(1.5, D * 0.3))); }
@@ -1910,7 +1910,7 @@ function stepArrows(init) {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), D = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color();
   A.st.forEach((s, n) => {
     const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
-    s.i += Math.max(0.08, l[i * STR + 3] * dt * 0.9 / A.ds);
+    s.i += Math.max(0.08 * flowSpd * (dt > 0 ? 1 : 0), l[i * STR + 3] * dt * 0.9 / A.ds);
     if (!s.lim) { let acc = 0, j = 1; for (; j < cnt; j++) { const o = j * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]); if (acc > A.maxL) break; } s.lim = Math.max(3, j - 1); }
     if (s.i >= s.lim - 2) s.i = 0; i = Math.floor(s.i);
     const a = i * STR, b = Math.min(s.lim, i + 3) * STR;
@@ -1923,10 +1923,10 @@ function stepArrows(init) {
 }
 let last = performance.now();
 function stepParts(init) {
-  const P = R3.parts, now = performance.now(), dt = init ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
+  const P = R3.parts, now = performance.now(), dt = init ? 0 : Math.min(0.05, (now - last) / 1000) * flowSpd; last = now;
   P.st.forEach((s, n) => {
     const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
-    s.i += Math.max(0.2, l[i * STR + 3] * dt * (R3.pres ? 0.9 : 2.5) / P.ds) * (init ? 0 : 1);
+    s.i += Math.max(0.2 * flowSpd, l[i * STR + 3] * dt * (R3.pres ? 0.9 : 2.5) / P.ds) * (init ? 0 : 1);
     if (s.i >= cnt - 1) s.i = 0; i = Math.floor(s.i);
     P.pp[n * 3] = l[i * STR] - P.cx; P.pp[n * 3 + 1] = l[i * STR + 1]; P.pp[n * 3 + 2] = l[i * STR + 2] - P.cz;
     P.pc[n * 3] = P.pc[n * 3 + 1] = P.pc[n * 3 + 2] = 1;
@@ -2182,6 +2182,11 @@ async function fixPass() {
 $('rFix').addEventListener('click', fixPass);
 $('rSlice').addEventListener('change', updateSlice);
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { if (R3 && R3.F) setView(b.dataset.view); else { document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (R3) R3.mode = b.dataset.view; else pendingView = b.dataset.view; } }));
+// ความเร็ว/ความหนาเส้นลม (จำค่าไว้ในเครื่อง)
+let flowSpd = 0.4, flowThk = 0.8; try { flowSpd = +localStorage.getItem('af_fspd') || 0.4; flowThk = +localStorage.getItem('af_fthk') || 0.8; } catch (e) {}
+$('rFSpd').value = flowSpd; $('rFSpdV').textContent = flowSpd.toFixed(2).replace(/0$/, '') + '×'; $('rFThk').value = String(flowThk);
+$('rFSpd').addEventListener('input', e => { flowSpd = +e.target.value; $('rFSpdV').textContent = flowSpd.toFixed(2).replace(/0$/, '') + '×'; try { localStorage.setItem('af_fspd', flowSpd); } catch (x) {} });
+$('rFThk').addEventListener('change', e => { flowThk = +e.target.value; try { localStorage.setItem('af_fthk', flowThk); } catch (x) {} if (R3 && R3.F) show3d(R3.F, R3.lines, true); });
 $('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });
 $('rVSlice').addEventListener('change', updateSlice); $('rVSliceZ').addEventListener('input', updateSlice);
 if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
