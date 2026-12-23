@@ -320,6 +320,8 @@ function syncTree(force) {
     items.push({id, kind: 'duct', name: `${(DK[d.dk] || DK.oth).s} ${rd ? 'Ø' + (+d.dd || 300) : (+d.dw || 300) + '×' + (+d.dh || 250)}`, parent, shape: rd ? 'round' : 'rect', w: +d.dw || 300, h: +d.dh || 250, d: +d.dd || 300, L: +Math.max(0.5, n.L).toFixed(1), K: +(c.bends * bendC(d)).toFixed(2)});
     for (const e of n.ev) { if (e.kid) add(e.kid, id); else if (e.term) { ++nt; items.push({id: 'rt' + nt, kind: 'term', name: e.term.name || 'H' + nt, parent: id, q: Math.round(supCfm(e.term)) || 300, dp: 25, open: 100, ...(+e.term.meas > 0 ? {meas: +e.term.meas} : {})}); } } };
   for (const f of fans) { const res = fanNet(f, r); if (!res || res.err || !res.trees) continue; for (const n of res.trees.sup) add(n, 'fan'); const C = fanCurve(f); P0 = Math.max(P0, C.P0); Qm += C.Qmax / CFM; Qs += (+f.qr || 0) * fanEff(f) * (SPD[f.spd] || SPD.hi)[0]; }
+  // ตัดท่อที่ไม่มีหน้ากากต่ออยู่ปลายทาง (ท่อตัน/ท่อสำรอง) ออกจากผังท่อ ไม่ให้ดูเหมือนต่อไม่ถึง
+  for (let ch = true; ch;) { ch = false; for (let n = items.length - 1; n >= 0; n--) { const it = items[n]; if (it.kind === 'duct' && !items.some(o => o.parent === it.id)) { items.splice(n, 1); ch = true; } } }
   if (!items.some(i => i.kind === 'term')) return false;
   // ถ้าหน้ากากจ่ายในห้องยังต่อท่อไม่ครบ: ใช้ลมรวมคงที่ = ผลรวมลมตามแบบของหน้ากากที่ต่อแล้ว (ไม่ให้ลมทั้งเครื่องไปลงหน้ากากไม่กี่ตัว)
   const tq = items.filter(i => i.kind === 'term'), nSup = r.items.filter(i => i.t === 'sup' && !TYPES[kindOf(i)].ffu).length, full = tq.length >= nSup;
