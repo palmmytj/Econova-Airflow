@@ -884,7 +884,7 @@ const THK = {rTout: 'tout', rRhout: 'rhout', rOdoor: 'odoor', rOa: 'oa', rTs: 't
 const r2 = v => Math.round(+v * 100) / 100;
 function syncRoom() { const r = room(); $('rUseNet').checked = r.useNet !== false; $('rPreset').value = r.preset || ''; isoUI(); $('rLeak').value = r.th.leak || ''; $('rLeakA').value = +r.th.leakA > 0 ? +r.th.leakA : ''; $('rLeakAW').hidden = r.th.leak !== 'custom'; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; volUI(); for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
 function isoUI() { const r = room(), c = isoTgt(r), e = $('rIso'); if (!e) return; e.value = c == null ? 'none' : String(c); if (e.selectedIndex < 0) { e.add(new Option('ISO ' + c, String(c))); e.value = String(c); } const P = PRESETS['iso' + c];
-  $('rIsoN').textContent = c == null ? 'ห้องทั่วไป: ไม่ตรวจคลาสฝุ่นและไม่แสดง PMV/PPD ทั้งในระบบและรายงาน ตรวจเฉพาะอุณหภูมิและลม' : `ตรวจฝุ่นที่ ISO ${c}: ≥0.5 µm ไม่เกิน ${isoLim(c, '0.5').toLocaleString('en-US')} อนุภาค/ม³${P && !(reqOf(r).ach) ? ` · ACH แนะนำในโปรแกรม ${P.ach}` : ''}`; }
+  $('rIsoN').textContent = c == null ? 'ห้องทั่วไป: ไม่ตรวจคลาสฝุ่นและไม่แสดง PMV/PPD ทั้งในระบบและรายงาน ตรวจเฉพาะอุณหภูมิและลม ส่วนลมโกรกแจ้งเพื่อทราบเท่านั้น' : `ตรวจฝุ่นที่ ISO ${c}: ≥0.5 µm ไม่เกิน ${isoLim(c, '0.5').toLocaleString('en-US')} อนุภาค/ม³${P && !(reqOf(r).ach) ? ` · ACH แนะนำในโปรแกรม ${P.ach}` : ''}`; }
 $('rIso').addEventListener('change', e => { const r = room(), v = e.target.value, isoP = /^iso\d$/.test(r.preset || ''); r.isoCls = v === 'none' ? 'none' : +v; if (v === 'none') { if (isoP) r.preset = ''; } else if (r.preset !== 'or' && r.preset !== 'patient') r.preset = PRESETS['iso' + v] ? 'iso' + v : '';
   if (isoTgt(r) == null && sel && sel.t === 'dust') { sel = null; props(); } save(); syncRoom(); dustUI(); draw(); agLast = null; $('rAgentBox').hidden = true; if (lastF && lastF.r) { lastF.r.isoCls = r.isoCls; lastF.r.preset = r.preset; stdUI(lastF); cmfUI(lastF); if (r.simSum) { r.simSum.checks = stdChecks(lastF).rows.map(o => ({k: o.k, label: o.label, ok: o.ok, val: String(o.val)})); save(); } }
   $('rHint').textContent = v === 'none' ? 'ตั้งเป็นห้องทั่วไปแล้ว (ไม่กำหนด ISO)' : `กำหนด ISO ${v} แล้ว · ค่าคน ความร้อน และอุณหภูมิยังเหมือนเดิม ถ้าต้องการตั้งค่าเริ่มต้นใหม่ ให้เลือกชนิดห้องอีกครั้ง`; });
@@ -2124,7 +2124,7 @@ function cmfUI(F) {
       ...(!pmvOn(F.r) ? [] : [[`${f1(c.pmv, 2)} · ${sens(c.pmv)}`, `PMV เฉลี่ย (−0.5 ถึง +0.5 = สบาย)`, Math.abs(c.pmv) <= 0.5 ? '' : Math.abs(c.pmv) <= 1 ? 'hi' : 'lo'],
       [f1(c.ppd, 0) + '%', 'PPD คนที่ไม่พอใจ (ควร ≤ 10%)', c.ppd <= 10 ? '' : c.ppd <= 20 ? 'hi' : 'lo'],
       [f1(c.pmvOk * 100, 0) + '%', 'พื้นที่ที่ |PMV| ≤ 0.5', g(c.pmvOk, 0.8, 0.5)]]),
-      [f1(c.drBad * 100, 0) + '%', 'พื้นที่ลมโกรก DR > 20%', c.drBad <= 0.1 ? '' : c.drBad <= 0.25 ? 'hi' : 'lo'],
+      [f1(c.drBad * 100, 0) + '%', pmvOn(F.r) ? 'พื้นที่ลมโกรก DR > 20%' : 'พื้นที่ลมโกรก DR > 20% (แจ้งเพื่อทราบ)', !pmvOn(F.r) || c.drBad <= 0.1 ? '' : c.drBad <= 0.25 ? 'hi' : 'lo'],
       [f1(c.ageOcc / 60, 1) + ' นาที', `อายุอากาศเฉลี่ยโซนคน (ค่าระบาย ${f1(c.tauN / 60, 1)} นาที)`, ''],
       [f1(c.eff * 100, 0) + '%', 'ประสิทธิภาพการเปลี่ยนอากาศ (ผสมดี 50%, แทนที่ > 50%)', c.eff >= 0.45 ? '' : 'hi']
     ].map(([b, s, k]) => `<div><b class="${k}">${b}</b><span>${s}</span></div>`).join('') + (pmvOn(F.r) ? `<p class="note" style="grid-column:1/-1;margin:0">คำนวณที่ ${f1(c.met, 1)} met · ${f1(c.clo, 1)} clo · ความชื้น ${f1(c.rh, 0)}% · อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ (ISO 7730, ASHRAE 55)</p>` : '');
@@ -2132,7 +2132,7 @@ function cmfUI(F) {
 // กล่องตรวจตามเกณฑ์ (เรียกซ้ำได้เมื่อเปลี่ยนข้อกำหนด ISO โดยไม่ต้องจำลองใหม่)
 function stdUI(F) {
     { const {P, rows} = stdChecks(F);
-      $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.map(o => `<li class="${o.ok ? '' : 'lo'}"><b>${o.ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${o.label} <span class="note">(${o.val})</span></li>`).join('')}</ul>${rows.some(o => !o.ok) ? '<p class="note" style="margin:6px 0 0">กด "แก้ให้ผ่านเกณฑ์" ให้ระบบปรับแก้ให้อัตโนมัติ</p>' : ''}`; $('rStd').hidden = false; }
+      $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.map(o => `<li class="${o.ok ? '' : 'lo'}"><b>${o.ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${o.label} <span class="note">(${o.val})</span></li>`).join('')}</ul>${pmvOn(F.r) ? '' : `<p class="note" style="margin:6px 0 0">แจ้งเพื่อทราบ: พื้นที่ลมโกรก ${f1(F.cmf.drBad * 100, 0)}% ของโซนคน (ห้องทั่วไปไม่มีเกณฑ์กำหนด)</p>`}${rows.some(o => !o.ok) ? '<p class="note" style="margin:6px 0 0">กด "แก้ให้ผ่านเกณฑ์" ให้ระบบปรับแก้ให้อัตโนมัติ</p>' : ''}`; $('rStd').hidden = false; }
 }
 async function doRun(quiet) {
   $('rMsg').textContent = 'กำลังเตรียมการคำนวณ…'; $('rMsg2').textContent = 'กำลังคำนวณ… ผลจะแสดงในกรอบด้านล่าง'; $('rMsg2').className = 'note'; $('rRun').disabled = true;
@@ -2195,7 +2195,7 @@ function stdChecks(F) {
     if (P.adpi) chk('adpi', c.adpi >= 0.8, 'ADPI ≥ 80%', f1(c.adpi * 100, 0) + '%');
     if (P.down) chk('down', F.r.items.some(i => i.t === 'sup' && TYPES[kindOf(i)].down), 'มีหัวจ่ายแบบลงตรง (HEPA/laminar) เหนือพื้นที่ทำงาน', 'ตรวจจากชนิดหน้ากาก'); }
   if (!P && !pmvOn(F.r)) chk('temp', Math.abs(m.tocc - m.tset) <= 2, `อุณหภูมิโซนคน ${f1(m.tset - 2, 0)}–${f1(m.tset + 2, 0)} °C (ที่ตั้งไว้ ±2)`, f1(m.tocc, 1) + ' °C');
-  if (pmvOn(F.r)) chk('pmv', Math.abs(c.pmv) <= 0.5, 'PMV −0.5 ถึง +0.5 (ISO 7730 ระดับ B)', f1(c.pmv, 2)); if (!(P && /14644/.test(P.std))) chk('dr', c.drBad <= 0.2, 'พื้นที่ลมโกรก DR > 20% ไม่เกิน 20%', f1(c.drBad * 100, 0) + '%');
+  if (pmvOn(F.r)) chk('pmv', Math.abs(c.pmv) <= 0.5, 'PMV −0.5 ถึง +0.5 (ISO 7730 ระดับ B)', f1(c.pmv, 2)); if (pmvOn(F.r) && !(P && /14644/.test(P.std))) chk('dr', c.drBad <= 0.2, 'พื้นที่ลมโกรก DR > 20% ไม่เกิน 20%', f1(c.drBad * 100, 0) + '%');
   chk('grad', m.grad <= 3, 'ความต่างอุณหภูมิศีรษะ–พื้น ≤ 3 °C (ASHRAE 55)', f1(m.grad, 1) + ' °C');
   return {P, rows};
 }
@@ -2224,7 +2224,7 @@ function dustEstReport(r) { const cuts = [0, ...((r.dustEst && r.dustEst.cuts) |
     <table><tr><th>หัวข้อ</th><th>ห้องเดิม (วัดจริง)</th>${head}</tr>${rows.join('')}</table>
     ${r.dustEst && r.dustEst.note ? `<p>${esc(r.dustEst.note)}</p>` : ''}
     <p class="note">ถ้าเพิ่มลมอย่างเดียว ต้องใช้ราว ${Math.round(worst * B.supply_cfm * 1.699 / vol).toLocaleString('en-US')} ACH ทุกจุดจึงจะผ่าน ISO ${need} ซึ่งทำไม่ได้จริง จึงต้องลดแหล่งฝุ่นควบคู่ (HEPA ใหม่ + leak test, แรงดันห้องบวก, การแต่งกาย/เครื่องจักร)</p>`; }
-function projSum(r, nm) { const sup = r.items.filter(i => i.t === 'sup'), fans = r.items.filter(i => i.t === 'fan'), T = r.test || {}, a = achInfo(r, null), S0 = r.simSum || null, S = S0 && !pmvOn(r) ? Object.assign({}, S0, {pmv: null, ppd: null, checks: (S0.checks || []).filter(o => o.k !== 'pmv')}) : S0;
+function projSum(r, nm) { const sup = r.items.filter(i => i.t === 'sup'), fans = r.items.filter(i => i.t === 'fan'), T = r.test || {}, a = achInfo(r, null), S0 = r.simSum || null, S = S0 && !pmvOn(r) ? Object.assign({}, S0, {pmv: null, ppd: null, checks: (S0.checks || []).filter(o => o.k !== 'pmv' && o.k !== 'dr')}) : S0;
   const iso = {}; if (T.particles && isoTgt(r) != null) for (const k of DUSTS) { const P = (T.particles[k] || []).filter(v => v != null); if (P.length) iso[k] = {mx: Math.max(...P), av: P.reduce((x, y) => x + y, 0) / P.length, cls: isoOf(k, Math.max(...P)), nf: P.filter(v => v > dustLim(r, k)).length, n: P.length}; }
   if (!T.particles) { const E = dustEstimate(r, 0); if (E) for (const k of DUSTS) if (E.size[k]) iso[k] = {mx: E.size[k].mx, av: E.size[k].av, cls: E.size[k].cls, nf: E.size[k].n - E.size[k].pass, n: E.size[k].n, est: 1}; }
   const act = fans.map(f => fanActual(f, r)).filter(Boolean)[0];
@@ -2243,7 +2243,7 @@ function cmpTable(A, B) { // A = เทียบกับ (เช่น Before),
   for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (!x && !y) continue; row(`ฝุ่น ≥${k} µm สูงสุด${(x && x.est) || (y && y.est) ? ' <small class="note">(* = ประเมิน)</small>' : ''}`, x && x.mx, y && y.mx, '/ม³', 'down'); rows.push(`<tr><td style="text-align:left">ฝุ่น ≥${k} µm ตรงกับ</td><td>${x ? isoTxt(x.cls) + (x.est ? '*' : '') : '–'}</td><td>${y ? isoTxt(y.cls) + (y.est ? '*' : '') : '–'}</td><td>${x && y ? (y.cls < x.cls ? `<b style="color:#1a7f37">ดีขึ้น ${x.cls - y.cls} ระดับ</b>` : y.cls > x.cls ? `<b style="color:#b00020">แย่ลง ${y.cls - x.cls} ระดับ</b>` : '<span class="note">เท่าเดิม</span>') : ''}</td></tr>`); row(`จุดที่เกิน ISO 7 (≥${k} µm)`, x && x.nf, y && y.nf, 'จุด', 'down'); }
   row('แรงดันห้องวัดจริง', A.T.press_pa ?? null, B.T.press_pa ?? null, 'Pa', 'up', 2); row('อุณหภูมิวัดจริง', A.T.temp ?? null, B.T.temp ?? null, '°C', null, 1); row('ความชื้นวัดจริง', A.T.rh ?? null, B.T.rh ?? null, '%RH', null, 1);
   sec('ผลจำลอง'); const s1 = A.S || {}, s2 = B.S || {};
-  row('อุณหภูมิโซนคน', s1.tocc, s2.tocc, '°C', null, 1); if (s1.pmv != null || s2.pmv != null) { row('PMV', s1.pmv, s2.pmv, '', null, 2); row('PPD คนไม่พอใจ', s1.ppd, s2.ppd, '%', 'down'); } row('ADPI', s1.adpi, s2.adpi, '%', 'up'); row('พื้นที่ลมโกรก', s1.dr, s2.dr, '%', 'down');
+  row('อุณหภูมิโซนคน', s1.tocc, s2.tocc, '°C', null, 1); if (s1.pmv != null || s2.pmv != null) { row('PMV', s1.pmv, s2.pmv, '', null, 2); row('PPD คนไม่พอใจ', s1.ppd, s2.ppd, '%', 'down'); } row('ADPI', s1.adpi, s2.adpi, '%', 'up'); row('พื้นที่ลมโกรก', s1.dr, s2.dr, '%', pmvOn(A.r) || pmvOn(B.r) ? 'down' : null);
   row('อายุอากาศเฉลี่ยโซนคน', s1.age, s2.age, 'นาที', 'down', 1); row('ประสิทธิภาพการเปลี่ยนอากาศ', s1.eff, s2.eff, '%', 'up'); row('โซนลมนิ่ง < 0.05 m/s', s1.still, s2.still, '%', 'down'); row('แรงดันห้อง (จำลอง)', s1.press, s2.press, 'Pa', 'up', 1);
   const ck = new Map(); for (const [S, i] of [[s1, 0], [s2, 1]]) for (const o of S.checks || []) { const k = o.label; if (!ck.has(k)) ck.set(k, [null, null]); ck.get(k)[i] = o; }
   if (ck.size) { sec('ผ่านเกณฑ์'); for (const [l, [x, y]] of ck) rows.push(`<tr><td style="text-align:left">${l}</td><td>${x ? (x.ok ? '✓ ' : '<b class="lo">✗</b> ') + esc(x.val) : '–'}</td><td>${y ? (y.ok ? '✓ ' : '<b class="lo">✗</b> ') + esc(y.val) : '–'}</td><td>${x && y && x.ok !== y.ok ? (y.ok ? '<b style="color:#1a7f37">ผ่านแล้ว</b>' : '<b style="color:#b00020">ไม่ผ่านแล้ว</b>') : ''}</td></tr>`); }
@@ -2281,7 +2281,7 @@ function cmpReport() { if (!cmpAB) return; const [A, B] = cmpAB, el = $('report'
   el.innerHTML = `<div class="cb"><div class="cbl"><img src="logo.png" alt=""><span>ECONOVA ENGINEERING</span></div><div class="ck2">AIRFLOW SIMULATION · COMPARISON REPORT</div><h1>รายงานเปรียบเทียบผลจำลองระบบปรับอากาศ</h1><p class="cs">${esc(A.nm)} <b>เทียบกับ</b> ${esc(B.nm)}</p>
     <div class="cm"><div><i>จัดทำโดย</i>${esc(who || 'Econova Engineering')}</div><div><i>วันที่ออกรายงาน</i>${now.toLocaleDateString('th-TH', {dateStyle: 'long'})}</div><div><i>ผลจำลอง ${esc(A.nm)}</i>${when(A.S)}</div><div><i>ผลจำลอง ${esc(B.nm)}</i>${when(B.S)}</div></div></div>
   <h2><span>1</span>ผลลัพธ์หลัก</h2>
-  <div class="cks">${kpi('ลมจ่ายรวม', sA.Qs, sB.Qs, 'CFM', 'up', 0, true)}${kpi('อัตราเปลี่ยนอากาศ', sA.ach, sB.ach, 'ACH', 'up', 1, true)}${kpi('อุณหภูมิโซนคน', sA.tocc, sB.tocc, '°C', null, 1, false)}${sA.pmv != null || sB.pmv != null ? kpi('PMV', sA.pmv, sB.pmv, '', null, 2, false) : kpi('พื้นที่ลมโกรก', sA.dr, sB.dr, '%', 'down', 0, false)}</div>
+  <div class="cks">${kpi('ลมจ่ายรวม', sA.Qs, sB.Qs, 'CFM', 'up', 0, true)}${kpi('อัตราเปลี่ยนอากาศ', sA.ach, sB.ach, 'ACH', 'up', 1, true)}${kpi('อุณหภูมิโซนคน', sA.tocc, sB.tocc, '°C', null, 1, false)}${sA.pmv != null || sB.pmv != null ? kpi('PMV', sA.pmv, sB.pmv, '', null, 2, false) : kpi('พื้นที่ลมโกรก', sA.dr, sB.dr, '%', null, 0, false)}</div>
   <div class="c2"><div class="cc"><h3>อัตราเปลี่ยนอากาศ (ACH)</h3>${chart}<p class="cn">ACH = ลมจ่าย (CFM) × 1.699 ÷ ปริมาตรห้อง (ม³)<br>${volL(A)}<br>${volL(B)}</p></div>
     <div class="cc"><h3>สรุปประเด็น</h3><ul class="cp">${pts.map(t => `<li>${t}</li>`).join('')}</ul></div></div>
   <h2 class="pb"><span>2</span>ตารางเปรียบเทียบรายละเอียด</h2>${cmpHtml}
@@ -2352,7 +2352,7 @@ async function autoTune() {
     }
     const a = F.cmf, ok = Math.abs(tset - F.met.tocc) <= 0.6;
     const tips = [];
-    if (a.drBad > 0.2) tips.push('ยังมีลมโกรกบางจุด ลองย้ายหัวจ่ายออกจากตำแหน่งที่คนนั่ง หรือใช้หน้ากากแบบ swirl/perforated');
+    if (pmvOn(r) && a.drBad > 0.2) tips.push('ยังมีลมโกรกบางจุด ลองย้ายหัวจ่ายออกจากตำแหน่งที่คนนั่ง หรือใช้หน้ากากแบบ swirl/perforated');
     if (a.adpi < 0.7) tips.push('ADPI ยังต่ำ ลองกระจายหัวจ่ายให้ทั่วห้องมากขึ้น');
     if (a.eff < 0.4) tips.push('อากาศหมุนวนไม่ทั่ว ลองย้ายช่องลมกลับให้ห่างจากหัวจ่าย');
     for (const fn of r.items.filter(i => i.t === 'fan')) { const o = fanDesign(fn, 'fromTerms'); if (o.err) continue;
@@ -2646,7 +2646,7 @@ function agAir(c) { const {r, S, a, fans} = c, out = [];
   if (c.sups.length) { const qS = (S && S.Qs) || c.sups.reduce((s, i) => s + supCfm(i), 0), per = c.rets.length ? qS / c.rets.length : Infinity;
     if (!c.rets.length) out.push(agF(2, 'ไม่มีช่องลมกลับในห้อง', 'ลมจ่ายต้องมีทางกลับ ไม่เช่นนั้นการไหลและแรงดันห้องผิดจากจริง', 'วางช่องลมกลับ (คลีนรูมควรอยู่ผนังระดับต่ำ)'));
     else if (per > 3000) out.push(agF(1, `ช่องลมกลับน้อย (${c.rets.length} จุด ~${agN(per)} CFM/จุด)`, 'ลมกลับไหลรวมเป็นทางเดียว เกิดโซนลมนิ่งด้านตรงข้าม', 'เพิ่มช่องลมกลับให้กระจายรอบห้อง ไม่เกินราว 2,000–2,500 CFM/จุด')); }
-  if (S) { if (S.dr > 25) out.push(agF(2, `พื้นที่ลมโกรก ${S.dr}% ของโซนคน`, 'ลมความเร็วสูง/ลมเย็นตกลงตรงคน', 'ลดลมหัวที่แรงเกิน (ดูข้อหัว HEPA) หรือเพิ่มอุณหภูมิลมจ่าย'));
+  if (S) { if (!pmvOn(r)) { if (S.dr != null) out.push(Object.assign(agF(0, `พื้นที่ลมโกรก ${S.dr}% ของโซนคน (ห้องทั่วไปไม่มีเกณฑ์กำหนด)`, '', ''), {info: 1})); } else if (S.dr > 25) out.push(agF(2, `พื้นที่ลมโกรก ${S.dr}% ของโซนคน`, 'ลมความเร็วสูง/ลมเย็นตกลงตรงคน', 'ลดลมหัวที่แรงเกิน (ดูข้อหัว HEPA) หรือเพิ่มอุณหภูมิลมจ่าย'));
     if (S.still > 15) out.push(agF(1, `โซนลมนิ่ง ${S.still}%`, 'มีมุมที่ลมไม่ถึง ฝุ่น/ความร้อนสะสม', 'ย้าย/เพิ่มหัวจ่ายหรือช่องลมกลับใกล้มุมนั้น'));
     if (S.age > 5) out.push(agF(1, `อายุอากาศเฉลี่ย ${f1(S.age, 1)} นาที`, 'อากาศสดใช้เวลานานกว่าจะถึงคน', 'เพิ่มลมหรือย้ายช่องลมกลับให้ไกลจากหัวจ่าย'));
     if (c.P && c.P.adpi && S.adpi < 80) out.push(agF(1, `ADPI ${S.adpi}% (ควร ≥ 80%)`, 'ความเร็วลม/อุณหภูมิโซนคนไม่สม่ำเสมอ', 'ปรับสมดุลลมหัวจ่าย')); }
@@ -2702,7 +2702,7 @@ function agAnalyze(r, F, nm) { const c = agCtx(r, F, nm), subs = AG_SUBS.map(s =
   const verdict = !all.length ? 'ไม่พบปัญหา ระบบผ่านทุกด้านที่ตรวจ' : `${n3 ? `พบปัญหาวิกฤต ${n3} ข้อ` : 'ไม่มีปัญหาวิกฤต'}${n2 ? ` และควรแก้ ${n2} ข้อ` : ''} · ด้านที่ต้องดูก่อนคือ${worst.n}`;
   return {c, subs, all, score, verdict}; }
 function agFind(id) { const [i, j] = id.split('.').map(Number); return agLast && agLast.subs[i] && agLast.subs[i].f[j]; }
-function agItem(x, id, cur) { const [t, cls] = agSev[x.sev]; return `<div class="agi ${cls}"><div class="agh"><span class="ags">${t}</span><b>${x.title}</b></div>${x.why ? `<p><i>สาเหตุ</i>${x.why}</p>` : ''}${x.fix ? `<p><i>ทางแก้</i>${x.fix}</p>` : ''}${x.act && cur ? `<button type="button" class="agb" data-ag="${id}">${esc(x.act.label)}</button>` : ''}</div>`; }
+function agItem(x, id, cur) { const [t, cls] = x.info ? ['แจ้งเพื่อทราบ', 'a1'] : agSev[x.sev]; return `<div class="agi ${cls}"><div class="agh"><span class="ags">${t}</span><b>${x.title}</b></div>${x.why ? `<p><i>สาเหตุ</i>${x.why}</p>` : ''}${x.fix ? `<p><i>ทางแก้</i>${x.fix}</p>` : ''}${x.act && cur ? `<button type="button" class="agb" data-ag="${id}">${esc(x.act.label)}</button>` : ''}</div>`; }
 function agRender(Rz, box) { const cur = Rz.c.cur, sc = Rz.score, col = sc >= 85 ? 'light-dark(#1a7f37,#5fd38a)' : sc >= 60 ? 'light-dark(#b26a00,#f0b85c)' : 'light-dark(#b00020,#ff8f86)';
   const subH = Rz.subs.map((s, i) => { const bad = s.f.filter(x => x.sev > 0).length; return `<details class="agsub"${bad ? ' open' : ''}><summary><span class="agsc" style="color:${s.score >= 85 ? 'light-dark(#1a7f37,#5fd38a)' : s.score >= 60 ? 'light-dark(#b26a00,#f0b85c)' : 'light-dark(#b00020,#ff8f86)'}">${s.score}</span> Subagent: ${s.n} <small class="note">${bad ? `${bad} ประเด็น` : 'ผ่าน'}</small></summary>${s.f.map((x, j) => agItem(x, i + '.' + j, cur)).join('')}</details>`; }).join('');
   const top = Rz.all.slice(0, 5).map((x, n) => `<li><b>${x.title}</b>${x.fix ? ` — ${x.fix}` : ''}</li>`).join('');
@@ -2812,7 +2812,7 @@ function buildReport() {
   const el = $('report');
   el.innerHTML = `<header class="rh"><img src="logo.png" alt="Econova Engineering"><div><h1>รายงานการจำลองการกระจายลมและอุณหภูมิ</h1><p>${esc(S.name || 'โปรเจกต์ไม่มีชื่อ')} · จัดทำโดย ${esc(who || '-')} · ${now.toLocaleDateString('th-TH', {dateStyle: 'long'})} ${now.toLocaleTimeString('th-TH', {timeStyle: 'short'})}</p></div></header>
   <h2>สรุปผล</h2>
-  <div class="rk">${[[f1(m.tocc, 1) + ' °C', 'อุณหภูมิเฉลี่ยโซนคน'], ...(pmvOn(F.r) ? [[f1(c.pmv, 2), 'PMV เฉลี่ย'], [f1(c.ppd, 0) + '%', 'PPD']] : [[`${f1(m.tmin, 1)}–${f1(m.tmax, 1)} °C`, 'ต่ำสุด–สูงสุดโซนคน'], [f1(c.drBad * 100, 0) + '%', 'พื้นที่ลมโกรก']]), [f1(c.adpi * 100, 0) + '%', 'ADPI'], [f1(achInfo(F.r, F).sim, 1), `ACH (ปริมาตร ${Math.round(achInfo(F.r, F).vol).toLocaleString('en-US')} ม³)`], [f1(c.ageOcc / 60, 1) + ' นาที', 'อายุอากาศโซนคน']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('')}</div>
+  <div class="rk">${[[f1(m.tocc, 1) + ' °C', 'อุณหภูมิเฉลี่ยโซนคน'], ...(pmvOn(F.r) ? [[f1(c.pmv, 2), 'PMV เฉลี่ย'], [f1(c.ppd, 0) + '%', 'PPD']] : [[`${f1(m.tmin, 1)}–${f1(m.tmax, 1)} °C`, 'ต่ำสุด–สูงสุดโซนคน'], [f1(c.drBad * 100, 0) + '%', 'พื้นที่ลมโกรก (แจ้งเพื่อทราบ)']]), [f1(c.adpi * 100, 0) + '%', 'ADPI'], [f1(achInfo(F.r, F).sim, 1), `ACH (ปริมาตร ${Math.round(achInfo(F.r, F).vol).toLocaleString('en-US')} ม³)`], [f1(c.ageOcc / 60, 1) + ' นาที', 'อายุอากาศโซนคน']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('')}</div>
   <p>${m.load <= m.cap ? `ปริมาณลมพอสำหรับภาระความร้อน ${f1(m.load, 0)} W ห้องเฉลี่ยราว ${f1(m.tmix, 1)} °C` : `ปริมาณลมไม่พอสำหรับภาระความร้อน ${f1(m.load, 0)} W ห้องจะอุ่นกว่า ${f1(m.tset, 0)} °C (เฉลี่ยราว ${f1(m.tmix, 1)} °C)`}${pmvOn(F.r) ? ` · ${Math.abs(c.pmv) <= 0.5 ? 'ความรู้สึกเชิงความร้อนอยู่ในช่วงสบาย' : c.pmv < 0 ? 'ผู้ใช้ส่วนใหญ่จะรู้สึกเย็นเกินไป' : 'ผู้ใช้ส่วนใหญ่จะรู้สึกอุ่นเกินไป'}` : ''} · ${c.adpi >= 0.8 ? 'การกระจายลมผ่านเกณฑ์ ADPI ≥ 80%' : 'การกระจายลมยังไม่ผ่านเกณฑ์ ADPI ≥ 80%'}</p>
   ${imgs.pres ? `<figure><img src="${imgs.pres}" alt="ภาพนำเสนอการไหลของอากาศ"></figure>` : ''}
   <div class="r2c"><figure><img src="${imgs.flow}" alt="เส้นลม"><figcaption>เส้นลม สีตามความเร็ว</figcaption></figure><figure><img src="${imgs.temp}" alt="อุณหภูมิ"><figcaption>อุณหภูมิที่ระดับ ${f1(+$('rSliceY').value, 2)} ม.</figcaption></figure></div>
