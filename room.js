@@ -1938,7 +1938,7 @@ function show3d(F, lines, keepCam) {
   // พื้นและผนังด้านหลังโปร่งแสง
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: pres ? 0x5f6871 : 0xeef0f2})); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
   if (!pres) { const grid = new THREE.GridHelper(Math.max(F.W, F.L) + 4, Math.round(Math.max(F.W, F.L)) + 4, 0xdde2e6, 0xe8ecef); grid.position.y = -0.01; sc.add(grid); }
-  // ผนังรอบห้องสีขาวทึบ ด้านที่หันเข้ากล้องจะเตี้ยลงอัตโนมัติ (มุมมองตัดผนังแบบ The Sims)
+  // ผนังรอบห้องสีขาวทึบ ด้านที่หันเข้ากล้องจะเตี้ยลงอัตโนมัติ
   R3.ceil = null;
   if (pres) {   // แผ่นพื้น/ฝ้าหนา + ผนังกระจกรอบห้อง
     const SL = 0.22, slabM = new THREE.MeshLambertMaterial({color: 0x8e979f}), fr = new THREE.LineBasicMaterial({color: 0x5d6873});
