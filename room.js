@@ -287,6 +287,7 @@ const PRESETS = {
   rest: {rp: 3.8, ra: 0.9, n: 'ร้านอาหาร', ap: 1.5, light: 12, eq: 10, tset: 24, tr: [23, 26], rh: 55, met: 1.1, clo: 0.5, ach: 8, adpi: 1, std: 'ASHRAE 55, 62.1'},
   server: {n: 'ห้อง Server', ap: 50, light: 8, eq: 500, tset: 24, tr: [18, 27], rh: 50, met: 1.1, clo: 0.5, ach: 10, adpi: 0, std: 'ASHRAE TC 9.9'},
   iso8: {n: 'คลีนรูม ISO 8', ap: 10, light: 15, eq: 30, tset: 22, tr: [20, 24], rh: 45, met: 1.4, clo: 0.7, ach: 20, adpi: 0, std: 'ISO 14644'},
+  iso9: {n: 'คลีนรูม ISO 9', ap: 10, light: 15, eq: 30, tset: 23, tr: [20, 25], rh: 50, met: 1.4, clo: 0.7, ach: 10, adpi: 0, std: 'ISO 14644'},
   iso7: {n: 'คลีนรูม ISO 7', ap: 10, light: 15, eq: 30, tset: 22, tr: [20, 24], rh: 45, met: 1.4, clo: 0.7, ach: 40, adpi: 0, down: 1, std: 'ISO 14644'},
   or: {oach: 4, n: 'ห้องผ่าตัด', ap: 5, light: 25, eq: 50, tset: 21, tr: [20, 24], rh: 50, rhr: [20, 60], met: 1.4, clo: 0.7, ach: 20, adpi: 0, down: 1, std: 'ASHRAE 170'},
   patient: {oach: 2, n: 'ห้องผู้ป่วย', ap: 10, light: 8, eq: 5, tset: 24, tr: [21, 24], rh: 50, rhr: [30, 60], met: 1.1, clo: 0.7, ach: 6, adpi: 1, std: 'ASHRAE 170'}
@@ -446,7 +447,7 @@ function draw() {
   // ผนังรอบห้อง (ลากขอบได้)
   ctx.strokeStyle = ink; ctx.globalAlpha = 0.85; ctx.lineWidth = 6; ctx.strokeRect(sx(0) - 3, sz(0) - 3, r.W * view.s + 6, r.L * view.s + 6); ctx.globalAlpha = 1;
   ctx.font = '12px Inter, sans-serif'; ctx.fillStyle = mut;
-  { const a = achInfo(r), v = a.sim ?? a.meas ?? a.spec; ctx.fillText(`${f1(r.W)} × ${f1(r.L)} m · สูง ${f1(r.H)} m${v != null ? ` · ${f1(v, 1)} ACH${a.sim != null ? ' (จำลอง)' : a.meas != null ? ' (วัดจริง)' : ' (สเปค)'}${a.tgt ? ` / ${r.req && r.req.achBy ? 'อ้างอิง' : 'เป้า'} ${a.tgt}` : ''}` : ''}`, sx(0), sz(0) - 10); }
+  { const a = achInfo(r), v = a.sim ?? a.meas ?? a.spec; ctx.fillText(`${f1(r.W)} × ${f1(r.L)} m · สูง ${f1(r.H)} m${v != null ? ` · ${f1(v, 1)} ACH${a.sim != null ? ' (จำลอง)' : a.meas != null ? ' (วัดจริง)' : ' (สเปค)'}${a.tgt ? ` / ${reqOf(r).achBy ? 'อ้างอิง' : 'เป้า'} ${a.tgt}` : ''}` : ''}`, sx(0), sz(0) - 10); }
   const order = [...r.items].sort((a, b) => ({obs: 0, furn: 0, wall: 1, door: 2}[a.t] ?? 3) - ({obs: 0, furn: 0, wall: 1, door: 2}[b.t] ?? 3));
   for (const it of order) {
     if (it.t === 'duct') continue;
@@ -475,7 +476,7 @@ function draw() {
     if (it.t === 'void') { ctx.fillStyle = 'rgba(43,48,54,.55)'; ctx.fillRect(X, Z, Wd, Dp); ctx.save(); ctx.beginPath(); ctx.rect(X, Z, Wd, Dp); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
       for (let q = -Dp; q < Wd; q += 10) { ctx.beginPath(); ctx.moveTo(X + q, Z + Dp); ctx.lineTo(X + q + Dp, Z); ctx.stroke(); } ctx.restore(); ctx.strokeStyle = COL.void; ctx.lineWidth = it === sel ? 3 : 1.5; ctx.strokeRect(X, Z, Wd, Dp);
       ctx.fillStyle = '#fff'; ctx.font = '600 11px Inter, sans-serif'; if (Wd > 50) ctx.fillText('นอกห้อง', X + 4, Z + 14); continue; }
-    if (it.t === 'dust') { if (!dustOn) continue; const di = dustInfo(it, r), rr = Math.max(9, Math.min(22, 9 + (di.k ? Math.log10(Math.max(1, di.k)) * 8 : 0))), cx = X + Wd / 2, cz = Z + Dp / 2;
+    if (it.t === 'dust') { if (!dustOn || isoTgt(r) == null) continue; const di = dustInfo(it, r), rr = Math.max(9, Math.min(22, 9 + (di.k ? Math.log10(Math.max(1, di.k)) * 8 : 0))), cx = X + Wd / 2, cz = Z + Dp / 2;
       ctx.beginPath(); ctx.arc(cx, cz, rr, 0, 7); ctx.fillStyle = dustCol(di.k); ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = it === sel ? 3 : 2; ctx.strokeStyle = it === sel ? '#f59e0b' : '#fff'; if (it.est) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = '#fff'; ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.pos, cx, cz + 0.5);
       if (di.v != null && (view.s > 12 || it === sel)) { const t = `${fmtN(di.v)}${di.k ? ' · ' + (di.k >= 10 ? Math.round(di.k) : f1(di.k, 1)) + '×' : ''}`; ctx.font = '600 11px Inter, sans-serif'; const tw = ctx.measureText(t).width + 8;
@@ -518,7 +519,7 @@ function hit(p) {
   const inR = it => { const [x0, z0, x1, z1] = rectOf(it, r); return p.x >= x0 - m && p.x <= x1 + m && p.z >= z0 - m && p.z <= z1 + m; };
   const pr = {door: 0, sup: 1, ret: 1, exh: 1, ac: 1, fan: 1.5, wall: 2, duct: 2.5, furn: 3, obs: 3, col: 2.8, void: 4, dust: -1};
   const onDuct = it => { const hw = Math.max(m, (it.shape === 'round' ? +it.dd || 300 : +it.dw || 300) / 2000); for (let n = 1; n < it.pts.length; n++) if (segDist(p, {x1: it.pts[n - 1][0], z1: it.pts[n - 1][1], x2: it.pts[n][0], z2: it.pts[n][1]}).d <= hw) return true; return false; };
-  const cand = r.items.filter(it => it.t === 'dust' && !dustOn ? false : it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : it.t === 'duct' ? onDuct(it) : inR(it));
+  const cand = r.items.filter(it => it.t === 'dust' && (!dustOn || isoTgt(r) == null) ? false : it.t === 'wall' ? segDist(p, it).d <= Math.max(+it.th / 2 || 0.06, m) : it.t === 'duct' ? onDuct(it) : inR(it));
   cand.sort((a, b) => pr[a.t] - pr[b.t]); return cand[0] || null;
 }
 function hitEdge(p) {
@@ -633,13 +634,28 @@ function delSel() {
 }
 
 const ptrs = new Map(); let penOn = false;
+// ตาราง ISO 14644-1 (อนุภาคสูงสุด/ม³) และ FED STD 209E ที่เทียบเท่า
+const ISO_SZ = ['0.1', '0.2', '0.3', '0.5', '1.0', '5.0'];
+const ISO_T = {1: [10, 2.37, 1.02, 0.35, 0.083, 0.0029], 2: [100, 23.7, 10.2, 3.5, 0.83, 0.029], 3: [1000, 237, 102, 35, 8.3, 0.29], 4: [1e4, 2370, 1020, 352, 83, 2.9], 5: [1e5, 23700, 10200, 3520, 832, 29],
+  6: [1e6, 237000, 102000, 35200, 8320, 293], 7: [1e7, 2.37e6, 1.02e6, 352000, 83200, 2930], 8: [1e8, 2.37e7, 1.02e7, 3.52e6, 832000, 29300], 9: [1e9, 2.37e8, 1.02e8, 3.52e7, 8.32e6, 293000]};
+const ISO_FED = {3: 'Class 1', 4: 'Class 10', 5: 'Class 100', 6: 'Class 1,000', 7: 'Class 10,000', 8: 'Class 100,000', 9: 'Room air'};
+const isoLim = (c, sz) => ISO_T[c][ISO_SZ.indexOf(sz)];
+const isoOf = (sz, v) => { for (let c = 1; c <= 9; c++) if (v <= isoLim(c, sz)) return c; return 10; };
+const isoTxt = c => c > 9 ? 'เกิน ISO 9' : `ISO ${c}${ISO_FED[c] ? ` (${ISO_FED[c]})` : ''}`;
+// ---------- ข้อกำหนดห้องสะอาดของโปรเจกต์: r.isoCls = 'none' (ห้องทั่วไป) | 7 | 8 | 9 · ไม่ได้ตั้ง = โปรเจกต์เก่า อ่านจากชนิดห้อง/ผลวัด ----------
+function isoTgt(r) { if (r.isoCls === 'none') return null; if (+r.isoCls >= 1 && +r.isoCls <= 9) return +r.isoCls; const m = String(r.preset || '').match(/^iso(\d)$/); if (m) return +m[1]; const T = r.test && r.test.particles ? r.test : r.baseline && r.baseline.particles ? r.baseline : null; if (!T) return null;
+  const l = +((T.limits || {})['0.5']); for (let c = 1; l && c <= 9; c++) if (Math.abs(isoLim(c, '0.5') - l) / l < 0.02) return c; return 7; }
+const isoSet = r => +r.isoCls >= 1;   // ผู้ใช้เลือก Class เอง
+const dustLim = (r, k) => (isoSet(r) ? 0 : +((((r.test || {}).limits) || {})[k])) || isoLim(isoTgt(r) || 7, k);
+// ข้อกำหนดลูกค้า: ค่า ACH ที่มาจากแนวทาง ISO 7 ใช้เฉพาะเมื่อโปรเจกต์กำหนด ISO 7
+const reqOf = r => { const q = r.req || {}; if (!q.ach || !q.achBy || isoTgt(r) === 7) return q; const c = Object.assign({}, q); delete c.ach; delete c.achBy; return c; };
 // ---------- จุดวัดฝุ่น (ผลทดสอบห้องสะอาด ISO 14644-1) ----------
-const DUSTS = ['0.5', '1.0', '5.0'], ISO7 = {'0.5': 352000, '1.0': 83200, '5.0': 2930};
+const DUSTS = ['0.5', '1.0', '5.0'];
 let dustOn = false, dustSz = '0.5'; try { dustOn = localStorage.getItem('af_dust') === '1'; dustSz = localStorage.getItem('af_dsz') || '0.5'; } catch (e) {}
 // ข้อมูลฝุ่นที่ใช้แสดง: ผลวัดจริง หรือ (โปรเจกต์ปรับปรุง) ค่าประมาณจากผลวัดห้องเดิม × ลมเดิม/ลมใหม่ × (1 − แหล่งฝุ่นที่ลด)
-function dustT(r = room()) { if (r.test) return r.test; const B = r.baseline; if (!B || !B.particles) return {}; const cut = r.dustEst && r.dustEst.show != null ? +r.dustEst.show : 0, E = dustEstimate(r, cut); if (!E) return {};
+function dustT(r = room()) { if (isoTgt(r) == null) return {}; if (r.test) return r.test; const B = r.baseline; if (!B || !B.particles) return {}; const cut = r.dustEst && r.dustEst.show != null ? +r.dustEst.show : 0, E = dustEstimate(r, cut); if (!E) return {};
   const P = {}; for (const k of DUSTS) P[k] = (B.particles[k] || []).map(v => Math.round(v * E.f)); return Object.assign({}, B, {particles: P, est: 1, cut, supply_cfm: Math.round(E.qN), by: 'ค่าประมาณจาก ' + (B.by || 'ผลวัดห้องเดิม'), report: (B.report || '') + ' (ประมาณ)'}); }
-function dustInfo(it, r = room(), sz = dustSz) { const T = dustT(r), P = (T.particles || {})[sz] || [], v = +P[(+it.pos || 0) - 1], lim = +((T.limits || {})[sz]) || ISO7[sz];
+function dustInfo(it, r = room(), sz = dustSz) { const T = dustT(r), P = (T.particles || {})[sz] || [], v = +P[(+it.pos || 0) - 1], lim = dustLim(r, sz);
   return {v: isFinite(v) ? v : null, lim, k: isFinite(v) && lim ? v / lim : null}; }
 const dustCol = k => k == null ? '#8a94a0' : k <= 1 ? '#1a7f37' : k < 5 ? '#d97706' : '#b00020';
 const fmtN = v => v >= 1e6 ? f1(v / 1e6, 1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : Math.round(v).toLocaleString('en-US');
@@ -655,18 +671,18 @@ function dustAuto(r) { const T = dustT(r), n = Math.max(0, ...DUSTS.map(k => ((T
 // ---------- อัตราเปลี่ยนอากาศ (Air change rate) ----------
 function achInfo(r = room(), F = R3 && R3.F) { const T = r.test || {}, B0 = r.baseline || {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), volT = +T.volume || +T.volume_m3, volB = +B0.volume || +B0.volume_m3, volP = Math.max(1, (r.W * r.L - voids) * r.H), volU = +r.vol, vol = volU || volT || volB || volP, volSrc = volU ? (r.volSrc || 'กำหนดในโปรเจกต์') : volT ? `ผลตรวจวัด${T.by ? ' ' + T.by : ''}` : volB ? `ผลตรวจวัดห้องเดิม${B0.by ? ' ' + B0.by : ''}` : voids ? 'ผังห้อง (หักช่องว่าง)' : 'ผังห้อง กว้าง×ยาว×สูง', k = 1.699 / vol;
   const sup = r.items.filter(i => i.t === 'sup'), qM = +T.supply_cfm || (sup.some(i => +i.meas > 0) ? sup.reduce((a, i) => a + (+i.meas || 0), 0) : 0), qF = r.items.filter(i => i.t === 'fan').reduce((a, i) => a + (+i.qr || 0) * fanEff(i), 0), effOn = r.items.some(i => i.t === 'fan' && fanEff(i) !== 1);
-  const P = PRESETS[effPreset(r)], tgt = (r.req && r.req.ach) || (P && P.ach) || 0;
-  return {vol, volSrc, volP, volU, tgt, by: r.req && r.req.ach ? (r.req.achBy || r.req.by) : P ? P.n : '', sim: F && F.Qs ? F.Qs / CFM * k : null, simQ: F && F.Qs ? F.Qs / CFM : null, meas: volU && qM ? qM * k : +T.ach || (qM ? qM * k : null), measQ: qM, spec: qF ? qF * k : null, specQ: qF, effOn}; }
+  const P = PRESETS[effPreset(r)], RQ = reqOf(r), tgt = RQ.ach || (P && P.ach) || 0;
+  return {vol, volSrc, volP, volU, tgt, by: RQ.ach ? (RQ.achBy || RQ.by) : P ? P.n : '', sim: F && F.Qs ? F.Qs / CFM * k : null, simQ: F && F.Qs ? F.Qs / CFM : null, meas: volU && qM ? qM * k : +T.ach || (qM ? qM * k : null), measQ: qM, spec: qF ? qF * k : null, specQ: qF, effOn}; }
 function volUI() { const r = room(), a = achInfo(r, null), i = $('rVol'), t = $('rVolSrc'); if (!i) return; if (document.activeElement !== i) i.value = +r.vol > 0 ? +r.vol : ''; i.placeholder = 'อัตโนมัติ ' + Math.round(a.vol).toLocaleString('en-US');
   if (t) t.textContent = `ขนาดห้อง · ปริมาตรคิด ACH ${Math.round(a.vol).toLocaleString('en-US')} m³ จาก${a.volSrc}`; }
 function achUI() { volUI(); const el = $('rAch'); if (!el) return; const a = achInfo(), chip = (lab, v, q, note) => v == null ? '' : `<span class="achc${a.tgt ? (v >= a.tgt ? ' ok' : ' bad') : ''}"><small>${lab}</small><b>${f1(v, 1)}</b> ACH${q ? `<small>${Math.round(q).toLocaleString('en-US')} CFM${note || ''}</small>` : ''}</span>`;
-  el.innerHTML = `<b style="margin-right:4px">Air change rate</b>${chip('ผลจำลอง', a.sim, a.simQ)}${chip('วัดจริง', a.meas, a.measQ, room().test && room().test.date ? ' · ' + esc(room().test.date) : '')}${chip(a.effOn ? 'เครื่อง × ประสิทธิภาพ' : 'สเปคเครื่อง', a.spec, a.specQ)}${a.tgt ? `<span class="achc tgt"><small>${room().req && room().req.achBy ? 'อ้างอิง' : 'เป้า'}${a.by ? ' ' + esc(a.by) : ''}</small><b>${a.tgt}</b> ACH</span>` : ''}<small class="note">ACH = CFM × 1.699 ÷ ปริมาตรห้อง ${Math.round(a.vol).toLocaleString('en-US')} ม³ (${esc(a.volSrc)})</small>`;
+  el.innerHTML = `<b style="margin-right:4px">Air change rate</b>${chip('ผลจำลอง', a.sim, a.simQ)}${chip('วัดจริง', a.meas, a.measQ, room().test && room().test.date ? ' · ' + esc(room().test.date) : '')}${chip(a.effOn ? 'เครื่อง × ประสิทธิภาพ' : 'สเปคเครื่อง', a.spec, a.specQ)}${a.tgt ? `<span class="achc tgt"><small>${reqOf(room()).achBy ? 'อ้างอิง' : 'เป้า'}${a.by ? ' ' + esc(a.by) : ''}</small><b>${a.tgt}</b> ACH</span>` : ''}<small class="note">ACH = CFM × 1.699 ÷ ปริมาตรห้อง ${Math.round(a.vol).toLocaleString('en-US')} ม³ (${esc(a.volSrc)})</small>`;
   el.hidden = a.sim == null && a.meas == null && a.spec == null; }
 function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = room(), DT = dustT(r), has = !!DT.particles, nd = r.items.filter(i => i.t === 'dust').length;
   b.setAttribute('aria-pressed', dustOn); b.textContent = dustOn ? 'จุดวัดฝุ่น: เปิด' : 'จุดวัดฝุ่น: ปิด'; $('rDustSz').value = dustSz; $('rDustSz').disabled = $('rDustAuto').disabled = !has;
-  const T = DT, P = (T.particles || {})[dustSz] || [], lim = (T.limits || {})[dustSz] || ISO7[dustSz], nf = P.filter(v => v > lim).length;
+  const T = DT, P = (T.particles || {})[dustSz] || [], cls = isoTgt(r), lim = dustLim(r, dustSz), nf = P.filter(v => v > lim).length;
   const cs = $('rDustCut'); if (cs) { cs.hidden = !DT.est; if (DT.est) cs.value = String(DT.cut || 0); }
-  $('rDustNote').innerHTML = !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${DT.est ? `<b>ค่าประมาณหลังปรับปรุง</b> (ลม ${(+DT.supply_cfm).toLocaleString('en-US')} CFM, แหล่งฝุ่นลด ${Math.round((DT.cut || 0) * 100)}%) · ` : ''}${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO 7 ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${P.length ? ` · ค่าสูงสุดตรงกับ <b>${isoTxt(isoOf(dustSz, Math.max(...P)))}</b>` : ''}${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
+  $('rDustRow').hidden = cls == null; $('rDustNote').innerHTML = cls == null ? '' : !has ? 'ยังไม่มีผลวัดฝุ่นในโปรเจกต์นี้' : `${DT.est ? `<b>ค่าประมาณหลังปรับปรุง</b> (ลม ${(+DT.supply_cfm).toLocaleString('en-US')} CFM, แหล่งฝุ่นลด ${Math.round((DT.cut || 0) * 100)}%) · ` : ''}${esc(T.by || '')} ${esc(T.date || '')} · ${dustSz} µm เกณฑ์ ISO ${cls} ≤ ${lim.toLocaleString('en-US')} อนุภาค/ม³ · เกิน ${nf}/${P.length} จุด${P.length ? ` · ค่าสูงสุดตรงกับ <b>${isoTxt(isoOf(dustSz, Math.max(...P)))}</b>` : ''}${r.items.some(i => i.t === 'dust' && i.est) ? ' · <b>บางจุดเป็นตำแหน่งสมมติ (ลากย้ายให้ตรงหน้างานได้)</b>' : ''}${!nd ? ' · กด "วางจุดอัตโนมัติ" เพื่อวางบนผัง' : ''}`;
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
@@ -865,8 +881,13 @@ function supCfm(it) { if (!it.term && it.t === 'sup' && netOn()) { const t = ter
   if (it.term) { const R = AF.R, t = terms().find(x => x.id === it.term); if (R && t) return R.q[t.id] || 0; } return +it.cfm || 0; }
 const THK = {rTout: 'tout', rRhout: 'rhout', rOdoor: 'odoor', rOa: 'oa', rTs: 'ts', rTset: 'tset', rPeople: 'people', rLight: 'light', rEq: 'eq', rEnv: 'env', rMet: 'met', rClo: 'clo', rRh: 'rh'};
 const r2 = v => Math.round(+v * 100) / 100;
-function syncRoom() { const r = room(); $('rUseNet').checked = r.useNet !== false; $('rPreset').value = r.preset || ''; $('rLeak').value = r.th.leak || ''; $('rLeakA').value = +r.th.leakA > 0 ? +r.th.leakA : ''; $('rLeakAW').hidden = r.th.leak !== 'custom'; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; volUI(); for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
-$('rPreset').addEventListener('change', e => { const r = room(), k = e.target.value; r.preset = k; const P = PRESETS[k];
+function syncRoom() { const r = room(); $('rUseNet').checked = r.useNet !== false; $('rPreset').value = r.preset || ''; isoUI(); $('rLeak').value = r.th.leak || ''; $('rLeakA').value = +r.th.leakA > 0 ? +r.th.leakA : ''; $('rLeakAW').hidden = r.th.leak !== 'custom'; zoneUI(); r.W = r2(r.W); r.L = r2(r.L); $('rW').value = r.W; $('rL').value = r.L; $('rH').value = r.H; volUI(); for (const [id, k] of Object.entries(THK)) $(id).value = r.th[k] ?? ''; }
+function isoUI() { const r = room(), c = isoTgt(r), e = $('rIso'); if (!e) return; e.value = c == null ? 'none' : String(c); if (e.selectedIndex < 0) { e.add(new Option('ISO ' + c, String(c))); e.value = String(c); } const P = PRESETS['iso' + c];
+  $('rIsoN').textContent = c == null ? 'ห้องทั่วไป: ไม่ตรวจคลาสฝุ่นและไม่แสดงหัวข้อ ISO ในรายงาน ตรวจเฉพาะอุณหภูมิ ความสบาย และลม' : `ตรวจฝุ่นที่ ISO ${c}: ≥0.5 µm ไม่เกิน ${isoLim(c, '0.5').toLocaleString('en-US')} อนุภาค/ม³${P && !(reqOf(r).ach) ? ` · ACH แนะนำในโปรแกรม ${P.ach}` : ''}`; }
+$('rIso').addEventListener('change', e => { const r = room(), v = e.target.value, isoP = /^iso\d$/.test(r.preset || ''); r.isoCls = v === 'none' ? 'none' : +v; if (v === 'none') { if (isoP) r.preset = ''; } else if (r.preset !== 'or' && r.preset !== 'patient') r.preset = PRESETS['iso' + v] ? 'iso' + v : '';
+  if (isoTgt(r) == null && sel && sel.t === 'dust') { sel = null; props(); } save(); syncRoom(); dustUI(); draw(); agLast = null; $('rAgentBox').hidden = true; if (lastF && lastF.r) { lastF.r.isoCls = r.isoCls; lastF.r.preset = r.preset; stdUI(lastF); if (r.simSum) { r.simSum.checks = stdChecks(lastF).rows.map(o => ({k: o.k, label: o.label, ok: o.ok, val: String(o.val)})); save(); } }
+  $('rHint').textContent = v === 'none' ? 'ตั้งเป็นห้องทั่วไปแล้ว (ไม่กำหนด ISO)' : `กำหนด ISO ${v} แล้ว · ค่าคน ความร้อน และอุณหภูมิยังเหมือนเดิม ถ้าต้องการตั้งค่าเริ่มต้นใหม่ ให้เลือกชนิดห้องอีกครั้ง`; });
+$('rPreset').addEventListener('change', e => { const r = room(), k = e.target.value; r.preset = k; const P = PRESETS[k], im = k.match(/^iso(\d)$/); if (im) r.isoCls = +im[1]; else if (k) r.isoCls = 'none';
   if (P) { const o = presetApply(r, P); $('rHint').textContent = `ตั้งค่าตาม "${P.n}" แล้ว: ${r.th.people} คน · ไฟ ${P.light} W/m² · อุปกรณ์ ${P.eq} W/m² · ห้อง ${r.th.tset} °C · ลมจ่าย ${r.th.ts} °C · OA ${r.th.oa} CFM (${o.oaWhy}) · ความชื้น ${r.th.rh}% · ACH ขั้นต่ำ ${o.ach} (${P.std})`; }
   syncRoom(); save(); });
 for (const [id, k] of Object.entries(THK)) $(id).addEventListener('input', e => { room().th[k] = e.target.value === '' ? 0 : +e.target.value; save(); if (sel && sel.t === 'sup') props(); });
@@ -1875,18 +1896,10 @@ function buildLabels(F) {
     add(it.x, y + 0.25, it.z, ICON_V, 'pin ' + it.t);
   }
 }
-// ตาราง ISO 14644-1 (อนุภาคสูงสุด/ม³) และ FED STD 209E ที่เทียบเท่า
-const ISO_SZ = ['0.1', '0.2', '0.3', '0.5', '1.0', '5.0'];
-const ISO_T = {1: [10, 2.37, 1.02, 0.35, 0.083, 0.0029], 2: [100, 23.7, 10.2, 3.5, 0.83, 0.029], 3: [1000, 237, 102, 35, 8.3, 0.29], 4: [1e4, 2370, 1020, 352, 83, 2.9], 5: [1e5, 23700, 10200, 3520, 832, 29],
-  6: [1e6, 237000, 102000, 35200, 8320, 293], 7: [1e7, 2.37e6, 1.02e6, 352000, 83200, 2930], 8: [1e8, 2.37e7, 1.02e7, 3.52e6, 832000, 29300], 9: [1e9, 2.37e8, 1.02e8, 3.52e7, 8.32e6, 293000]};
-const ISO_FED = {3: 'Class 1', 4: 'Class 10', 5: 'Class 100', 6: 'Class 1,000', 7: 'Class 10,000', 8: 'Class 100,000', 9: 'Room air'};
-const isoLim = (c, sz) => ISO_T[c][ISO_SZ.indexOf(sz)];
-const isoOf = (sz, v) => { for (let c = 1; c <= 9; c++) if (v <= isoLim(c, sz)) return c; return 10; };
-const isoTxt = c => c > 9 ? 'เกิน ISO 9' : `ISO ${c}${ISO_FED[c] ? ` (${ISO_FED[c]})` : ''}`;
 const isoNum = v => v >= 1e6 ? (v / 10 ** Math.floor(Math.log10(v))).toFixed(2).replace(/\.?0+$/, '') + '×10' + '⁰¹²³⁴⁵⁶⁷⁸⁹'.split('').reduce((a, ch, d) => a.replaceAll(String(d), ch), String(Math.floor(Math.log10(v)))) : v < 1 ? String(v) : v.toLocaleString('en-US');
-const reqIso = r => { const l = +(((r.test || {}).limits || {})['0.5']); if (!l) return 7; for (let c = 1; c <= 9; c++) if (Math.abs(isoLim(c, '0.5') - l) / l < 0.02) return c; return 7; };
-function dustReport(F) { const r = F.r, T = r.test; if (!T || !T.particles) return '';
-  const n = Math.max(...DUSTS.map(k => (T.particles[k] || []).length)), lim = k => +((T.limits || {})[k]) || ISO7[k], need = reqIso(r);
+const reqIso = r => isoTgt(r) || 7;
+function dustReport(F) { const r = F.r, T = r.test; if (!T || !T.particles || isoTgt(r) == null) return '';
+  const n = Math.max(...DUSTS.map(k => (T.particles[k] || []).length)), lim = k => dustLim(r, k), need = reqIso(r);
   const P = k => (T.particles[k] || []).filter(v => v != null), mx = k => P(k).length ? Math.max(...P(k)) : null, av = k => P(k).length ? P(k).reduce((a, b) => a + b, 0) / P(k).length : null;
   const cell = (k, i) => { const v = (T.particles[k] || [])[i]; if (v == null) return '<td>-</td>'; const bad = v > lim(k); return `<td style="text-align:right;${bad ? 'color:#b00020;font-weight:700' : ''}">${v.toLocaleString('en-US')}</td>`; };
   const ptCls = i => Math.max(...DUSTS.map(k => { const v = (T.particles[k] || [])[i]; return v == null ? 1 : isoOf(k, v); }));
@@ -1912,7 +1925,7 @@ function buildDust3(F, sc, P) {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(rad, 18, 12), new THREE.MeshLambertMaterial({color: col, transparent: true, opacity: 0.85})); ball.position.copy(P(it.x, 1.1, it.z)); g.add(ball);
     const d = document.createElement('div'); d.className = 'tag'; d.innerHTML = `<span style="color:${dustCol(di.k)}">Pos ${esc(it.pos)} · ${di.v == null ? '-' : fmtN(di.v)}${di.k ? ' (' + (di.k >= 10 ? Math.round(di.k) : f1(di.k, 1)) + '×)' : ''}</span>`; R3.dlbl.appendChild(d);
     R3.dtags.push({d, p: new THREE.Vector3(it.x - F.W / 2, 1.1 + rad + 0.15, it.z - F.L / 2)}); }
-  g.visible = dustOn; R3.dlbl.hidden = !dustOn;
+  const dv = dustOn && isoTgt(room()) != null; g.visible = dv; R3.dlbl.hidden = !dv;
 }
 function frameUpdate() {
   if (!R3.outer || !R3.cam) return;
@@ -2101,6 +2114,11 @@ function stepParts(init) {
 }
 
 const r0 = () => room();
+// กล่องตรวจตามเกณฑ์ (เรียกซ้ำได้เมื่อเปลี่ยนข้อกำหนด ISO โดยไม่ต้องจำลองใหม่)
+function stdUI(F) {
+    { const {P, rows} = stdChecks(F);
+      $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.map(o => `<li class="${o.ok ? '' : 'lo'}"><b>${o.ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${o.label} <span class="note">(${o.val})</span></li>`).join('')}</ul>${rows.some(o => !o.ok) ? '<p class="note" style="margin:6px 0 0">กด "แก้ให้ผ่านเกณฑ์" ให้ระบบปรับแก้ให้อัตโนมัติ</p>' : ''}`; $('rStd').hidden = false; }
+}
 async function doRun(quiet) {
   $('rMsg').textContent = 'กำลังเตรียมการคำนวณ…'; $('rMsg2').textContent = 'กำลังคำนวณ… ผลจะแสดงในกรอบด้านล่าง'; $('rMsg2').className = 'note'; $('rRun').disabled = true;
   const t0 = performance.now();
@@ -2128,8 +2146,7 @@ async function doRun(quiet) {
       [f1(c.ageOcc / 60, 1) + ' นาที', `อายุอากาศเฉลี่ยโซนคน (ค่าระบาย ${f1(c.tauN / 60, 1)} นาที)`, ''],
       [f1(c.eff * 100, 0) + '%', 'ประสิทธิภาพการเปลี่ยนอากาศ (ผสมดี 50%, แทนที่ > 50%)', c.eff >= 0.45 ? '' : 'hi']
     ].map(([b, s, k]) => `<div><b class="${k}">${b}</b><span>${s}</span></div>`).join('') + `<p class="note" style="grid-column:1/-1;margin:0">คำนวณที่ ${f1(c.met, 1)} met · ${f1(c.clo, 1)} clo · ความชื้น ${f1(c.rh, 0)}% · อุณหภูมิผิวผนังเท่าอุณหภูมิอากาศ (ISO 7730, ASHRAE 55)</p>`;
-    { const {P, rows} = stdChecks(F);
-      $('rStd').innerHTML = `<b>${P ? `ตรวจตามชนิดห้อง "${esc(P.n)}" (${esc(P.std)})` : 'ตรวจตามเกณฑ์ความสบายทั่วไป (เลือกชนิดห้องเพื่อตรวจตามมาตรฐานเฉพาะ)'}</b><ul style="margin:6px 0 0;padding-left:18px">${rows.map(o => `<li class="${o.ok ? '' : 'lo'}"><b>${o.ok ? '✓ ผ่าน' : '✗ ไม่ผ่าน'}</b> ${o.label} <span class="note">(${o.val})</span></li>`).join('')}</ul>${rows.some(o => !o.ok) ? '<p class="note" style="margin:6px 0 0">กด "แก้ให้ผ่านเกณฑ์" ให้ระบบปรับแก้ให้อัตโนมัติ</p>' : ''}`; $('rStd').hidden = false; }
+    stdUI(F);
     $('rMet').innerHTML = [
       [f1(F.Qs / CFM, 0) + ' CFM', 'ลมจ่ายรวม'], [`${f1(m.qr, 0)} / ${f1(m.qe, 0)}`, 'ลมกลับ / ลมดูดทิ้ง (CFM)'], [f1(achInfo(F.r, F).sim, 1), `อัตราเปลี่ยนอากาศ ACH (ครั้ง/ชม.) · ปริมาตร ${Math.round(achInfo(F.r, F).vol).toLocaleString('en-US')} ม³`],
       [f1(m.mean, 2) + ' m/s', 'ความเร็วเฉลี่ยโซนคน 0.1–1.8 ม.'], [f1(m.still * 100, 0) + '%', 'โซนคนที่ลมนิ่ง < 0.05 m/s'],
@@ -2147,9 +2164,9 @@ async function doRun(quiet) {
 $('rRun').addEventListener('click', () => doRun());
 // รายการตรวจตามมาตรฐาน (ใช้ทั้งแสดงผลและปุ่มแก้ให้ผ่าน)
 // ห้องที่มีผลวัดฝุ่นแต่ยังไม่ได้เลือกชนิดห้อง: ถือเป็นคลีนรูมตามเกณฑ์ในรายงาน
-const effPreset = r => PRESETS[r.preset] ? r.preset : r.test && r.test.particles ? (+((r.test.limits || {})['0.5']) > 352000 ? 'iso8' : 'iso7') : r.preset;
+const effPreset = r => r.isoCls === 'none' ? (/^iso\d$/.test(r.preset || '') ? '' : r.preset) : isoSet(r) ? (PRESETS[r.preset] && !/^iso\d$/.test(r.preset) ? r.preset : 'iso' + r.isoCls) : PRESETS[r.preset] ? r.preset : r.test && r.test.particles ? (+((r.test.limits || {})['0.5']) > 352000 ? 'iso8' : 'iso7') : r.preset;
 // ตั้งค่าห้องตามชนิดห้องให้เหมาะสม: คน (ตามพื้นที่สุทธิ), ไฟ, อุปกรณ์, อุณหภูมิ, ความชื้น, ลมจ่าย (จากสมดุลความร้อน), อากาศภายนอก
-function presetApply(r, P) { const RQ = /14644/.test(P.std) ? r.req || {} : {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), area = Math.max(1, r.W * r.L - voids), vol = area * r.H;
+function presetApply(r, P) { const RQ = /14644/.test(P.std) ? reqOf(r) : {}, voids = r.items.filter(i => i.t === 'void').reduce((a, v) => a + v.w * v.d, 0), area = Math.max(1, r.W * r.L - voids), vol = area * r.H;
   const tset = RQ.t ? (RQ.t[0] + RQ.t[1]) / 2 : P.tset, rh = RQ.rh ? (RQ.rh[0] + RQ.rh[1]) / 2 : P.rh, people = Math.max(1, Math.round(area / P.ap)), clean = /14644|170/.test(P.std), ach = RQ.ach || P.ach;
   Object.assign(r.th, {people, light: P.light, eq: P.eq, tset, rh, met: P.met, clo: P.clo});
   // ลมจ่าย: ใช้ลมของหัวจ่ายที่มี (หรือขั้นต่ำตาม ACH) แล้วหาอุณหภูมิลมจ่ายจากความร้อนรวม
@@ -2163,7 +2180,7 @@ function stdChecks(F) {
   const m = F.met, c = F.cmf; let P = PRESETS[effPreset(F.r)]; const th = F.r.th, rows = [], chk = (k, ok, label, val, x) => rows.push(Object.assign({k, ok, label, val}, x || {}));
   const acsI = F.r.items.filter(i => i.t === 'ac'), vol = F.r.W * F.r.L * F.r.H, qac = acsI.reduce((a, i) => a + acCfm(i), 0), clean = P && /14644|170/.test(P.std);
   const volA = achInfo(F.r, F).vol, achX = (clean && qac ? Math.max(0, F.Qs / CFM - qac) : F.Qs / CFM) * 1.699 / volA, oaT = (+th.oa || 0) + acsI.reduce((a, i) => a + Math.min(acCfm(i), Math.max(0, +i.oa || 0)), 0);
-  const RQ = F.r.req || {}; if (P && /14644/.test(P.std) && (RQ.ach || RQ.t || RQ.press)) P = Object.assign({}, P, RQ.ach ? {ach: RQ.ach} : {}, RQ.t ? {tr: RQ.t} : {}, RQ.rh ? {rhr: RQ.rh} : {});
+  const RQ = reqOf(F.r); if (P && /14644/.test(P.std) && (RQ.ach || RQ.t || RQ.press)) P = Object.assign({}, P, RQ.ach ? {ach: RQ.ach} : {}, RQ.t ? {tr: RQ.t} : {}, RQ.rh ? {rhr: RQ.rh} : {});
   if (P) { chk('ach', achX >= P.ach, `อัตราเปลี่ยนอากาศ ≥ ${P.ach} ACH${RQ.ach ? (RQ.achBy ? ` (อ้างอิง${esc(RQ.achBy)})` : ` (${esc(RQ.by || 'ผู้ใช้')} กำหนด)`) : ''}${clean && qac ? ' (ไม่นับลมหมุนเวียนของแอร์ เพราะไม่ผ่านแผ่นกรองของระบบ)' : ''}`, f1(achX, 1) + ' ACH', {need: P.ach * volA / 1.699, have: achX * volA / 1.699});
     if (P.rp) { const need = (P.rp * (+th.people || 0) + P.ra * F.r.W * F.r.L) * 2.119; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${f1(need, 0)} CFM — ASHRAE 62.1: ${P.rp} L/s ต่อคน + ${P.ra} L/s ต่อ m²`, f1(oaT, 0) + ' CFM', {need}); }
     if (P.oach) { const need = P.oach * vol / 1.699; chk('oa', oaT >= need, `อากาศภายนอก (OA) ≥ ${P.oach} ACH = ${f1(need, 0)} CFM (ASHRAE 170)`, f1(oaT, 0) + ' CFM', {need}); }
@@ -2179,30 +2196,30 @@ function stdChecks(F) {
 // ---------- เปรียบเทียบโปรเจกต์ (เช่น Before / After) ----------
 let cmpHtml = '', cmpOther = null, cmpAB = null;
 // ประเมินฝุ่นหลังปรับปรุง (โปรเจกต์ออกแบบที่มีผลวัดห้องเดิมเป็น baseline): ฝุ่น ∝ แหล่งฝุ่น ÷ ลมสะอาด (สมมติผสมทั่วห้อง)
-function dustEstimate(r, cut = 0) { const B = r.baseline; if (r.test || !B || !B.particles || !+B.supply_cfm) return null;
+function dustEstimate(r, cut = 0) { const B = r.baseline; if (r.test || !B || !B.particles || !+B.supply_cfm || isoTgt(r) == null) return null;
   const qN = r.items.filter(i => i.t === 'sup').reduce((a, i) => a + supCfm(i), 0); if (!qN) return null; const f = +B.supply_cfm / qN * (1 - cut), res = {f, qB: +B.supply_cfm, qN, cut, size: {}};
   const n = Math.max(...DUSTS.map(k => (B.particles[k] || []).length));
   for (const k of DUSTS) { const P = (B.particles[k] || []).map(v => v * f); if (!P.length) continue; const mx = Math.max(...P), av = P.reduce((a, b) => a + b, 0) / P.length;
-    res.size[k] = {mx, av, cls: isoOf(k, mx), clsAv: isoOf(k, av), pass: P.filter(v => v <= ISO7[k]).length, n: P.length}; }
+    res.size[k] = {mx, av, cls: isoOf(k, mx), clsAv: isoOf(k, av), pass: P.filter(v => v <= dustLim(r, k)).length, n: P.length}; }
   res.pts = []; for (let i = 0; i < n; i++) res.pts.push(Math.max(...DUSTS.map(k => { const v = (B.particles[k] || [])[i]; return v == null ? 1 : isoOf(k, v * f); })));
   res.cls = Math.max(...Object.values(res.size).map(o => o.cls)); return res; }
 function dustEstReport(r) { const cuts = [0, ...((r.dustEst && r.dustEst.cuts) || [0.5, 0.8])].filter((v, i, a) => a.indexOf(v) === i), E = cuts.map(c => dustEstimate(r, c)).filter(Boolean); if (!E.length) return '';
-  const B = r.baseline, need = reqIso({test: B}), cnt = pts => { const m = {}; pts.forEach(c => { m[c] = (m[c] || 0) + 1; }); return Object.keys(m).sort((a, b) => a - b).map(c => `ISO ${c > 9 ? '>9' : c}: ${m[c]}`).join(' · '); };
+  const B = r.baseline, need = reqIso(r), cnt = pts => { const m = {}; pts.forEach(c => { m[c] = (m[c] || 0) + 1; }); return Object.keys(m).sort((a, b) => a - b).map(c => `ISO ${c > 9 ? '>9' : c}: ${m[c]}`).join(' · '); };
   const iso = c => c > 9 ? '>ISO 9' : 'ISO ' + c, rows = [];
   const basePts = []; for (let i = 0; i < (B.particles['0.5'] || []).length; i++) basePts.push(Math.max(...DUSTS.map(k => { const v = (B.particles[k] || [])[i]; return v == null ? 1 : isoOf(k, v); })));
   for (const k of DUSTS) { const P = B.particles[k] || []; if (!P.length) continue; const mx = Math.max(...P), av = P.reduce((a, b) => a + b, 0) / P.length;
     rows.push(`<tr><td>≥${k} µm สูงสุด</td><td>${fmtN(mx)} · ${isoTxt(isoOf(k, mx))}</td>${E.map(o => `<td>${fmtN(o.size[k].mx)} · ${isoTxt(o.size[k].cls)}</td>`).join('')}</tr>`);
     rows.push(`<tr><td>≥${k} µm เฉลี่ย</td><td>${fmtN(av)} · ${iso(isoOf(k, av))}</td>${E.map(o => `<td>${fmtN(o.size[k].av)} · ${iso(o.size[k].clsAv)}</td>`).join('')}</tr>`);
-    rows.push(`<tr><td>จุดผ่าน ISO ${need} (≥${k} µm)</td><td>${P.filter(v => v <= ISO7[k]).length}/${P.length}</td>${E.map(o => `<td>${o.size[k].pass}/${o.size[k].n}</td>`).join('')}</tr>`); }
+    rows.push(`<tr><td>จุดผ่าน ISO ${need} (≥${k} µm)</td><td>${P.filter(v => v <= dustLim(r, k)).length}/${P.length}</td>${E.map(o => `<td>${o.size[k].pass}/${o.size[k].n}</td>`).join('')}</tr>`); }
   rows.push(`<tr><td>จำนวนจุดตามระดับ</td><td>${cnt(basePts)}</td>${E.map(o => `<td>${cnt(o.pts)}</td>`).join('')}</tr>`);
   const head = E.map(o => `<th>${o.cut ? `ลม ${Math.round(o.qN).toLocaleString('en-US')} CFM + แหล่งฝุ่นลด ${Math.round(o.cut * 100)}%` : `เพิ่มลมอย่างเดียว ${Math.round(o.qN).toLocaleString('en-US')} CFM`}</th>`).join('');
-  const vol = +B.volume_m3 || +B.volume || r.W * r.L * r.H, worst = Math.max(...DUSTS.map(k => Math.max(...(B.particles[k] || [0])) / ISO7[k]));
+  const vol = +B.volume_m3 || +B.volume || r.W * r.L * r.H, worst = Math.max(...DUSTS.map(k => Math.max(...(B.particles[k] || [0])) / dustLim(r, k)));
   return `<h2>ประเมินฝุ่นหลังปรับปรุง (ค่าประเมิน ยังไม่ใช่ผลวัด)</h2><p>ฐาน: ผลวัดห้องเดิม ${esc(B.by || '')} ${esc(B.report || '')} ${esc(B.date || '')} ที่ลมจ่าย ${(+B.supply_cfm).toLocaleString('en-US')} CFM · สมมติฝุ่นในห้องแปรผันตามแหล่งฝุ่น ÷ ลมสะอาด (อากาศผสมทั่วห้อง) ผลจริงอาจต่างตามการกระจายลมและแหล่งฝุ่นจริง</p>
     <table><tr><th>หัวข้อ</th><th>ห้องเดิม (วัดจริง)</th>${head}</tr>${rows.join('')}</table>
     ${r.dustEst && r.dustEst.note ? `<p>${esc(r.dustEst.note)}</p>` : ''}
     <p class="note">ถ้าเพิ่มลมอย่างเดียว ต้องใช้ราว ${Math.round(worst * B.supply_cfm * 1.699 / vol).toLocaleString('en-US')} ACH ทุกจุดจึงจะผ่าน ISO ${need} ซึ่งทำไม่ได้จริง จึงต้องลดแหล่งฝุ่นควบคู่ (HEPA ใหม่ + leak test, แรงดันห้องบวก, การแต่งกาย/เครื่องจักร)</p>`; }
 function projSum(r, nm) { const sup = r.items.filter(i => i.t === 'sup'), fans = r.items.filter(i => i.t === 'fan'), T = r.test || {}, a = achInfo(r, null), S = r.simSum || null;
-  const iso = {}; if (T.particles) for (const k of DUSTS) { const P = (T.particles[k] || []).filter(v => v != null); if (P.length) iso[k] = {mx: Math.max(...P), av: P.reduce((x, y) => x + y, 0) / P.length, cls: isoOf(k, Math.max(...P)), nf: P.filter(v => v > (+((T.limits || {})[k]) || ISO7[k])).length, n: P.length}; }
+  const iso = {}; if (T.particles && isoTgt(r) != null) for (const k of DUSTS) { const P = (T.particles[k] || []).filter(v => v != null); if (P.length) iso[k] = {mx: Math.max(...P), av: P.reduce((x, y) => x + y, 0) / P.length, cls: isoOf(k, Math.max(...P)), nf: P.filter(v => v > dustLim(r, k)).length, n: P.length}; }
   if (!T.particles) { const E = dustEstimate(r, 0); if (E) for (const k of DUSTS) if (E.size[k]) iso[k] = {mx: E.size[k].mx, av: E.size[k].av, cls: E.size[k].cls, nf: E.size[k].n - E.size[k].pass, n: E.size[k].n, est: 1}; }
   const act = fans.map(f => fanActual(f, r)).filter(Boolean)[0];
   return {nm, r, S, a, nSup: sup.length, qDesign: sup.reduce((x, i) => x + (+i.cfm || 0), 0), qMeas: sup.reduce((x, i) => x + (+i.meas || 0), 0), nRet: r.items.filter(i => i.t === 'ret').length, nDuct: r.items.filter(i => i.t === 'duct').length,
@@ -2215,7 +2232,7 @@ function cmpTable(A, B) { // A = เทียบกับ (เช่น Before),
   sec('ระบบลม'); row('จำนวนหัวจ่าย', A.nSup, B.nSup, 'หัว', 'up'); row('ลมจ่ายรวมตามแบบ (กรอกที่หัวจ่าย)', A.qDesign, B.qDesign, 'CFM', 'up'); row('ลมจ่ายรวมจากท่อ/พัดลม (ผลจำลองล่าสุด)', A.S && A.S.Qs, B.S && B.S.Qs, 'CFM', 'up'); row('ลมวัดจริงที่หัวจ่ายรวม', A.qMeas || null, B.qMeas || null, 'CFM', 'up'); row('ช่องลมกลับ', A.nRet, B.nRet, 'จุด'); row('ท่อดัก', A.nDuct, B.nDuct, 'เส้น');
   row('อุณหภูมิลมจ่าย', A.ts, B.ts, '°C', null, 1); row('อากาศภายนอก (OA)', A.oa, B.oa, 'CFM');
   const nf = Math.max(A.fans.length, B.fans.length); for (let i = 0; i < nf; i++) { const x = A.fans[i], y = B.fans[i]; row(`เครื่อง ${esc((y || x).name)}: ลมตามสเปค`, x && x.qr, y && y.qr, 'CFM', 'up'); row(`เครื่อง ${esc((y || x).name)}: ตั้งทำงานที่`, x && x.eff, y && y.eff, '%', 'up'); row(`เครื่อง ${esc((y || x).name)}: ทำได้จริงจากค่าวัด`, x && x.act, y && y.act, '%', 'up'); }
-  sec('อัตราเปลี่ยนอากาศ (ACH)' + (B.r.req && B.r.req.ach ? ` — เป้า ${B.r.req.ach} ACH` : '')); row('ผลจำลอง', A.S && A.S.ach, B.S && B.S.ach, 'ACH', 'up', 1); row('วัดจริง', A.a.meas, B.a.meas, 'ACH', 'up', 1); row('สเปคเครื่อง × ประสิทธิภาพ', A.a.spec, B.a.spec, 'ACH', 'up', 1);
+  sec('อัตราเปลี่ยนอากาศ (ACH)' + (reqOf(B.r).ach ? ` — เป้า ${reqOf(B.r).ach} ACH` : '')); row('ผลจำลอง', A.S && A.S.ach, B.S && B.S.ach, 'ACH', 'up', 1); row('วัดจริง', A.a.meas, B.a.meas, 'ACH', 'up', 1); row('สเปคเครื่อง × ประสิทธิภาพ', A.a.spec, B.a.spec, 'ACH', 'up', 1);
   sec('ผลวัดจริงหน้างาน'); row('รายงาน', A.T.report ? `${A.T.report} (${A.T.date || ''})` : null, B.T.report ? `${B.T.report} (${B.T.date || ''})` : null);
   for (const k of DUSTS) { const x = A.iso[k], y = B.iso[k]; if (!x && !y) continue; row(`ฝุ่น ≥${k} µm สูงสุด${(x && x.est) || (y && y.est) ? ' <small class="note">(* = ประเมิน)</small>' : ''}`, x && x.mx, y && y.mx, '/ม³', 'down'); rows.push(`<tr><td style="text-align:left">ฝุ่น ≥${k} µm ตรงกับ</td><td>${x ? isoTxt(x.cls) + (x.est ? '*' : '') : '–'}</td><td>${y ? isoTxt(y.cls) + (y.est ? '*' : '') : '–'}</td><td>${x && y ? (y.cls < x.cls ? `<b style="color:#1a7f37">ดีขึ้น ${x.cls - y.cls} ระดับ</b>` : y.cls > x.cls ? `<b style="color:#b00020">แย่ลง ${y.cls - x.cls} ระดับ</b>` : '<span class="note">เท่าเดิม</span>') : ''}</td></tr>`); row(`จุดที่เกิน ISO 7 (≥${k} µm)`, x && x.nf, y && y.nf, 'จุด', 'down'); }
   row('แรงดันห้องวัดจริง', A.T.press_pa ?? null, B.T.press_pa ?? null, 'Pa', 'up', 2); row('อุณหภูมิวัดจริง', A.T.temp ?? null, B.T.temp ?? null, '°C', null, 1); row('ความชื้นวัดจริง', A.T.rh ?? null, B.T.rh ?? null, '%RH', null, 1);
@@ -2241,7 +2258,7 @@ function cmpReport() { if (!cmpAB) return; const [A, B] = cmpAB, el = $('report'
   const n0 = (v, d = 0) => v == null || Number.isNaN(+v) ? '–' : d ? f1(+v, d) : Math.round(+v).toLocaleString('en-US');
   const dl = (x, y, better, d = 0, pct = true) => { if (x == null || y == null) return ''; const dv = y - x; if (Math.abs(dv) < 10 ** -d / 2) return '<span class="cd n">เท่าเดิม</span>'; const g = better === 'up' ? dv > 0 : better === 'down' ? dv < 0 : null;
     return `<span class="cd ${g == null ? 'n' : g ? 'g' : 'b'}">${dv > 0 ? '▲ +' : '▼ −'}${pct && x ? Math.round(Math.abs(dv / x) * 100) + '%' : d ? f1(Math.abs(dv), d) : Math.round(Math.abs(dv)).toLocaleString('en-US')}</span>`; };
-  const sA = A.S || {}, sB = B.S || {}, RQ = B.r.req || {}, ref = RQ.ach || A.a.tgt || B.a.tgt || 0, refBy = RQ.achBy || (RQ.ach ? (RQ.by || '') + ' กำหนด' : B.a.by || '');
+  const sA = A.S || {}, sB = B.S || {}, RQ = reqOf(B.r), ref = RQ.ach || A.a.tgt || B.a.tgt || 0, refBy = RQ.achBy || (RQ.ach ? (RQ.by || '') + ' กำหนด' : B.a.by || '');
   const kpi = (l, x, y, u, better, d, pct) => `<div class="ck"><span class="cl">${l}</span><b>${n0(y, d)} <small>${u}</small></b><span class="cf">${esc(A.nm)}: ${n0(x, d)} ${u}</span>${dl(x, y, better, d, pct)}</div>`;
   const mx = Math.max(ref ? ref * 1.25 : 0, (sA.ach || 0) * 1.2, (sB.ach || 0) * 1.2, 10), bh = v => Math.max(0, (v || 0) / mx * 120);
   const bar = (v, x, lab, cls) => `<rect x="${x}" y="${140 - bh(v)}" width="70" height="${bh(v)}" rx="4" class="${cls}"/><text x="${x + 35}" y="${134 - bh(v)}" text-anchor="middle" class="bv">${v == null ? '–' : f1(v, 1)}</text><text x="${x + 35}" y="156" text-anchor="middle" class="bl">${esc(lab.length > 22 ? lab.slice(0, 21) + '…' : lab)}</text>`;
@@ -2372,9 +2389,9 @@ function fixDiff(js0, r) { const a = JSON.parse(js0), A = new Map(a.items.map(i 
   const g = new Map(); for (const o of raw) { const key = o.id || o.w; if (!g.has(key)) g.set(key, {id: o.id, w: o.w, ch: []}); g.get(key).ch.push(o); }
   return {rows: [...g.values()], n: raw.length, marks}; }
 // ---------- คำแนะนำจากผลวัดจริงหน้างาน (เช่น รายงานทดสอบคลีนรูม) ----------
-function measAdvice(r, F) { const T = r.test; if (!T || !T.particles) return '';
+function measAdvice(r, F) { const T = r.test; if (!T || !T.particles || isoTgt(r) == null) return '';
   const sup0 = r.items.filter(i => i.t === 'sup'), sup = sup0.some(i => +i.meas > 0) ? sup0.filter(i => +i.meas > 0) : sup0, mq = i => +i.meas > 0 ? +i.meas : +i.cfm || 0, Q = +T.supply_cfm || sup.reduce((a, i) => a + mq(i), 0), vol = (+T.volume || +T.volume_m3) || r.W * r.L * r.H;
-  const lim5 = +((T.limits || {})['0.5']) || ISO7['0.5'], cls = lim5 <= 35200 ? 6 : lim5 <= 352000 ? 7 : 8, RQ = r.req || {}, achT = RQ.ach || (cls === 6 ? 90 : cls === 7 ? 40 : 20), achM = +T.ach || Q * 1.699 / vol, li = [];
+  const cls = isoTgt(r), RQ = reqOf(r), achT = RQ.ach || (PRESETS['iso' + cls] ? PRESETS['iso' + cls].ach : 90), achM = +T.ach || Q * 1.699 / vol, li = [];
   const ms = sup.filter(i => +i.meas > 0).map(i => +i.meas).sort((a, b) => a - b), med = ms[ms.length >> 1] || 0, low = sup.filter(i => +i.meas > 0 && +i.meas < med * 0.7);
   const fans = r.items.filter(i => i.t === 'fan' && +i.qr > 0), qF = fans.reduce((a, i) => a + +i.qr, 0);
   if (qF) li.push(`<b>เครื่องส่งลมตามสเปค</b> ${fans.map(i => `${esc(i.name || '')} ${(+i.qr).toLocaleString('en-US')} CFM`).join(' + ')} = ${Math.round(qF).toLocaleString('en-US')} CFM (${f1(qF * 1.699 / vol, 1)} ACH${achT ? `, เป้า ${achT} ACH` : ''}) แต่วัดที่หน้า HEPA ได้รวม ${Math.round(Q).toLocaleString('en-US')} CFM = ${Math.round(Q / qF * 100)}% ของสเปค — ลมหายไประหว่างทางราว ${Math.round(qF - Q).toLocaleString('en-US')} CFM ควรตรวจลมที่ปากเครื่อง, ไส้กรอง G4/F8 ตัน, damper และรอยรั่วท่อ${fans.some(i => i.spec && /9[7-9]%/.test(JSON.stringify(i.spec))) ? ' · มอเตอร์ใช้แรงเกือบเต็มแล้ว ถ้าต้องเพิ่มลมต้องเปลี่ยนมอเตอร์/พัดลม' : ''}`);
@@ -2588,9 +2605,9 @@ AF.syncTree = syncTree;
 // ===== ผู้ช่วยวิเคราะห์ (Agent หลัก + Subagent 4 ด้าน) — ทำงานในเครื่อง ไม่ใช้ API =====
 let agLast = null;
 const agSev = {3: ['วิกฤต', 'a3'], 2: ['ควรแก้', 'a2'], 1: ['ข้อสังเกต', 'a1'], 0: ['ผ่าน', 'a0']};
-function agCtx(r, F, nm) { const pk = effPreset(r), P = PRESETS[pk] || null, clean = !!(P && /14644/.test(P.std)), S = r.simSum || null, a = achInfo(r, F || null), RQ = r.req || {};
+function agCtx(r, F, nm) { const pk = effPreset(r), P = PRESETS[pk] || null, clean = isoTgt(r) != null, S = r.simSum || null, a = achInfo(r, F || null), RQ = reqOf(r);
   const fans = r.items.filter(i => i.t === 'fan'), sups = r.items.filter(i => i.t === 'sup'), down = sups.filter(i => TYPES[kindOf(i)].down && !TYPES[kindOf(i)].ffu);
-  const iso = (String(pk).match(/iso(\d)/) || [])[1]; return {r, F, nm, P, pk, clean, S, a, RQ, fans, sups, down, rets: r.items.filter(i => i.t === 'ret'), isoT: iso ? +iso : clean ? 7 : null, cur: r === room()}; }
+  return {r, F, nm, P, pk, clean, S, a, RQ, fans, sups, down, rets: r.items.filter(i => i.t === 'ret'), isoT: isoTgt(r), cur: r === room()}; }
 const agF = (sev, title, why, fix, act) => ({sev, title, why, fix, act});
 const agN = v => Math.round(v).toLocaleString('en-US');
 // Subagent 1 — การกระจายลม / ACH
@@ -2646,9 +2663,9 @@ function agThermal(c) { const {r, S, F, P, RQ} = c, out = [], th = r.th || {}, t
   return out; }
 // Subagent 3 — ฝุ่น / ISO 14644 / แรงดันห้อง
 function agDust(c) { const {r, RQ, isoT} = c, out = [], T = r.test || {};
-  if (!c.clean && !T.particles) { out.push(agF(0, 'ห้องนี้ไม่ใช่คลีนรูม ไม่ต้องตรวจคลาสฝุ่น', '', '')); return out; }
-  const ps = projSum(r, c.nm), lim = ISO7;
-  for (const k of ['0.5', '1.0', '5.0']) { const x = ps.iso[k]; if (!x) continue; const L = isoT ? ISO_T[isoT][3 + DUSTS.indexOf(k)] : lim[k], fac = L ? x.mx / L : 0;
+  if (!c.clean) { out.push(agF(0, 'โปรเจกต์นี้ไม่ได้กำหนด ISO (ห้องทั่วไป) ไม่ต้องตรวจคลาสฝุ่น', '', '')); return out; }
+  const ps = projSum(r, c.nm);
+  for (const k of ['0.5', '1.0', '5.0']) { const x = ps.iso[k]; if (!x) continue; const L = isoLim(isoT, k), fac = L ? x.mx / L : 0;
     if (isoT && x.cls > isoT) { out.push(agF(3, `ฝุ่น ≥${k} µm ${x.est ? 'ประเมินได้' : 'วัดได้'} ${isoTxt(x.cls)} (เป้า ISO ${isoT})`, `ค่าสูงสุด ${agN(x.mx)} /ม³ เกินเกณฑ์ ${f1(fac, 1)} เท่า · ${x.nf}/${x.n} จุดเกิน${fac > 5 ? ' · เกินมากขนาดนี้ส่วนใหญ่มาจากแหล่งฝุ่นในห้อง (HEPA รั่ว แรงดันห้องต่ำ คน/เครื่องจักร) มากกว่าปริมาณลม' : ''}`,
       `ต้องลดฝุ่นลงราว ${Math.round((1 - 1 / fac) * 100)}% : ทดสอบรอยรั่ว HEPA (ISO 14644-3) ทำแรงดันห้องบวก ควบคุมชุด/การเข้าออก แล้วจึงเพิ่มลม`)); break; }
     else if (isoT && k === '0.5') out.push(agF(0, `ฝุ่น ≥0.5 µm ${isoTxt(x.cls)}${x.est ? ' (ประเมิน)' : ''} ผ่าน ISO ${isoT}`, '', '')); }
@@ -2656,7 +2673,7 @@ function agDust(c) { const {r, RQ, isoT} = c, out = [], T = r.test || {};
   const pM = T.press_pa, pT = RQ.press; if (pM != null && pT && pM < pT) out.push(agF(2, `แรงดันห้องวัดได้ ${f1(pM, 2)} Pa ต่ำกว่า ${pT} Pa`, 'ห้องดันอากาศออกไม่พอ ฝุ่นจากภายนอกรั่วเข้าทางประตู/ช่องท่อ', 'เพิ่มอากาศใหม่ที่กรองแล้ว ลดลมกลับเล็กน้อย และอุดรอยรั่ว'));
   if (c.clean && c.S && c.S.press == null) out.push(agF(1, 'แบบจำลองยังไม่ได้คำนวณแรงดันห้อง', 'ยังไม่ได้ตั้งค่ารอยรั่ว/ประตู', 'ตั้งค่าการรั่วของห้องเพื่อประเมิน Pa'));
   const H = r.hepa || {}; if (c.down.length && H.st === 'dirty') out.push(agF(2, 'HEPA อยู่ในสภาพตัน', 'แรงดันตกสูง ลมผ่านหัวจ่ายลดลง', 'เปลี่ยน HEPA แล้วตั้งสถานะเป็นใหม่', {label: 'ตั้ง HEPA เป็นของใหม่', desc: 'สถานะ HEPA: ตัน → ใหม่', run: () => { r.hepa = Object.assign({}, r.hepa, {st: 'new'}); }}));
-  if (c.clean && !c.down.length && !c.sups.some(i => TYPES[kindOf(i)].ffu)) out.push(agF(3, 'ไม่มีหัวจ่าย HEPA/FFU แบบลงตรง', 'คลีนรูมต้องจ่ายลมผ่าน HEPA ลงพื้นที่ทำงาน', 'เปลี่ยนหัวจ่ายเป็น HEPA หรือกด "แก้ให้ผ่านเกณฑ์"', c.cur ? {label: 'แก้ให้ผ่านเกณฑ์อัตโนมัติ', desc: 'ให้ระบบเปลี่ยน/เพิ่มหัว HEPA', click: 'rFix'} : null));
+  if (c.clean && isoT <= 8 && !c.down.length && !c.sups.some(i => TYPES[kindOf(i)].ffu)) out.push(agF(3, 'ไม่มีหัวจ่าย HEPA/FFU แบบลงตรง', 'คลีนรูมต้องจ่ายลมผ่าน HEPA ลงพื้นที่ทำงาน', 'เปลี่ยนหัวจ่ายเป็น HEPA หรือกด "แก้ให้ผ่านเกณฑ์"', c.cur ? {label: 'แก้ให้ผ่านเกณฑ์อัตโนมัติ', desc: 'ให้ระบบเปลี่ยน/เพิ่มหัว HEPA', click: 'rFix'} : null));
   return out; }
 // Subagent 4 — พัดลม / ท่อ / ไส้กรอง
 function agFan(c) { const {r, fans} = c, out = [];
@@ -2795,6 +2812,7 @@ function buildReport() {
   <div class="r2c"><figure><img src="${imgs.flow}" alt="เส้นลม"><figcaption>เส้นลม สีตามความเร็ว</figcaption></figure><figure><img src="${imgs.temp}" alt="อุณหภูมิ"><figcaption>อุณหภูมิที่ระดับ ${f1(+$('rSliceY').value, 2)} ม.</figcaption></figure></div>
   ${$('rStd').hidden ? '' : `<h2>ตรวจตามเกณฑ์</h2><div>${$('rStd').innerHTML}</div>`}
   <h2>ข้อมูลห้อง</h2>
+  <p>มาตรฐานห้องสะอาด: <b>${isoTgt(r) == null ? 'ไม่กำหนด (ห้องทั่วไป)' : `ISO 14644-1 Class ${isoTgt(r)}`}</b></p>
   <p>ขนาด ${f1(r.W, 2)} × ${f1(r.L, 2)} ม. สูงฝ้า ${f1(r.H, 2)} ม. (ปริมาตรกรอบห้อง ${f1(r.W * r.L * r.H, 1)} ม³) · ลมจ่ายรวม ${f1(F.Qs / CFM, 0)} CFM · ลมกลับ ${f1(m.qr, 0)} CFM · ลมดูดทิ้ง ${f1(m.qe, 0)} CFM</p>
   ${(() => { const A = achInfo(F.r, F); return `<p>อัตราเปลี่ยนอากาศ (ACH) = ลมจ่าย ${f1(F.Qs / CFM, 0)} CFM × 1.699 ÷ ปริมาตรห้อง ${Math.round(A.vol).toLocaleString('en-US')} ม³ = <b>${f1(A.sim, 1)} ACH</b> · ปริมาตรที่ใช้มาจาก${esc(A.volSrc)}${Math.abs(A.vol - r.W * r.L * r.H) > 1 ? ` (ไม่ใช้ปริมาตรกรอบห้อง ${Math.round(r.W * r.L * r.H).toLocaleString('en-US')} ม³ เพราะรวมพื้นที่นอกห้องและช่องว่าง)` : ''} · 1 CFM = 1.699 ม³/ชม.</p>`; })()}
   <p>ภาระความร้อน: คน ${r.th.people || 0} คน · ไฟ ${r.th.light || 0} W/m² · ผนัง/หลังคา/กระจก ${r.th.env || 0} W · เครื่องจักรและเฟอร์นิเจอร์ ${furnQ > 0 ? f1(furnQ, 0) + ' W' : 'N/A'} · รวม ${f1(m.load, 0)} W · ลมจ่าย ${f1(r.th.ts, 1)} °C · ห้องที่ต้องการ ${f1(r.th.tset, 1)} °C</p>
