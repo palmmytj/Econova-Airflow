@@ -203,10 +203,12 @@ function run(d, prog) {
       const nv = (lo + hi) / 2; ch = Math.max(ch, Math.abs(nv - P[r])); P[r] = nv; }
     if (ch < 1e-4) break; }
   // ใส่ลมผ่านหน้าต่าง ๆ ลงกริด
+  const retOut = new Map(fixed.map(rt => [rt, Math.max(0, rt.fix != null ? +rt.fix : +rt.cfm) * CFM]));   // ลมที่ผ่านช่องลมกลับแต่ละช่อง (m³/s) สำหรับรายงาน
   let infil = 0; const infC = [], leakQ = new Float64Array(NR), doorQ = links.map(l => qOf(l.A, P[l.a] - P[l.b]));
   for (let r = 0; r < NR; r++) {
-    if (freeIn[r].length) { const ws = freeIn[r].map(rt => +rt.cfm > 0 ? +rt.cfm : retFaces[rets.indexOf(rt)].reduce((a, f) => a + f[3], 0)), wsum = ws.reduce((a, b) => a + b, 0) || 1;
-      freeIn[r].forEach((rt, m) => setF(retFaces[rets.indexOf(rt)], retQ[r] * ws[m] / wsum)); }
+    if (freeIn[r].length) { const ws = freeIn[r].map(rt => +rt.cfm > 0 ? +rt.cfm : Math.max(1e-4, (+rt.w || 0.3) * (rt.pos === 'ceil' ? +rt.d || 0.3 : +rt.hg || 0.3)))   // แบ่งตามพื้นที่หน้ากากจริง ไม่ใช่พื้นที่ช่องกริด
+     , wsum = ws.reduce((a, b) => a + b, 0) || 1;
+      freeIn[r].forEach((rt, m) => { retOut.set(rt, retQ[r] * ws[m] / wsum); setF(retFaces[rets.indexOf(rt)], retQ[r] * ws[m] / wsum); }); }
     if (leakF[r].length && leakArea[r] > 0) { leakQ[r] = qOf(leakArea[r], P[r]); setF(leakF[r], leakQ[r]); if (leakQ[r] < 0) { infil -= leakQ[r]; for (const f of leakF[r]) infC.push(f[4]); } }
     else if (!leakF[r].length && leakArea[r] > 0) { leakQ[r] = qOf(leakArea[r], P[r]); }
   }
@@ -437,5 +439,5 @@ function run(d, prog) {
   const tset = +th.tset || 25;
   return {RW: W, RL: L, RH: H, nx, ny, nz, hx, hy, hz, U: new Float32Array(U), V: new Float32Array(Vv), Wf: new Float32Array(Wv), T: new Float32Array(T), Age: new Float32Array(Age), solid, comfort, sups: supOut, Qs, time: steps * dt,
     met: {ach: Qs * 3600 / V, mean: cnt ? sum / cnt : 0, still: cnt ? still / cnt : 0, draft: cnt ? draft / cnt : 0, vmax,
-      tocc: cnt ? tsum / cnt : Tmix, qe: Qe / CFM, qr: (Qr + Qfix) / CFM, tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset, rhCalc, wRoom, acLoad, press}};
+      tocc: cnt ? tsum / cnt : Tmix, qe: Qe / CFM, qr: (Qr + Qfix) / CFM, rets: rets.filter(rt => !rt.ac && rt.id != null).map(rt => ({id: rt.id, q: (retOut.get(rt) || 0) / CFM})), tmin, tmax, tret: tr, grad: (n1 ? h1 / n1 : 0) - (n0 ? h0s / n0 : 0), tsup: Tsup, tmix: Tmix, load, cap: RHO * CP * Qs * (tset - Tsup), tset, rhCalc, wRoom, acLoad, press}};
 }

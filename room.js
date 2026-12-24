@@ -923,8 +923,9 @@ function derive(it, changed) {
     if (it.pos !== 'ceil') snapWall(it);
   }
 }
+let propEl = null;
 function props(onlyVals) { queueMicrotask(lockUI);
-  const el = $('rProps');
+  const el = propEl || $('rProps');
   if (!sel) { el.innerHTML = '<p class="note" style="font-size:14px">ยังไม่ได้เลือกรายการ แตะหัวจ่าย ช่องลมกลับ หรือสิ่งกีดขวางบนผังเพื่อแก้ค่า</p>'; return; }
   if (onlyVals) { for (const k of ['x', 'z', 'x1', 'z1', 'x2', 'z2']) { const i = $('rp-' + k); if (i && document.activeElement !== i) i.value = sel[k]; } return; }
   const inp = (k, l, ph = '') => `<div><label for="rp-${k}">${l}</label><input id="rp-${k}" data-k="${k}" type="number" inputmode="decimal" step="any" placeholder="${esc(ph)}" value="${esc(sel[k] ?? '')}"></div>`;
@@ -1021,6 +1022,12 @@ function props(onlyVals) { queueMicrotask(lockUI);
   el.innerHTML = h + `<button class="del" id="rDel" style="margin-top:10px">ลบรายการนี้</button>`;
   if (sel.t === 'fan') fanUI();
 }
+// อัปเดตแผงคุณสมบัติขณะกำลังพิมพ์ โดยไม่สร้างช่องที่พิมพ์อยู่ใหม่ (ไม่งั้นเคอร์เซอร์เด้งไปหน้าสุดและตัวเลขกลับด้าน)
+function liveProps() { const el = $('rProps'), act = document.activeElement, own = act && el.contains(act) ? [...el.children].find(c => c.contains(act)) : null; if (!own) { props(); return; }
+  const box = document.createElement('div'); propEl = box; try { props(); } finally { propEl = null; }
+  const nw = [...box.children], tw = nw.find(c => act.id && c.querySelector('#' + CSS.escape(act.id))); if (!tw) { props(); return; }
+  const ids = c => [...c.querySelectorAll('input,select')].map(i => i.id).join(); if (ids(own) === ids(tw)) for (const i of tw.querySelectorAll('input,select')) { if (!i.id) continue; const o = own.querySelector('#' + CSS.escape(i.id)); if (o && o !== act) { if (i.type === 'checkbox') o.checked = i.checked; else if (o.value !== i.value) o.value = i.value; o.placeholder = i.placeholder; } }
+  for (const c of [...el.children]) if (c !== own) c.remove(); const k = nw.indexOf(tw); own.before(...nw.slice(0, k)); own.after(...nw.slice(k + 1)); }
 $('rProps').addEventListener('input', e => {
   if (!sel) return;
   if (e.target.dataset.blow !== undefined) { sel.blow = [...$('rProps').querySelectorAll('[data-blow]')].filter(c => c.checked).map(c => c.dataset.blow).join(''); if (!sel.blow) { e.target.checked = true; sel.blow = e.target.dataset.blow; } save(); draw(); props(); return; }
@@ -1042,7 +1049,7 @@ $('rProps').addEventListener('input', e => {
   if (sel.t === 'duct' && !isSel) { const n = $('rDuctNote'); if (n) n.innerHTML = ductNote(sel); draw(); }
   if (sel.t === 'fan') { if (sel.p0 === 0) sel.p0 = ''; if (k === 'eff') { if (!(+sel.eff > 0)) sel.eff = ''; const v = Math.round(fanEff(sel) * 100); if (e.target.id !== 'rp-effr') $('rp-effr').value = v; if (e.target.id !== 'rp-eff') $('rp-eff').value = v; $('rEffV').textContent = v + '%'; $('rEffN').innerHTML = effNote(sel); $('rEffA').innerHTML = actualNote(sel); achUI(); } fanUI(); draw(); }
   if (sel.t === 'ac' && !isSel) { const n = $('rProps').querySelector('p.note'); if (n) { const Q = acCfm(sel), oa = Math.min(Q, Math.max(0, +sel.oa || 0)); n.innerHTML = `ใช้คำนวณ: <b>${Q} CFM</b>${+sel.cfm > 0 ? ' (ค่าที่กรอกเอง)' : ' (ประมาณจาก BTU — แก้ได้ตาม datasheet หรือค่าวัดหน้างาน)'} · ลมออก ${f1(acTs(sel), 1)} °C · ดูดลมในห้องกลับ ${Q - oa} CFM${oa > 0 ? ` · <b>ทำให้ห้องเป็นบวก +${oa} CFM</b>` : ''}`; } }
-  if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { const keep = document.activeElement; props(); const f = keep && keep.id && $(keep.id); if (f) { f.focus(); try { const v = f.value; f.setSelectionRange(v.length, v.length); } catch (x) {} } } }
+  if (isSel) props(); else if (sel.t === 'sup') { const n = $('rProps').querySelector('p.note'); if (n) { liveProps(); } }
   save(); draw();
 });
 $('rProps').addEventListener('click', e => { if (sel && sel.t === 'fan' && e.target.id === 'rEffUse') { if (isLocked()) return lockBlocked(); const a = fanActual(sel); if (a) { sel.eff = Math.round(a.pct * 100); save(); props(); draw(); achUI(); } return; }
@@ -2747,6 +2754,16 @@ $('rDup').addEventListener('click', () => { if (!sel) { $('rHint').textContent =
 window.__room = { adjSnap, supCfm: i => supCfm(i), netOn: () => netOn(), connectTerms, orientFromFans, ductJoin, fanNet, cad: () => cad, setView: v => { view = v; draw(); }, runSim, trace, extractVec, ductRuns, det: () => detected, toScreen: (x, z) => [sx(x), sz(z)]};
 // ---------- รายงาน PDF (พิมพ์/บันทึกเป็น PDF จากเบราว์เซอร์) ----------
 function snap3d() { R3.renderer.render(R3.scene, R3.cam); return R3.renderer.domElement.toDataURL('image/jpeg', 0.9); }
+// หัวข้อลมกลับ (Return Air) ในรายงาน: สมดุลลม + ลมจริงของแต่ละช่องจากผลจำลอง
+function raReport(F, {td, th, rtN, rtP, rtA, rtZ, n0}) {
+  const m = F.met, Qs = F.Qs / CFM, rq = new Map((m.rets || []).map(o => [o.id, o.q])), L = F.r.items.filter(i => i.t === 'ret'), ffu = F.r.items.filter(i => i.t === 'sup' && TYPES[kindOf(i)].ffu).reduce((a, i) => a + supCfm(i), 0), diff = Qs - m.qr - m.qe, tot = L.reduce((a, i) => a + (rq.get(i.id) || 0), 0);
+  const rows = L.map((it, n) => { const q = rq.get(it.id), v = q == null ? null : q * CFM / Math.max(1e-4, rtA(it) * rFree(it));
+    return `<tr>${td([esc(it.name || 'RA-' + (n + 1)), rtN(it), rtP[it.pos] || '-', rtZ(it), q == null ? '–' : `<b>${n0(q)}</b>`, q == null || !tot ? '–' : f1(q / tot * 100, 0) + '%', v == null ? '–' : f1(v, 1) + (v > 2.5 ? ' ⚠' : ''), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`; }).join('');
+  const hi = L.some(it => rq.get(it.id) * CFM / Math.max(1e-4, rtA(it) * rFree(it)) > 2.5);
+  return `<h2>ลมกลับ (Return Air)</h2>
+  <div class="rm" style="grid-template-columns:repeat(4,1fr);margin-bottom:6px"><div><b>${n0(m.qr)} CFM</b><span>ลมกลับรวม (${f1(m.qr * 1.699, 0)} ม³/ชม.)</span></div><div><b>${Qs ? f1(m.qr / Qs * 100, 0) : '–'}%</b><span>ของลมจ่าย ${n0(Qs)} CFM</span></div><div><b>${n0(m.qe)} CFM</b><span>ลมดูดทิ้ง</span></div><div><b>${n0(Math.abs(diff))} CFM</b><span>${diff > Qs * 0.005 ? 'ลมส่วนเกิน ออกทางรอยรั่ว/ประตู (ห้องแรงดันบวก)' : diff < -Qs * 0.005 ? 'ลมที่ไหลเข้าจากภายนอก (ห้องแรงดันลบ)' : 'ผลต่าง (ลมเข้า–ออกสมดุล)'}</span></div></div>
+  ${rows ? `<table>${th(['ช่อง', 'หน้ากาก', 'ตำแหน่ง', 'ขนาด (มม.)', 'ลมกลับ CFM', 'สัดส่วน', 'ความเร็ว m/s', 'X, Z (ม.)'])}${rows}<tr>${td(['<b>รวม</b>', '', '', '', `<b>${n0(tot)}</b>`, '100%', '', ''])}</tr></table>` : '<p>ไม่มีช่องลมกลับในผังนี้ (หรือเป็นลมกลับเข้าแอร์โดยตรง)</p>'}
+  <p class="note">ลมกลับรายช่องมาจากผลจำลอง: ช่องที่ไม่ได้กำหนด CFM จะแบ่งลมตามพื้นที่หน้ากาก · ความเร็วคิดจากพื้นที่ช่องเปิดสุทธิ${hi ? ' · ⚠ เกิน 2.5 m/s อาจมีเสียงดัง ควรเพิ่มขนาดหรือจำนวนช่อง' : ''}${m.qr - tot > 1 ? ` · ลมกลับเข้าแอร์ในห้องอีก ${n0(m.qr - tot)} CFM` : ''}${ffu > 0 ? ` · <b>ตัวเลขนี้รวมลมที่ FFU/เครื่องกรองดูดหมุนเวียนในห้อง ${n0(ffu)} CFM</b> ลมกลับเข้า AHU จริงราว ${n0(Math.max(0, m.qr - ffu))} CFM และลมรายช่องจะลดลงตามสัดส่วน` : ''}</p>`; }
 function buildReport() {
   const r = room(), F = lastF, S = AF.S, R = AF.R;
   if (!F || !R3 || !R3.scene) { $('rMsg2').textContent = 'กด "จำลอง 3D" ก่อน แล้วค่อยออกรายงาน'; $('rMsg2').className = 'lo'; return null; }
@@ -2759,7 +2776,9 @@ function buildReport() {
   const m = F.met, c = F.cmf, td = (a) => a.map(v => `<td>${v}</td>`).join(''), th = a => `<tr>${a.map(v => `<th>${v}</th>`).join('')}</tr>`;
   const sups = r.items.filter(i => i.t === 'sup').map((it, n) => { const T = TYPES[kindOf(it)], inf = supInfo(it);
     return `<tr>${td([n + 1, esc(T.n), esc(T.slot ? `ยาว ${f1(it.len, 2)} ม. ${it.ns} ช่อง` : it.size === 'custom' ? `${f1(it.w * 1000, 0)}×${f1((T.mount === 'wall' ? it.hg : it.d) * 1000, 0)}` : it.size || '-'), f1(supCfm(it), 0), f1(supTs(it), 1), f1(inf.v0, 1) + (inf.warn ? ' ⚠' : ''), f1(inf.t25, 1), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`; }).join('');
-  const rex = r.items.filter(i => i.t === 'ret' || i.t === 'exh').map((it, n) => `<tr>${td([n + 1, it.t === 'ret' ? 'ลมกลับ (RA)' : 'ลมดูดทิ้ง (EA)', esc(((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [['', '-']])[0])[1]), {low: 'ผนังต่ำ', high: 'ผนังสูง', ceil: 'ฝ้า'}[it.pos] || '-', esc(it.size || '-'), +it.cfm > 0 ? f1(+it.cfm, 0) : 'แบ่งตามพื้นที่', `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
+  const rtN = it => esc(((RTYPES[it.t] || []).find(x => x[0] === it.rt) || (RTYPES[it.t] || [['', '-']])[0])[1]), rtP = {low: 'ผนังต่ำ', high: 'ผนังสูง', ceil: 'ฝ้า'}, rtA = it => it.w * (it.pos === 'ceil' ? it.d : +it.hg || 0.3), rtZ = it => `${f1(it.w * 1000, 0)}×${f1((it.pos === 'ceil' ? it.d : +it.hg || 0.3) * 1000, 0)}`, n0 = v => Math.round(v).toLocaleString('en-US');
+  const rex = r.items.filter(i => i.t === 'exh').map((it, n) => `<tr>${td([esc(it.name || 'EA-' + (n + 1)), rtN(it), rtP[it.pos] || '-', rtZ(it), n0(+it.cfm || 0), f1((+it.cfm || 0) * CFM / Math.max(1e-4, rtA(it) * rFree(it)), 1), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
+  const raH = raReport(F, {td, th, rtN, rtP, rtA, rtZ, n0});
   const fnr = r.items.filter(i => i.t === 'fan').map((it, n) => { let res = null; try { res = fanNet(it, r); } catch (e) {} return `<tr>${td([n + 1, esc((FANT[it.fk] || FANT.fcu).n + (it.name ? ' ' + it.name : '')), `${f1(+it.qr || 0, 0)} @ ${f1(+it.esp || 0, 0)} Pa`, (SPD[it.spd] || SPD.hi)[1], res && !res.err ? f1(res.Q / CFM, 0) : '–', res && !res.err ? f1(res.P, 0) : '–', Math.round(fanEff(it) * 100) + '%', (a => a ? Math.round(a.pct * 100) + '%' + (a.mode === 'total' ? '*' : '') : '–')(fanActual(it, r))])}</tr>`; }).join('');
   const dur = r.items.filter(i => i.t === 'duct').map((it, n) => { const c = ductCalc(it); return `<tr>${td([n + 1, esc((DK[it.dk] || DK.oth).n + (it.dk === 'oth' && it.name ? ' ' + it.name : '')), it.shape === 'round' ? 'Ø' + (+it.dd || 300) : (+it.dw || 300) + '×' + (+it.dh || 250), +it.cfm > 0 ? f1(+it.cfm, 0) : '–', f1(c.L, 1), +it.cfm > 0 ? f1(c.V, 1) : '–', +it.cfm > 0 ? f1(c.dpm, 2) : '–'])}</tr>`; }).join('');
   const acr = r.items.filter(i => i.t === 'ac').map((it, n) => `<tr>${td([n + 1, esc((ACT[it.ak] || ACT.wall).n), f1(+it.btu || 0, 0), f1(acCfm(it), 0) + (+it.cfm > 0 ? '' : ' (ประมาณ)'), f1(acTs(it), 1), f1(+it.oa || 0, 0), `${f1(it.x, 2)}, ${f1(it.z, 2)}`])}</tr>`).join('');
@@ -2781,10 +2800,11 @@ function buildReport() {
   <p>ภาระความร้อน: คน ${r.th.people || 0} คน · ไฟ ${r.th.light || 0} W/m² · ผนัง/หลังคา/กระจก ${r.th.env || 0} W · เครื่องจักรและเฟอร์นิเจอร์ ${furnQ > 0 ? f1(furnQ, 0) + ' W' : 'N/A'} · รวม ${f1(m.load, 0)} W · ลมจ่าย ${f1(r.th.ts, 1)} °C · ห้องที่ต้องการ ${f1(r.th.tset, 1)} °C</p>
   <figure><img src="${imgs.plan}" alt="ผังห้อง" class="plan"><figcaption>ผังห้อง (มุมมองจากด้านบน)</figcaption></figure>
   <h2>ตารางหัวจ่ายลม</h2><table>${th(['#', 'ประเภท', 'ขนาด (มม.)', 'CFM', 'ลมจ่าย °C', 'ความเร็วหน้ากาก m/s', 'ระยะพุ่งถึง 0.25 m/s (ม.)', 'ตำแหน่ง X, Z (ม.)'])}${sups}</table>
+  ${raH}
   ${fnr ? `<h2>เครื่องส่งลม</h2><table>${th(['#', 'เครื่อง', 'พิกัด (CFM @ ESP)', 'ความเร็วพัดลม', 'ส่งลมได้ (CFM)', 'แรงดันใช้งาน (Pa)', 'ประสิทธิภาพที่ตั้ง', 'ประสิทธิภาพจริงจากค่าวัด'])}${fnr}</table>${/\*<\/td>/.test(fnr) ? '<p class="note">* ท่อยังไม่ต่อถึงหัวจ่าย คิดจากลมที่วัดได้ที่หัวจ่ายรวมทั้งระบบเทียบลมตามสเปครวมทุกเครื่อง (รวมลมรั่วระหว่างทาง)</p>' : ''}` : ''}
   ${dur ? `<h2>ท่อลม</h2><table>${th(['#', 'ชนิด', 'ขนาด (มม.)', 'CFM', 'ยาว (ม.)', 'ความเร็ว (m/s)', 'แรงเสียดทาน (Pa/m)'])}${dur}</table>` : ''}
   ${acr ? `<h2>แอร์ (เครื่องปรับอากาศ)</h2><table>${th(['#', 'ประเภท', 'BTU', 'CFM', 'ลมออก °C', 'OA CFM', 'X, Z (ม.)'])}${acr}</table>` : ''}
-  ${rex ? `<h2>ช่องลมกลับและลมดูดทิ้ง</h2><table>${th(['#', 'ชนิด', 'หน้ากาก', 'ตำแหน่ง', 'ขนาด (มม.)', 'CFM', 'X, Z (ม.)'])}${rex}</table>` : ''}
+  ${rex ? `<h2>ลมดูดทิ้ง (Exhaust Air)</h2><table>${th(['ช่อง', 'หน้ากาก', 'ตำแหน่ง', 'ขนาด (มม.)', 'CFM', 'ความเร็ว m/s', 'X, Z (ม.)'])}${rex}</table>` : ''}
   <h2>ผลอุณหภูมิ</h2><div class="rm">${$('rTmp').innerHTML}</div>
   <h2>ความสบายและคุณภาพอากาศ</h2><div class="rm">${$('rCmf').innerHTML}</div>
   <h2>การกระจายลม</h2><div class="rm">${$('rMet').innerHTML}</div>
