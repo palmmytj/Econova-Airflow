@@ -4,7 +4,7 @@
 'use strict';
 const CFM = 0.000471947, RHO = 1.2, CP = 1005, G = 9.81;
 // พื้นที่รั่วต่อพื้นที่ผนังนอก+ฝ้า (m² ต่อ m²): คลีนรูม/แผงแซนด์วิช, อาคารทั่วไป, รั่วมาก
-const LEAK = {tight: 0.00005, normal: 0.0002, leaky: 0.0007};
+const LEAK = {tight: 0.00005, normal: 0.0002, leaky: 0.0007, custom: 1};   // custom = กำหนดพื้นที่รอยรั่วรวมเอง (th.leakA ม²)
 self.onmessage = e => {
   try {
     const out = run(e.data, p => self.postMessage({type: 'prog', p}));
@@ -170,14 +170,15 @@ function run(d, prog) {
   const regOf = fs => { for (const f of fs) if (f[4] != null && comp[f[4]] >= 0) return comp[f[4]]; return -1; };
   // ช่องรั่วผ่านผนังนอก/ฝ้า (ตามระดับความรั่ว) และช่องเปิดของโซนที่ตัดออกมาจำลอง
   const leakF = net0.map(() => []), openF = net0.map(() => []), wallA = new Float64Array(NR), envA = new Float64Array(NR);
-  const openS = new Set(d.open || []), lk = LEAK[th.leak] || 0, nOd = Math.max(0, +th.odoor || 0);
+  const openS = new Set(d.open || []), lk = th.leak === 'custom' ? (+th.leakA > 0 ? 1 : 0) : LEAK[th.leak] || 0, nOd = Math.max(0, +th.odoor || 0);
   const addB = (side, t, id, sgOut, A, c) => { const r = comp[c]; if (r < 0 || usedF.has(t + id) || usedR.has(t + id)) return; const f = [t, id, sgOut, A, c];
     if (openS.has(side)) openF[r].push(f); else { if (side !== 'top') { wallA[r] += A; if (lk || nOd) leakF[r].push(f); } envA[r] += A; } };
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { if (!solid[C(0, j, k)]) addB('x0', 'U', IU(0, j, k), -1, hy * hz, C(0, j, k)); if (!solid[C(nx - 1, j, k)]) addB('x1', 'U', IU(nx, j, k), 1, hy * hz, C(nx - 1, j, k)); }
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (!solid[C(i, j, 0)]) addB('z0', 'W', IW(i, j, 0), -1, hx * hy, C(i, j, 0)); if (!solid[C(i, j, nz - 1)]) addB('z1', 'W', IW(i, j, nz), 1, hx * hy, C(i, j, nz - 1)); }
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) if (!solid[C(i, ny - 1, k)]) addB('top', 'V', IV(i, ny, k), 1, hx * hz, C(i, ny - 1, k));
   const totWallA = wallA.reduce((a, b) => a + b, 0) || 1;
-  const leakArea = net0.map((_, r) => lk * envA[r] + nOd * 0.02 * wallA[r] / totWallA);
+  const lkU = th.leak === 'custom' && lk ? +th.leakA / (envA.reduce((a, b) => a + b, 0) || 1) : lk;
+  const leakArea = net0.map((_, r) => lkU * envA[r] + nOd * 0.02 * wallA[r] / totWallA);
   // ประตูปิด: ลมผ่านร่องใต้ประตู (แถวล่างสุดของช่อง) เชื่อมห้องสองฝั่ง
   const links = [];
   for (const dc of closedDoors) { const fa = [], fb = []; let ra = -1, rb = -1;
@@ -187,7 +188,9 @@ function run(d, prog) {
     if (ra >= 0 && rb >= 0 && ra !== rb && fa.length && fb.length) links.push({a: ra, b: rb, A: dc.A, fa, fb, x: dc.x, z: dc.z}); }
   // ช่องลมกลับที่ไม่กำหนด CFM รับลมส่วนเกินของห้องตัวเอง ส่วนที่เหลือ (หรือขาด) ไหลผ่านช่องรั่ว/ร่องประตู/ช่องเปิดโซน
   const freeIn = net0.map(() => []); free.forEach(rt => { const r = regOf(retFaces[rets.indexOf(rt)]); if (r >= 0) freeIn[r].push(rt); });
-  const retQ = net0.map((_, r) => freeIn[r].length && !openF[r].length ? Math.max(0, sur[r]) : 0), resid = net0.map((_, r) => openF[r].length ? 0 : sur[r] - retQ[r]);
+  // โหมดกำหนดพื้นที่รอยรั่ว: อากาศใหม่ (OA) ที่เติมเข้ามาต้องออกทางรอยรั่ว ลมกลับจึง = ลมจ่าย − OA
+  const surRet = sur.reduce((a, v, r) => a + (freeIn[r].length ? Math.max(0, v) : 0), 0), surNo = sur.reduce((a, v, r) => a + (freeIn[r].length ? 0 : v), 0), oaX = th.leak === 'custom' && lk ? Math.max(0, (+th.oa || 0) * CFM - Qe - surNo) : 0;
+  const retQ = net0.map((_, r) => freeIn[r].length && !openF[r].length ? Math.max(0, sur[r] - (surRet > 0 ? oaX * Math.max(0, sur[r]) / surRet : 0)) : 0), resid = net0.map((_, r) => openF[r].length ? 0 : sur[r] - retQ[r]);
   const CD = 0.61, qOf = (A, dp) => CD * A * Math.sign(dp) * Math.sqrt(2 * Math.abs(dp) / RHO), P = new Float64Array(NR), fixedP = net0.map((_, r) => openF[r].length > 0);
   const adj = net0.map(() => []); links.forEach((l, n) => { adj[l.a].push([n, l.b, 1]); adj[l.b].push([n, l.a, -1]); });
   const capR = r => leakArea[r] + adj[r].reduce((a, [n]) => a + links[n].A, 0);

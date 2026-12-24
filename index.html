@@ -368,7 +368,7 @@ td.warn{color:var(--red);font-weight:600}
     </details>
     <details><summary>แรงดันห้อง (Pa)</summary>
       <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-        <div><label for="rLeak">ความรั่วของห้อง</label><select id="rLeak"><option value="">ไม่คิดแรงดัน</option><option value="tight">แน่นมาก (คลีนรูม/แผงแซนด์วิช)</option><option value="normal">ปกติ (อาคารทั่วไป)</option><option value="leaky">รั่วมาก (อาคารเก่า/ฝ้าทีบาร์)</option></select></div>
+        <div><label for="rLeak">ความรั่วของห้อง</label><select id="rLeak"><option value="">ไม่คิดแรงดัน</option><option value="tight">แน่นมาก (คลีนรูม/แผงแซนด์วิช)</option><option value="normal">ปกติ (อาคารทั่วไป)</option><option value="leaky">รั่วมาก (อาคารเก่า/ฝ้าทีบาร์)</option><option value="custom">กำหนดพื้นที่รอยรั่วเอง</option></select></div><div id="rLeakAW" hidden><label for="rLeakA">พื้นที่รอยรั่วรวม m²</label><input id="rLeakA" type="number" inputmode="decimal" step="any" min="0"></div>
         <div><label for="rOdoor">ประตูออกนอกห้อง (ปิดอยู่) จำนวน</label><input id="rOdoor" type="number" inputmode="numeric" step="1" placeholder="0"></div>
       </div>
       <p class="note">เมื่อคิดแรงดัน ช่องลมกลับที่กรอก CFM จะดูดเท่าที่กรอกตายตัว ลมจ่ายที่เกินจะรั่วออกทางร่องประตูและรอยต่อ ทำให้ห้องเป็นบวก (ช่องลมกลับที่ไม่กรอก CFM จะรับลมส่วนเกินทั้งหมด ห้องจึงไม่มีแรงดัน) · ประตูระหว่างห้องตั้งเป็น "ปิด" ได้ เพื่อดูแรงดันไล่ระดับระหว่างห้อง</p>
@@ -381,7 +381,7 @@ td.warn{color:var(--red);font-weight:600}
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rUseNet" checked style="width:22px;min-height:22px"> ใช้ลมของแต่ละหัวจากการคำนวณท่อ (พัดลม + แดมเปอร์) แทนลมตามแบบ</label>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
         <label id="rZoneW" hidden style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rZoneOn" checked style="width:22px;min-height:22px"> จำลองเฉพาะโซนที่เลือก (ละเอียดกว่า) <button id="rZoneDel" style="min-height:34px;padding:2px 10px;font-size:13px">ลบโซน</button></label>
-        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rAgent" class="pri">ผู้ช่วยวิเคราะห์ (Agent)</button><button id="rCmp">เปรียบเทียบโปรเจกต์</button><button id="rReport">รายงาน PDF</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
+        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rAdj">รายละเอียดการปรับตั้งค่า</button><button id="rAgent" class="pri">ผู้ช่วยวิเคราะห์ (Agent)</button><button id="rCmp">เปรียบเทียบโปรเจกต์</button><button id="rReport">รายงาน PDF</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         </div>
       </div>
     </div>
@@ -392,6 +392,7 @@ td.warn{color:var(--red);font-weight:600}
     <p id="rHint" class="cmdline"></p>
     <div id="rDuctBar" hidden class="row" style="align-items:center;gap:8px;margin:4px 0 8px"><b id="rDuctN" style="font-size:14px"></b><button class="pri" id="rDuctDone">จบเส้น</button><button id="rDuctUndo">ย้อนจุด</button><button id="rDuctCancel">ยกเลิก</button></div>
         <p id="rMsg2" class="note" style="font-weight:600;font-size:15px" role="status"></p>
+        <div id="rAdjBox" class="pn adj" hidden style="scroll-margin-top:80px;background:var(--soft);margin-top:8px;font-size:14px"></div>
         <div id="rAgentBox" class="pn ag" hidden style="scroll-margin-top:80px;background:var(--soft);margin-top:8px;font-size:14px"></div>
         <div id="rCmpBox" class="pn" hidden style="scroll-margin-top:80px;background:var(--soft);margin-top:8px;font-size:14px"></div>
         <div id="rAutoLog" class="pn" hidden style="background:var(--soft);margin-top:8px;font-size:14px"></div>
@@ -776,6 +777,8 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 }
 </script>
 <style>
+@media(max-width:600px){.adj table.cmp{min-width:0!important;font-size:12px!important}.adj table.cmp th,.adj table.cmp td{padding:5px 3px}.adj table.adj1 th:last-child,.adj table.adj1 td:last-child{display:none}}
+.adj h4{margin:14px 0 6px}.adj .adjh{max-height:420px}.adj .adjh thead th{position:sticky;top:0;background:#fff;z-index:1}.adj .adjs{margin:0;padding-left:20px}.adj .adjs li{margin:4px 0}
 .ag .agrun div{padding:4px 0;color:#5e6878}.ag .agrun div.ok{color:#1a7f37}.ag .agspin{display:inline-block;width:12px;height:12px;border:2px solid #9aa8be;border-top-color:transparent;border-radius:50%;margin-right:8px;vertical-align:-1px;animation:agsp .8s linear infinite}
 .ag .agrun div.ok .agspin{animation:none;border-color:#1a7f37;background:#1a7f37}@keyframes agsp{to{transform:rotate(360deg)}}
 .ag .agtop{display:flex;gap:12px;align-items:center}.ag .agtop p{margin:2px 0}.ag .agscore{flex:none;width:64px;height:64px;border-radius:50%;border:4px solid;display:grid;place-items:center;font-size:22px;font-weight:700;line-height:1}.ag .agscore small{font-size:10px;display:block;text-align:center}
@@ -846,6 +849,6 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="room.js?v=202612232030"></script>
+<script src="room.js?v=202612240925"></script>
 </body>
 </html>
