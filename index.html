@@ -383,7 +383,7 @@ td.warn{color:var(--red);font-weight:600}
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rUseNet" checked style="width:22px;min-height:22px"> ใช้ลมของแต่ละหัวจากการคำนวณท่อ (พัดลม + แดมเปอร์) แทนลมตามแบบ</label>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
         <label id="rZoneW" hidden style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rZoneOn" checked style="width:22px;min-height:22px"> จำลองเฉพาะโซนที่เลือก (ละเอียดกว่า) <button id="rZoneDel" style="min-height:34px;padding:2px 10px;font-size:13px">ลบโซน</button></label>
-        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rAdj">รายละเอียดการปรับตั้งค่า</button><button id="rAgent" class="pri">ผู้ช่วยวิเคราะห์ (Agent)</button><button id="rCmp">เปรียบเทียบโปรเจกต์</button><button id="rReport">รายงาน PDF</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
+        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rAdj">รายละเอียดการปรับตั้งค่า</button><button id="rAgent" class="pri">Agent สั่งแก้และตรวจแบบ</button><button id="rCmp">เปรียบเทียบโปรเจกต์</button><button id="rReport">รายงาน PDF</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         </div>
       </div>
     </div>
@@ -787,6 +787,7 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 .ag .agrun div.ok .agspin{animation:none;border-color:#1a7f37;background:#1a7f37}@keyframes agsp{to{transform:rotate(360deg)}}
 .ag .agtop{display:flex;gap:12px;align-items:center}.ag .agtop p{margin:2px 0}.ag .agscore{flex:none;width:64px;height:64px;border-radius:50%;border:4px solid;display:grid;place-items:center;font-size:22px;font-weight:700;line-height:1}.ag .agscore small{font-size:10px;display:block;text-align:center}
 .ag .agplan{background:var(--pn);border-radius:8px;padding:8px 12px;margin:10px 0}.ag .agplan ol{margin:4px 0 0;padding-left:20px}.ag .agplan li{margin:3px 0}
+.ag .aghd{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:16px}.ag .agex summary{cursor:pointer;color:var(--mut);padding:4px 0}.ag .agch{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.ag .agch button{font-size:13px;padding:6px 10px;min-height:36px;font-weight:400}.ag .agbt{gap:6px;margin:10px 0}.ag .agsub summary small{float:right}.ag .agct{width:100%;border-collapse:collapse;font-size:14px}.ag .agct td{padding:5px 4px;border-bottom:1px solid var(--ln);text-align:right;vertical-align:top}.ag .agcr{list-style:none;padding:0;margin:4px 0}.ag .agcr li{margin:2px 0}.ag .agplan summary{cursor:pointer}
 .ag .agask{display:flex;gap:6px;margin:8px 0}.ag .agask input{flex:1;min-width:0}
 .ag details.agsub{background:var(--pn);border-radius:8px;margin:6px 0;padding:6px 10px}.ag details.agsub summary{cursor:pointer;font-weight:600;list-style-position:inside}.ag .agsc{display:inline-block;min-width:30px;font-weight:700}.ag details.agsub summary small{margin-left:6px}
 .ag .agi{border-left:4px solid #9aa8be;padding:6px 10px;margin:8px 0;background:light-dark(#fafbfc,#262b30);border-radius:0 6px 6px 0}.ag .agi.a3{border-color:#b00020}.ag .agi.a2{border-color:#e8a33d}.ag .agi.a1{border-color:#1f5fbf}.ag .agi.a0{border-color:#1a7f37}
@@ -853,8 +854,8 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="models.js?v=202612252330"></script>
-<script src="real.js?v=202612252330"></script>
-<script src="room.js?v=202612252330"></script>
+<script src="models.js?v=202612260010"></script>
+<script src="real.js?v=202612260010"></script>
+<script src="room.js?v=202612260010"></script>
 </body>
 </html>
