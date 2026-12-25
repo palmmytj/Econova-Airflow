@@ -73,11 +73,13 @@ let lastDk = 'sa', ductPts = null;
 // เส้นกราฟพัดลม: P(Q) = P0·(1 − (Q/Qmax)²) ผ่านจุดพิกัด (CFM, ESP) ของ datasheet; ความเร็วรอบตามกฎพัดลม Q∝N, P∝N²
 const FANT = {
   ahu: {n: 'AHU (ส่งลม + ดูดกลับ)', side: 'sa', w: 2.0, d: 1.2},
+  oau: {n: 'OAU (เครื่องเติมอากาศภายนอก)', side: 'sa', w: 1.8, d: 1.1},
   fcu: {n: 'FCU ซ่อนฝ้าแบบต่อท่อ', side: 'sa', w: 1.2, d: 0.6},
   sf: {n: 'พัดลมส่งลม / เติมอากาศ', side: 'sa', w: 0.6, d: 0.6},
   ef: {n: 'พัดลมดูดทิ้ง (Exhaust fan)', side: 'ea', w: 0.6, d: 0.6}
 };
 const FANP = {
+  oau: [[1000, 250], [2000, 300], [3000, 300], [4000, 350], [6000, 400]],
   ahu: [[2000, 250], [3000, 300], [4000, 300], [6000, 350], [8000, 400], [10000, 400], [15000, 450]],
   fcu: [[400, 30], [600, 30], [800, 40], [1000, 50], [1200, 50], [1400, 60], [1000, 100], [1400, 120]],
   sf: [[300, 150], [600, 200], [1000, 250], [2000, 300]],
@@ -220,6 +222,64 @@ function ductJoin(r) {
   for (const d of D) { if (d.dead) continue; d.pts = d.pts.filter((p, n, A) => !n || hy(A[n - 1], p) > 0.01); let L = 0; for (let n = 1; n < d.pts.length; n++) L += hy(d.pts[n - 1], d.pts[n]); if (d.pts.length < 2 || L < 0.2) d.dead = true; if (!d.bend) d.bend = 'rad'; }
   r.items = r.items.filter(i => !i.dead); const t1 = ductTidy(r); st.flex = connectTerms(r); ductTidy(r, {prune: false}); orientFromFans(r); st.removed = t1.removed; st.fixedH = t1.fixedH; return st;
 }
+// ---------- ต่อท่อเข้าหน้ากากอัตโนมัติ ----------
+const AUTO_K = [['sup', ['sa', 'oa'], 'sa'], ['ret', ['ra'], 'ra'], ['exh', ['ea', 'kea'], 'ea']];
+const termLink = (r, t) => { const kinds = AUTO_K.find(k => k[0] === t.t)[1]; return r.items.some(d => d.t === 'duct' && kinds.includes(d.dk) && d.pts.length > 1 && alongDuct([t.x, t.z], {pts: d.pts}).dd < (+d.dw || 300) / 2000 + 0.7); };
+const ductable = i => ['sup', 'ret', 'exh'].includes(i.t) && !(i.t === 'sup' && TYPES[kindOf(i)].ffu) && !(i.t === 'exh' && i.rt === 'fan' && 0);
+// ลมของหน้ากากสำหรับเลือกขนาดท่อ: ลมกลับที่ไม่ได้กำหนดค่าใช้ลมจ่ายรวมหารจำนวนช่อง
+function termQ(r, t) { if (t.t === 'sup') return +t.cfm || supCfm(t) || 300; if (+t.cfm > 0) return +t.cfm; if (t.t === 'exh') return 200; const S = r.items.filter(i => i.t === 'sup' && ductable(i)).reduce((a, i) => a + (+i.cfm || 0), 0), n = r.items.filter(i => i.t === 'ret').length || 1; return S / n || 300; }
+const rd3 = v => +(+v).toFixed(3);
+// ท่อแยกจากท่อที่ใกล้ที่สุดไปหน้ากาก t (ออกตั้งฉากจากท่อหลัก)
+function autoBranch(r, t, maxD, only) { const [, kinds] = AUTO_K.find(k => k[0] === t.t); let best = null;
+  for (const d of r.items) { if (d.t !== 'duct' || !kinds.includes(d.dk) || d.pts.length < 2 || (d.auto && d.auto !== 'net') || (only && !only.includes(d))) continue; if (/ท่ออ่อน/.test(d.name || '')) continue; const a = alongDuct([t.x, t.z], {pts: d.pts}); if (a.dd <= maxD && (!best || a.dd < best.a.dd)) best = {d, a}; }
+  if (!best) return 0; const d = best.d, P = d.pts; let acc = 0, X = P[0], sg = null;
+  for (let k = 1; k < P.length; k++) { const L = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); if (best.a.s <= acc + L + 1e-6) { const u = (best.a.s - acc) / (L || 1); X = [P[k - 1][0] + (P[k][0] - P[k - 1][0]) * u, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * u]; sg = [P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]]; break; } acc += L; }
+  const pts = [[rd3(X[0]), rd3(X[1])]]; if (Math.abs(X[0] - t.x) > 0.02 && Math.abs(X[1] - t.z) > 0.02) pts.push(sg && Math.abs(sg[0]) >= Math.abs(sg[1]) ? [rd3(X[0]), rd3(t.z)] : [rd3(t.x), rd3(X[1])]);
+  // เลยปลายท่อหลักไปด้านข้าง: ออกตรงจากปลายก่อนแล้วค่อยเลี้ยว
+  if (pts.length === 2 && Math.hypot(pts[1][0] - X[0], pts[1][1] - X[1]) < 0.02) pts.pop();
+  pts.push([rd3(t.x), rd3(t.z)]); const q = termQ(r, t), z = ductSize({dk: d.dk, shape: 'round', cfm: q}) || {dd: 250}, dd = Math.max(150, Math.min(z.dd, d.shape === 'round' ? +d.dd || 300 : Math.max(+d.dw || 300, +d.dh || 250))), L = best.a.dd; if (t.t !== 'sup') pts.reverse();
+  r.items.push({id: nid('du'), t: 'duct', dk: d.dk, shape: 'round', dd, dw: dd, dh: dd, cfm: Math.round(q), elev: +(+d.elev || r.H + 0.3).toFixed(2), name: L < 1.8 && dd <= 400 ? 'ท่ออ่อน' : '', bend: 'rad', pts, auto: t.id}); return 1; }
+// ห้องที่ยังไม่มีท่อหลัก: วางท่อเมนจากเครื่องผ่านแนวหน้ากาก ลดขนาดตามลมที่เหลือ
+function autoNet(r, tt, dk, T) { const need = {sup: f => (FANT[f.fk] || FANT.fcu).side === 'sa', ret: f => ['ahu', 'fcu'].includes(f.fk || 'fcu'), exh: f => f.fk === 'ef'}[tt], fans = r.items.filter(i => i.t === 'fan' && need(i)); if (!fans.length || !T.length) return 0;
+  const by = new Map(); for (const t of T) { const f = fans.slice().sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z))[0]; (by.get(f) || by.set(f, []).get(f)).push(t); } let n = 0;
+  for (const [f, L] of by) { const xs = L.map(t => t.x), zs = L.map(t => t.z), sX = Math.max(...xs) - Math.min(...xs), sZ = Math.max(...zs) - Math.min(...zs), ax = sX === sZ ? Math.abs(f.x - xs[0]) >= Math.abs(f.z - zs[0]) : sX > sZ;   // ax: ท่อเมนวิ่งตามแกน X
+    const U = t => ax ? t.x : t.z, V = t => ax ? t.z : t.x, fu = U(f), fv = V(f), vs = L.map(V).sort((a, b) => a - b); let c = vs.length % 2 ? vs[(vs.length - 1) / 2] : (vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2;
+    if (L.every(onWall) && vs[vs.length - 1] - vs[0] < 0.3) c += Math.sign(fv - c || 1) * 0.7; else if (Math.abs(fv - c) < (ax ? f.d : f.w) / 2 && fv > vs[0] - 0.1 && fv < vs[vs.length - 1] + 0.1) c = fv;
+    if (tt !== 'sup') { const sa = r.items.filter(d => d.t === 'duct' && d.dk === 'sa'); for (let k = 0; k < 6; k++) { const hit = sa.some(d => d.pts.some((p, i) => i && Math.abs((ax ? p[1] : p[0]) - (ax ? d.pts[i - 1][1] : d.pts[i - 1][0])) < 0.05 && Math.abs((ax ? p[1] : p[0]) - c) < (+d.dw || 300) / 2000 + 0.45)); if (!hit) break; c += (c > fv ? -1 : 1) * 0.35; } }
+    const pt = (u, v) => ax ? [rd3(u), rd3(v)] : [rd3(v), rd3(u)], qs = t => termQ(r, t), sH = dk === 'sa' ? 0.3 : 0.85, elev = +(r.H + sH).toFixed(2);
+    const mk = (pts, q) => { const it = {id: nid('du'), t: 'duct', dk, shape: 'rect', dw: 300, dh: q > 6000 ? 500 : q > 2500 ? 400 : 300, cfm: Math.round(q), elev, name: '', bend: 'rad', pts: tt === 'sup' ? pts : pts.slice().reverse(), auto: 'net'}; Object.assign(it, ductSize(it) || {}); return it; };
+    const hi = L.filter(t => U(t) >= fu).sort((a, b) => U(a) - U(b)), lo = L.filter(t => U(t) < fu).sort((a, b) => U(b) - U(a)), arms = [hi, lo].filter(a => a.length), start = [pt(fu, fv)]; let off = Math.abs(fv - c) > 0.35;
+    // FCU: ท่อกลับเข้าคนละด้านกับท่อจ่าย (อ้อมหลังเครื่อง)
+    if (tt !== 'sup' && f.fk === 'fcu') { const to = off ? pt(fu, c) : pt(U(arms[0][0]), fv), dx = to[0] - f.x, dz = to[1] - f.z, hz = Math.abs(dx) > Math.abs(dz), u = hz ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1];
+      const same = r.items.some(d => d.t === 'duct' && d.dk === 'sa' && [[0, 1], [d.pts.length - 1, d.pts.length - 2]].some(([i, j]) => Math.abs(d.pts[i][0] - f.x) < f.w / 2 + 0.3 && Math.abs(d.pts[i][1] - f.z) < f.d / 2 + 0.3 && (d.pts[j][0] - d.pts[i][0]) * u[0] + (d.pts[j][1] - d.pts[i][1]) * u[1] > 0.3));
+      if (same) { const hD = (hz ? f.w : f.d) / 2, hW = (hz ? f.d : f.w) / 2, wd = u[0] > 0 ? f.x : u[0] < 0 ? r.W - f.x : u[1] > 0 ? f.z : r.L - f.z, inR = f.x > 0 && f.z > 0 && f.x < r.W && f.z < r.L, k = Math.min(hD + 1.7, inR ? Math.max(hD + 0.65, wd - 0.45) : 99), mid = L.reduce((a, t) => a + (hz ? t.z : t.x), 0) / L.length, sd = Math.sign(mid - (hz ? f.z : f.x)) || 1, m = (hW + 0.75) * sd, q = [f.x - u[0] * k, f.z - u[1] * k], w = [q[0] + (hz ? 0 : m), q[1] + (hz ? m : 0)]; start.push(q.map(rd3), w.map(rd3)); if (!off) { off = true; c = ax ? w[1] : w[0]; start.around = w.map(rd3); start.pop(); }
+        else start.around = off && arms.length === 1 ? (hz ? [to[0], rd3(w[1])] : [rd3(w[0]), to[1]]) : null; } }
+    if (off && arms.length === 2) { r.items.push(mk([pt(fu, fv), pt(fu, c)], L.reduce((a, t) => a + qs(t), 0))); n++; start[0] = pt(fu, c); } else if (off) start.push(start.around || pt(fu, c));
+    for (const A of arms) { let q = A.reduce((a, t) => a + qs(t), 0), P = start.slice(), cur = null; const sg = A === hi ? 1 : -1; const vEnd = off ? c : fv;
+      const flush = u => { P.push(pt(u, vEnd)); const pp = P.filter((p, i, B) => !i || Math.hypot(p[0] - B[i - 1][0], p[1] - B[i - 1][1]) > 0.02); if (pp.length > 1) { r.items.push(cur ? Object.assign(mk(pp, cur.q), {dw: cur.dw, dh: cur.dh}) : mk(pp, q)); n++; } P = [pt(u, vEnd)]; };
+      cur = Object.assign({q}, mk([[0, 0], [1, 0]], q)); cur.q = q;
+      A.forEach((t, i) => { const nx = A[i + 1]; q -= qs(t); if (!nx) { flush(U(t)); return; } const z = mk([[0, 0], [1, 0]], q); if (cur.dw - z.dw >= 100 && Math.abs(U(nx) - U(t)) > 1.2) { flush(U(t) + sg * 0.45); cur = {q, dw: z.dw, dh: z.dh}; } }); }
+    for (const t of L) if (!termLink(r, t) || (!onWall(t) && Math.abs(V(t) - (off ? c : fv)) > 0.3 && !r.items.some(d => d.t === 'duct' && d.dk === dk && alongDuct([t.x, t.z], {pts: d.pts}).dd < (+d.dw || 300) / 2000))) n += autoBranch(r, t, 60); }
+  return n; }
+// ต่อท่อทั้งห้อง: หน้ากากที่ยังลอยอยู่ → ท่อหลักเดิม ถ้าไม่มีท่อหลักแต่มีเครื่องส่งลม → วางท่อหลักให้
+function autoDuct(r, maxD = 8) { let n = 0; for (const [tt, kinds, dk] of AUTO_K) { const T = r.items.filter(i => i.t === tt && ductable(i) && !termLink(r, i)); if (!T.length) continue; if (r.items.some(d => d.t === 'duct' && kinds.includes(d.dk))) { for (const t of T) n += autoBranch(r, t, maxD); } else n += autoNet(r, tt, dk, T); } return n; }
+let autoOn = true; try { autoOn = localStorage.getItem('af_autod') !== '0'; } catch (e) {}
+let autoSig = null;
+const autoState = r => { const m = new Map(); for (const i of r.items) { if (ductable(i)) m.set(i.id, 'T' + [i.t, i.kind, i.pos, i.x, i.z, i.w, i.d, i.my, i.cfm].join()); else if (i.t === 'fan') m.set(i.id, 'F' + [i.fk, i.x, i.z, i.w, i.d].join()); else if (i.t === 'duct') m.set(i.id, (i.auto ? 'A' : 'D') + JSON.stringify([i.pts, i.dk, i.dw, i.dh, i.dd, i.shape, i.elev])); } return m; };
+// เรียกทุกครั้งที่บันทึก: ทำเฉพาะหน้ากาก/เครื่อง/ท่อที่เพิ่งเปลี่ยน ไม่แตะส่วนอื่นของผังเดิม
+function autoEdit(r) { const was = autoSig; if (!autoOn || !was || was.r !== r || r.locked) { autoSig = {r, m: autoState(r)}; return 0; } const now = autoState(r), ch = [...now].filter(([k, v]) => was.m.get(k) !== v).map(([k]) => k), gone = [...was.m].filter(([k]) => !now.has(k)); if (!ch.length && !gone.length) return 0;
+  const by = new Map(r.items.map(i => [i.id, i])), C = ch.map(k => by.get(k)); let n = 0;
+  // ผู้ใช้แก้หรือลบท่อที่ระบบวางให้ = รับช่วงดูแลเอง
+  const own = C.filter(i => i.t === 'duct' && i.auto && was.m.has(i.id)), lost = gone.some(([, v]) => v[0] === 'A'); if (own.some(i => i.auto === 'net') || lost) r.items.forEach(i => { if (i.t === 'duct' && i.auto) delete i.auto; }); own.forEach(i => { delete i.auto; });
+  const goneT = new Set(gone.filter(([, v]) => v[0] === 'T').map(([k]) => k)), fan = C.some(i => i.t === 'fan') || gone.some(([, v]) => v[0] === 'F'), nd = C.filter(i => i.t === 'duct' && !i.auto && !own.includes(i));
+  for (const [tt, kinds, dk] of AUTO_K) { const tch = new Set(C.filter(i => i.t === tt).map(i => i.id)), D = () => r.items.filter(i => i.t === 'duct' && kinds.includes(i.dk)), user = D().some(d => !d.auto);
+    const mine = d => d.t === 'duct' && kinds.includes(d.dk) && d.auto, gT = [...goneT].some(k => was.m.get(k)[1] === undefined ? 0 : was.m.get(k).startsWith('T' + tt)), hasT = r.items.some(i => i.t === tt && ductable(i));
+    if (!tch.size && !gT && !(fan && (D().some(d => d.auto === 'net') || !D().length)) && !nd.some(d => kinds.includes(d.dk))) continue;
+    if (!user) { r.items = r.items.filter(i => !mine(i)); if (hasT) n += autoNet(r, tt, dk, r.items.filter(i => i.t === tt && ductable(i))); continue; }
+    r.items = r.items.filter(i => !(mine(i) && i.auto !== 'net' && (tch.has(i.auto) || goneT.has(i.auto))));
+    for (const t of r.items.filter(i => i.t === tt && ductable(i))) { if (termLink(r, t)) continue; if (tch.has(t.id)) n += autoBranch(r, t, 12); else { const near = nd.filter(d => kinds.includes(d.dk)); if (near.length) n += autoBranch(r, t, 3.5, near); } } }
+  if (n) { orientFromFans(r); $('rHint').textContent = `ต่อท่อเข้าหน้ากากให้อัตโนมัติแล้ว ${n} ช่วง · กด ↶ เพื่อย้อนกลับ หรือปิด "ต่อท่ออัตโนมัติ" ในแท็บท่อลม`; }
+  autoSig = {r, m: autoState(r)}; return n; }
 // ความต้านทานท่อช่วง s1→s2: Δp = R·Q²  (แรงเสียดทาน Darcy + ข้องอ C 0.25)
 function ductR(d, s1, s2, Q) { const c = ductCalc(d, Math.max(30, Q / CFM)), Lseg = Math.max(0, s2 - s1); let acc = 0, bends = 0;
   for (let n = 1; n < d.pts.length - 1; n++) { acc += Math.hypot(d.pts[n][0] - d.pts[n - 1][0], d.pts[n][1] - d.pts[n - 1][1]); const u = [d.pts[n][0] - d.pts[n - 1][0], d.pts[n][1] - d.pts[n - 1][1]], v = [d.pts[n + 1][0] - d.pts[n][0], d.pts[n + 1][1] - d.pts[n][1]];
@@ -339,8 +399,8 @@ function syncTree(force) {
   S.treeNote = full ? '' : `ต่อท่อถึงหน้ากากแล้ว ${tq.length} จาก ${nSup} ตัว จึงใช้ลมรวมคงที่ = ลมของเครื่องตามที่ตั้ง (ลมพิกัด × % ประสิทธิภาพ) เฉพาะส่วนของหน้ากากที่ต่อแล้ว`; S.treeSrc = 'room';
   if (AF.refreshTree) AF.refreshTree(); return true;
 }
-const save = () => { try { syncTree(); } catch (e) {} const cur = snapNow(); if (lastSnap !== null && cur !== lastSnap) { hist.push(lastSnap); if (hist.length > 80) hist.shift(); fut = []; } lastSnap = cur; AF.changed(); undoUI(); };
-function restoreRoom(js) { fixMark.clear(); AF.S.room = JSON.parse(js); lastSnap = js; sel = null; syncRoom(); props(); AF.changed(); draw(); undoUI(); }
+const save = () => { let nAuto = 0; try { nAuto = autoEdit(room()); } catch (e) { console.warn(e); } try { syncTree(); } catch (e) {} const cur = snapNow(); if (lastSnap !== null && cur !== lastSnap) { hist.push(lastSnap); if (hist.length > 80) hist.shift(); fut = []; } lastSnap = cur; AF.changed(); undoUI(); if (nAuto) draw(); };
+function restoreRoom(js) { fixMark.clear(); AF.S.room = JSON.parse(js); autoSig = {r: AF.S.room, m: autoState(AF.S.room)}; lastSnap = js; sel = null; syncRoom(); props(); AF.changed(); draw(); undoUI(); }
 
 // ---------- ผัง 2D ----------
 const cv = $('plan'), ctx = cv.getContext('2d');
@@ -1039,7 +1099,7 @@ function props(onlyVals) { queueMicrotask(lockUI);
   } else if (sel.t === 'void') {
     h = `<h3>พื้นที่นอกห้อง</h3><div class="g">${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div><p class="note">ใช้ตัดมุมห้องให้เป็นรูปตัว L/U หรือกันส่วนที่ไม่ใช่ห้อง ลมและความร้อนไม่ผ่านส่วนนี้</p>`;
   } else {
-    h = `<h3>สิ่งกีดขวาง / เครื่องจักร</h3><div class="g">${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('h', 'สูง m')}${inp('q', 'ความร้อนที่ปล่อย W')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}</div>`;
+    h = `<h3>สิ่งกีดขวาง / เครื่องจักร</h3><div class="g">${inp('w', 'กว้าง (X) m')}${inp('d', 'ยาว (Z) m')}${inp('h', 'สูง m')}${inp('q', 'ความร้อนที่ปล่อย W')}${inp('x', 'ตำแหน่ง X m')}${inp('z', 'ตำแหน่ง Z m')}${window.REAL ? selF('md', 'รูปโมเดล 3 มิติ', REAL.MODELS, sel.md || '') : ''}</div>`;
   }
   el.innerHTML = h + `<button class="del" id="rDel" style="margin-top:10px">ลบรายการนี้</button>`;
   if (sel.t === 'fan') fanUI();
@@ -1252,7 +1312,8 @@ $('rDustSz').addEventListener('change', e => { dustSz = e.target.value; try { lo
 $('rDustAuto').addEventListener('click', () => { if (isLocked()) return lockBlocked(); const r = room(); if (r.items.some(i => i.t === 'dust' && !i.est) && !confirm('มีจุดวัดที่จัดตำแหน่งแล้ว จะวางใหม่ทั้งหมดแบบสมมติหรือไม่?')) return; const n = dustAuto(r); dustOn = true; try { localStorage.setItem('af_dust', '1'); } catch (e) {} save(); dustUI(); draw(); $('rHint').textContent = n ? `วางจุดวัดฝุ่น ${n} จุดแล้ว (ตำแหน่งสมมติ)` : 'ไม่มีผลวัดฝุ่นในโปรเจกต์'; });
 $('rLock').addEventListener('click', () => { const r = room(); r.locked = !r.locked; if (r.locked) { setTool('sel'); ghost = null; } $('rHint').textContent = r.locked ? 'ล็อกผังแล้ว: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขไม่ได้ · กดบันทึกโปรเจกต์เพื่อให้ล็อกติดไปด้วย' : 'ปลดล็อกแล้ว แก้ไขผังได้ตามปกติ';
   AF.changed(); props(); lockUI(); draw(); });
-$('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct')) { $('rHint').textContent = 'ยังไม่มีท่อลมในผัง'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r);
+$('rAutoD').checked = autoOn; $('rAutoD').addEventListener('change', e => { autoOn = e.target.checked; try { localStorage.setItem('af_autod', autoOn ? '1' : '0'); } catch (x) {} autoSig = {r: room(), m: autoState(room())}; });
+$('rDuctJoin').addEventListener('click', () => { const r = room(); if (!r.items.some(i => i.t === 'duct') && !(r.items.some(i => i.t === 'fan') && r.items.some(ductable))) { $('rHint').textContent = 'วางเครื่องส่งลมกับหน้ากากก่อน แล้วกดอีกครั้ง ระบบจะวางท่อให้'; return; } const n0 = r.items.filter(i => i.t === 'duct').length, st = ductJoin(r); st.flex += autoDuct(r); orientFromFans(r); autoSig = {r, m: autoState(r)};
   save(); draw(); props(); $('rHint').textContent = `ต่อท่อแล้ว: ต่อเข้าข้างท่อ (สามทาง) ${st.tee} · ต่อตรง ${st.merge} · ข้องอ ${st.elbow} จุด · ท่ออ่อนเข้าหน้ากาก ${st.flex} ชุด · ลบท่อลอย ${st.removed} · ปรับระดับท้องท่อให้เท่ากันทั้งกลุ่ม · เหลือท่อ ${r.items.filter(i => i.t === 'duct').length} จาก ${n0} แนว ข้องอทั้งหมดเป็นแบบโค้งรัศมี เปลี่ยนชนิดได้ที่คุณสมบัติท่อ (กด ↶ เพื่อยกเลิก)`; });
 document.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || e.ctrlKey || e.metaKey) return;
   const map = {Escape: 'sel', v: 'sel', w: 'wall', d: 'duct', s: 'sup', r: 'ret', f: 'fan'}; const t = map[e.key]; if (t) { if (t === 'sel' && ductPts) { ductPts = null; ductBar(); } setTool(t); } });
@@ -1724,10 +1785,12 @@ function trace(F, all, dens = 1) {
 }
 
 // ---------- 3D ----------
+let ductTheme = 'sys'; try { ductTheme = localStorage.getItem('af_dth') || 'sys'; } catch (e) {}
 let R3 = null, lastF = null, pendingView = 'flow', presMode = false;
 const pmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.12, 0.42, 1.0]], [0.28, [0.08, 0.80, 1.0]], [0.52, [0.25, 0.92, 0.42]], [0.76, [0.98, 0.84, 0.22]], [1, [1.0, 0.45, 0.10]]];
   for (let i = 1; i < st.length; i++) if (t <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], u = (t - a) / (b - a); return ca.map((v, q) => v + (cb[q] - v) * u); } return st[4][1]; };
-let glowTex = null;
+let glowTex = null, bgTex = null;
+const presBg = () => { const c = document.createElement('canvas'); c.width = 8; c.height = 256; const g = c.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 256); k.addColorStop(0, '#46525d'); k.addColorStop(0.55, '#76838e'); k.addColorStop(1, '#4b565f'); g.fillStyle = k; g.fillRect(0, 0, 8, 256); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; };
 const glow = () => { if (glowTex) return glowTex; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return glowTex = new THREE.CanvasTexture(c); };
 // เฟอร์นิเจอร์แบบโมเดลเรียบ
@@ -1762,8 +1825,8 @@ function glowLines(lines0, cf, rad, cx, cz, maxL) {
     uniforms: {time: R3.flowU.time, gain: {value: gain}, base: {value: base}},
     vertexShader: 'attribute float tt; varying vec3 vC; varying float vT; void main(){ vC = color; vT = tt; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform float time; uniform float gain; uniform float base; varying vec3 vC; varying float vT; void main(){ float ph = fract(vT * 0.16 - time * 0.2); float p = smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(0.08, 0.42, ph)); gl_FragColor = vec4(vC * (base + gain * p), 1.0); }'});
-  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.6, 0.22);
-  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(1.4, 0.12);
+  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.6, 0.42);
+  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(0.9, 0.08);
   g.add(halo, core); return g;
 }
 const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
@@ -1931,7 +1994,7 @@ function buildDust3(F, sc, P) {
 function frameUpdate() {
   if (!R3.outer || !R3.cam) return;
   const c = R3.cam.position;
-  if (R3.ceil) { const e = c.y / Math.hypot(c.x, c.y, c.z); R3.ceil.material.opacity = Math.max(0.08, Math.min(1, (0.62 - e) / 0.25)); R3.ceil.visible = R3.ceil.material.opacity > 0.09; }
+  if (R3.ceil) { const e = c.y / Math.hypot(c.x, c.y, c.z); R3.ceil.material.opacity = Math.max(0.08, Math.min(1, (0.62 - e) / 0.25)); R3.ceil.visible = R3.ceil.material.opacity > 0.09; if (R3.ceil.userData.tb) R3.ceil.userData.tb.visible = c.y < R3.H; }
   for (const w of R3.outer) { const toward = w.ax === 'z' ? c.z * w.sg > 0 : c.x * w.sg > 0; w.m.scale.y = toward ? 0.35 : R3.H; }
   const W = R3.renderer.domElement.clientWidth, H = R3.renderer.domElement.clientHeight, v = new THREE.Vector3();
   if (R3.dtags && R3.dlbl && !R3.dlbl.hidden) for (const t of R3.dtags) { v.copy(t.p).project(R3.cam); const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1; t.d.style.display = on ? '' : 'none'; if (on) t.d.style.transform = `translate(${(v.x + 1) / 2 * W}px,${(1 - v.y) / 2 * H}px) translate(-50%,-100%)`; }
@@ -1953,18 +2016,20 @@ function show3d(F, lines, keepCam) {
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
   if (R3.scene) R3.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
   const sc = new THREE.Scene(), cx = F.W / 2, cz = F.L / 2, D = Math.max(F.W, F.L, F.H), pres = R3.pres = presMode;
-  R3.renderer.setClearColor(pres ? 0x0a1a3a : 0xf7f8fa); $('v3').classList.toggle('pres', pres);
+  R3.renderer.setClearColor(pres ? 0x2a3138 : 0xf7f8fa); R3.renderer.outputEncoding = pres ? THREE.sRGBEncoding : THREE.LinearEncoding; R3.renderer.toneMapping = pres ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; R3.renderer.toneMappingExposure = 0.8; R3.renderer.shadowMap.enabled = pres; R3.renderer.shadowMap.type = THREE.PCFSoftShadowMap; R3.renderer.shadowMap.autoUpdate = false; R3.renderer.shadowMap.needsUpdate = true; if (pres) sc.background = presBg(); $('v3').classList.toggle('pres', pres);
   const P = (x, y, z) => new THREE.Vector3(x - cx, y, z - cz);
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x99a3ad, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.55); dl.position.set(D, D * 2, D * 1.5); sc.add(dl);
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x99a3ad, pres ? 0.35 : 0.85)); const dl = new THREE.DirectionalLight(pres ? 0xfff4e2 : 0xffffff, pres ? 1.5 : 0.55); dl.position.set(pres ? -D * 0.5 : D, D * (pres ? 1.6 : 2), pres ? D * 0.8 : D * 1.5); sc.add(dl);
+  if (pres) { const q = Math.hypot(F.W, F.L) / 2 + 3; dl.castShadow = true; Object.assign(dl.shadow.camera, {left: -q, right: q, top: q, bottom: -q, near: 0.5, far: D * 5 + 20}); dl.shadow.mapSize.set(2048, 2048); dl.shadow.normalBias = 0.03; dl.shadow.radius = 3; }
   // พื้นและผนังด้านหลังโปร่งแสง
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: pres ? 0x5f6871 : 0xeef0f2})); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: pres ? 0x6d7478 : 0xeef0f2})); floor.receiveShadow = pres; floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
   if (!pres) { const grid = new THREE.GridHelper(Math.max(F.W, F.L) + 4, Math.round(Math.max(F.W, F.L)) + 4, 0xdde2e6, 0xe8ecef); grid.position.y = -0.01; sc.add(grid); }
   // ผนังรอบห้องสีขาวทึบ ด้านที่หันเข้ากล้องจะเตี้ยลงอัตโนมัติ
   R3.ceil = null;
   if (pres) {   // แผ่นพื้น/ฝ้าหนา + ผนังกระจกรอบห้อง
     const SL = 0.22, slabM = new THREE.MeshLambertMaterial({color: 0x8e979f}), fr = new THREE.LineBasicMaterial({color: 0x5d6873});
     const fl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), slabM); fl.position.y = -SL / 2 - 0.004; sc.add(fl);
-    const cl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), new THREE.MeshLambertMaterial({color: 0x8a939b, transparent: true, opacity: 1})); cl.position.y = F.H + SL / 2; cl.renderOrder = 10; sc.add(cl); R3.ceil = cl;
+    const cl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), new THREE.MeshLambertMaterial({color: 0x9aa3aa, emissive: 0x39404a, transparent: true, opacity: 1})); cl.position.y = F.H + SL / 2; cl.renderOrder = 10; sc.add(cl); R3.ceil = cl;
+    if (F.W * F.L < 900) { const t = [], y = F.H - 0.006; for (let u = 0.6; u < F.W - 0.05; u += 0.6) t.push(new THREE.Vector3(u - F.W / 2, y, -F.L / 2), new THREE.Vector3(u - F.W / 2, y, F.L / 2)); for (let u = 0.6; u < F.L - 0.05; u += 0.6) t.push(new THREE.Vector3(-F.W / 2, y, u - F.L / 2), new THREE.Vector3(F.W / 2, y, u - F.L / 2)); const tb = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(t), new THREE.LineBasicMaterial({color: 0xb9c1c7, transparent: true, opacity: 0.5})); cl.userData.tb = tb; sc.add(tb); }
     const glass = new THREE.MeshLambertMaterial({color: 0x9fc6e0, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false});
     for (const [a, rotY, x, z] of [[F.W, 0, 0, -F.L / 2], [F.W, 0, 0, F.L / 2], [F.L, Math.PI / 2, -F.W / 2, 0], [F.L, Math.PI / 2, F.W / 2, 0]]) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(a, F.H), glass); m.rotation.y = rotY; m.position.set(x, F.H / 2, z); sc.add(m);
@@ -1980,7 +2045,14 @@ function show3d(F, lines, keepCam) {
   const panel = (x, y, z, a, b, col, orient) => { if (pres) col = col === 0x1f5fbf ? 0x7fe3ff : col === 0xd81f14 ? 0xff8a50 : 0xc9a2ff; const m = new THREE.Mesh(new THREE.PlaneGeometry(a, b), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: pres ? 0.95 : 0.55, side: THREE.DoubleSide, depthWrite: false}));
     if (orient === 'h') m.rotation.x = -Math.PI / 2; if (orient === 'x') m.rotation.y = Math.PI / 2; m.position.copy(P(x, y, z)); sc.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: col})); e.rotation.copy(m.rotation); e.position.copy(m.position); sc.add(e); return m; };
+  // โมเดลเสมือนจริง: โหมดนำเสนอเติมท่อที่ยังไม่ได้ต่อให้ในภาพ (ไม่แก้ผัง ไม่เปลี่ยนผลคำนวณ)
+  let real = null; if (window.REAL) try { const rr = {...F.r, items: F.r.items.slice()}; if (pres && autoOn) { autoDuct(rr); }
+    if (pres || !window.__noEnv) sc.environment = REAL.envMap(R3.renderer);
+    real = REAL.build({r: rr, H: F.H, cx, cz, pres, theme: ductTheme, wallInfo, onWall, kindOf, TYPES, alongDuct}); sc.add(real); } catch (e) { console.error(e); real = null; }
+  R3.real = real;
   for (const it of F.r.items) {
+    if (real && ['fan', 'duct', 'ac', 'furn', 'obs'].includes(it.t)) continue;
+    if (real && ['sup', 'ret', 'exh'].includes(it.t) && pres) continue;
     if (it.t === 'fan') { const hh = it.fk === 'ahu' ? 1.2 : it.fk === 'fcu' ? 0.3 : 0.45, g = new THREE.BoxGeometry(it.w, hh, it.d), m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0x64748b, transparent: pres, opacity: pres ? 0.6 : 1}));
       m.position.copy(P(it.x, (+it.elev || F.H + 0.1) + hh / 2, it.z)); sc.add(m); const e2 = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x1e293b})); e2.position.copy(m.position); sc.add(e2); continue; }
     if (it.t === 'duct') { const D = DK[it.dk] || DK.oth, rd = it.shape === 'round', a = (rd ? +it.dd || 300 : +it.dw || 300) / 1000, b = (rd ? +it.dd || 300 : +it.dh || 250) / 1000, y = (+it.elev || F.H + 0.1) + b / 2;
@@ -2057,7 +2129,7 @@ function show3d(F, lines, keepCam) {
   // ห้องใหญ่ไม่ให้เส้นหนาตามขนาดห้อง
   const rad = Math.min(D, 14) * 0.0016 * flowThk, fg = new THREE.Group(); sc.add(fg); R3.flowG = fg;
   const plo = Math.min(mt.tsup, mt.tmin), phi = Math.max(plo + 1, mt.tmax, mt.tret);
-  if (pres) fg.add(glowLines(lines, (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo)), rad * 0.8, cx, cz, (F.W + F.L) * 0.7));
+  if (pres) fg.add(glowLines(lines, (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo)), rad * 0.8, cx, cz, (F.W + F.L + F.H) * 0.8));
   else { fg.add(tubes(lines, cf, rad, cx, cz)); fg.add(arrows(lines, cf, rad * 1.3, cx, cz, Math.max(1.5, D * 0.3))); }
   R3.plo = plo; R3.phi = phi;
   // ระนาบสี แนวนอน/แนวตั้ง
@@ -2068,17 +2140,18 @@ function show3d(F, lines, keepCam) {
   const per = pres ? 1 : 2, np = lines.length * per, pp = new Float32Array(np * 3), pc = new Float32Array(np * 3), st = [];
   lines.forEach(l => { for (let q = 0; q < per; q++) st.push({l, i: Math.random() * (l.length / STR)}); });
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
-  fg.add(new THREE.Points(pg, pres ? new THREE.PointsMaterial({size: rad * 16, map: glow(), color: 0xcff6ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false}) : new THREE.PointsMaterial({size: rad * 6, vertexColors: true})));
+  fg.add(new THREE.Points(pg, pres ? new THREE.PointsMaterial({size: rad * 9, map: glow(), color: 0x8fd8ee, transparent: true, opacity: 0.5, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false}) : new THREE.PointsMaterial({size: rad * 6, vertexColors: true})));
   R3.parts = {st, pp, pc, pg, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz)};
   R3.marr = null;
   if (pres && lines.length) {   // ลูกศรทิศทางลมที่วิ่งตามเส้น
-    const pick = lines.filter((l, i) => i % Math.max(1, Math.round(lines.length / 160)) === 0), cone = new THREE.ConeGeometry(rad * 5, rad * 14, 10); cone.translate(0, rad * 5, 0);
-    const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial({transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false}), pick.length * 2);
+    const pick = lines.filter((l, i) => i % Math.max(1, Math.round(lines.length / 160)) === 0), cone = new THREE.ConeGeometry(rad * 3, rad * 10, 10); cone.translate(0, rad * 4, 0);
+    const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial({transparent: true, opacity: 0.8, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false}), pick.length * 2);
     const st2 = []; pick.forEach(l => { const n = l.length / STR; for (let q = 0; q < 2; q++) st2.push({l, i: Math.random() * n * 0.7}); });
     fg.add(mesh); R3.marr = {mesh, st: st2, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz), maxL: (F.W + F.L) * 0.7, last: null, col: (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo))};
     stepArrows(true);
   }
   const mk = new THREE.Mesh(new THREE.SphereGeometry(rad * 4, 16, 12), new THREE.MeshBasicMaterial({color: 0x111111})); mk.visible = false; sc.add(mk); R3.mark = mk; R3.floor = floor; R3.F = F; R3.lines = lines;
+  if (pres) sc.traverse(o => { const m = o.material; if (m && m.color && !m.isShaderMaterial && !(o.name || '').startsWith('real-') && !m.__l) { m.color.convertSRGBToLinear(); m.__l = 1; } if (o.isMesh && m && m.isMeshLambertMaterial && !m.transparent) o.receiveShadow = true; });
   R3.scene = sc;
   const radS = Math.hypot(F.W, F.H, F.L) / 2, dist = radS / Math.sin(THREE.MathUtils.degToRad(R3.cam.fov / 2)) * (R3.cam.aspect < 1 ? 1.2 / R3.cam.aspect : 1.0), dv = (pres ? new THREE.Vector3(1, 0.42, 1.3) : new THREE.Vector3(1, 0.85, 1.15)).normalize().multiplyScalar(dist * (pres ? 0.95 : 1));
   if (!keepCam) { R3.cam.position.set(dv.x, F.H * 0.4 + dv.y, dv.z); R3.ctl.target.set(0, F.H * 0.4, 0); R3.ctl.update(); }
@@ -2565,6 +2638,7 @@ $('rFSpd').value = flowSpd; $('rFSpdV').textContent = flowSpd.toFixed(2).replace
 $('rFSpd').addEventListener('input', e => { flowSpd = +e.target.value; $('rFSpdV').textContent = flowSpd.toFixed(2).replace(/0$/, '') + '×'; try { localStorage.setItem('af_fspd', flowSpd); } catch (x) {} });
 $('rFThk').addEventListener('change', e => { flowThk = +e.target.value; try { localStorage.setItem('af_fthk', flowThk); } catch (x) {} if (R3 && R3.F) show3d(R3.F, R3.lines, true); });
 $('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });
+$('rDuctTh').value = ductTheme; $('rDuctTh').addEventListener('change', e => { ductTheme = e.target.value; try { localStorage.setItem('af_dth', ductTheme); } catch (x) {} if (R3 && R3.F) show3d(R3.F, R3.lines, true); });
 $('rVSlice').addEventListener('change', updateSlice); $('rVSliceZ').addEventListener('input', updateSlice);
 if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
   $('v3').addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
@@ -2765,7 +2839,7 @@ $('rAdjBox').addEventListener('click', e => { if (e.target.id === 'adjX') { $('r
   if (isLocked()) { alert('โปรเจกต์ถูกล็อกอยู่ กด "ปลดล็อก" ก่อน'); return; } const r = room(); if (!confirm(r.adj && r.adj.base ? 'แทนค่าเดิมที่ใช้เทียบด้วยค่าปัจจุบัน? ตารางเทียบเดิมจะหายไป (กดย้อนกลับได้)' : 'เก็บค่าปัจจุบันเป็นค่าเดิมสำหรับเทียบ?')) return;
   r.adj = Object.assign({}, r.adj, {base: adjSnap(r, (AF.S.name || 'ค่าเดิม') + ' ' + new Date().toLocaleDateString('th-TH'))}); save(); adjOpen(); });
 
-AF.onLoad = () => { $('rAgentBox').hidden = true; $('rAdjBox').hidden = true; agLast = null; queueMicrotask(lockUI); queueMicrotask(dustUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
+AF.onLoad = () => { $('rAgentBox').hidden = true; $('rAdjBox').hidden = true; agLast = null; queueMicrotask(lockUI); queueMicrotask(dustUI); sel = null; hist = []; fut = []; try { if (AF.S.treeSrc !== 'manual') syncTree(); } catch (e) {} lastSnap = snapNow(); autoSig = {r: room(), m: autoState(room())}; undoUI(); syncRoom(); props(); sizeCanvas(); fit(); };
 const ro = new ResizeObserver(() => { sizeCanvas(); draw(); }); ro.observe(cv);
 room(); lastSnap = snapNow(); undoUI(); syncRoom(); setTool('sel'); props(); sizeCanvas(); fit();
 $('rUndo').addEventListener('click', () => { if (!hist.length) return; fut.push(snapNow()); restoreRoom(hist.pop()); });
