@@ -1815,6 +1815,12 @@ function furnMesh(it, P, pres) {
   } else { box(w, h, d, 0, h / 2, 0, dark); for (let y = 0.2; y < h; y += 0.18) box(along ? w * 0.9 : 0.01, 0.02, along ? 0.01 : d * 0.9, 0, y, along ? d / 2 + 0.005 : 0, M(0x4fd1ff)); }
   grp.position.copy(P(+it.x, 0, +it.z)); return grp;
 }
+// เวลาเดินทางสะสมตามเส้นลม ใช้ร่วมกันทั้งแสง ลูกศร และจุด: ลมเร็วยังวิ่งเร็วกว่า แต่บีบช่วงความเร็วให้ดูต่อเนื่อง (รากที่สองเทียบความเร็วอ้างอิง)
+let vShow = 0.3; const lineT = new WeakMap();
+const vVis = v => Math.sqrt(Math.max(0.015, v) * vShow * 0.6);
+function timeOf(l) { let o = lineT.get(l); if (o && o.v === vShow) return o.t; const n = l.length / STR, t = new Float32Array(n); for (let j = 1; j < n; j++) { const a = j * STR, b = a - STR; t[j] = t[j - 1] + Math.hypot(l[a] - l[b], l[a + 1] - l[b + 1], l[a + 2] - l[b + 2]) / vVis((l[a + 3] + l[b + 3]) / 2); } lineT.set(l, {v: vShow, t}); return t; }
+// เลื่อนตำแหน่ง s ไปตามเวลา คืนตำแหน่งแบบเฉลี่ยระหว่างจุด (ไม่กระโดดทีละจุด)
+function rideLine(s, dt, end) { const T = s.T || (s.T = timeOf(s.l)), n = end || T.length - 1; if (s.t == null) { s.j = Math.min(n - 1, Math.max(0, Math.floor(s.i || 0))); s.t = T[s.j]; } s.t += dt; if (s.t >= T[n]) { s.t = T[n] > 0 ? s.t % T[n] : 0; s.j = 0; } while (s.j < n - 1 && T[s.j + 1] <= s.t) s.j++; s.f = Math.max(0, Math.min(1, (s.t - T[s.j]) / ((T[s.j + 1] - T[s.j]) || 1))); return s.j; }
 // เส้นลมเรืองแสง (โหมดนำเสนอ)
 function glowLines(lines0, cf, rad, cx, cz, maxL) {
   const g = new THREE.Group();
@@ -1824,9 +1830,10 @@ function glowLines(lines0, cf, rad, cx, cz, maxL) {
   const flowMat = (gain, base) => new THREE.ShaderMaterial({vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: {time: R3.flowU.time, gain: {value: gain}, base: {value: base}},
     vertexShader: 'attribute float tt; varying vec3 vC; varying float vT; void main(){ vC = color; vT = tt; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform float time; uniform float gain; uniform float base; varying vec3 vC; varying float vT; void main(){ float ph = fract(vT * 0.16 - time * 0.2); float p = smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(0.08, 0.42, ph)); gl_FragColor = vec4(vC * (base + gain * p), 1.0); }'});
-  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.6, 0.42);
-  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(0.9, 0.08);
+    fragmentShader: 'uniform float time; uniform float gain; uniform float base; varying vec3 vC; varying float vT; void main(){ float ph = fract(vT * 0.16 - time * 0.2); float p = smoothstep(0.0, 0.22, ph) * (1.0 - smoothstep(0.22, 0.85, ph)); gl_FragColor = vec4(vC * (base + gain * p), 1.0); }'});
+  const dim = Math.max(0.5, Math.min(1, Math.sqrt(260 / Math.max(1, lines.length))));   // เส้นแน่นมาก: ลดแสงไม่ให้ขาวกลืนกัน
+  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.35 * dim, 0.24 * dim);
+  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(0.8 * dim, 0.05 * dim);
   g.add(halo, core); return g;
 }
 const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
@@ -1846,7 +1853,7 @@ function tubes(lines, cf, rad, cx, cz) {
     if (pts.length < 2) continue;
     const base = pos.length / 3, off = Math.random() * 5; let tcur = off, prev = pts[0];
     pts.forEach((i, q) => {
-      for (let j = prev + 1; j <= i; j++) { const o = j * STR, p = o - STR; tcur += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]) / Math.max(0.03, (l[o + 3] + l[p + 3]) / 2); } prev = i;
+      for (let j = prev + 1; j <= i; j++) { const o = j * STR, p = o - STR; tcur += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]) / vVis((l[o + 3] + l[p + 3]) / 2); } prev = i;
       const a = pts[Math.max(0, q - 1)], b = pts[Math.min(pts.length - 1, q + 1)];
       T.set(l[b * STR] - l[a * STR], l[b * STR + 1] - l[a * STR + 1], l[b * STR + 2] - l[a * STR + 2]).normalize();
       N1.crossVectors(T, Math.abs(T.y) > 0.9 ? ax : up).normalize(); N2.crossVectors(T, N1);
@@ -2002,6 +2009,8 @@ function frameUpdate() {
   for (const t of R3.tags) { v.copy(t.p).project(R3.cam); const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
     t.d.style.display = on ? '' : 'none'; if (on) t.d.style.transform = `translate(${(v.x + 1) / 2 * W}px,${(1 - v.y) / 2 * H}px) translate(-50%,-100%)`; }
 }
+// เครื่องวาดไม่ทัน: ลดความละเอียดภาพทีละขั้นให้การเคลื่อนไหวลื่น
+function adaptRes(dt) { if (!(dt > 0) || dt >= 0.1 || !R3) return; const A = R3.ad || (R3.ad = {e: 1 / 60, n: 0}); A.e += (dt - A.e) * 0.05; if (++A.n < 70) return; const pr = R3.renderer.getPixelRatio(); if (A.e > 1 / 38 && pr > 1) { R3.renderer.setPixelRatio(Math.max(1, pr - 0.25)); A.n = 0; } }
 function show3d(F, lines, keepCam) {
   if (typeof THREE === 'undefined') { $('rMsg').textContent = 'โหลดตัวแสดงผล 3D ไม่ได้ ตรวจอินเทอร์เน็ต'; return; }
   const box = $('v3'), Wd = box.clientWidth, Ht = Math.round(Math.min(620, Math.max(340, Wd * 0.8)));
@@ -2010,7 +2019,7 @@ function show3d(F, lines, keepCam) {
     const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500), ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
     R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView, lbl, flowU: {time: {value: 0}}};
     const ro = new ResizeObserver(() => { const w = box.clientWidth, h = Math.round(Math.min(620, Math.max(340, w * 0.8))); renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }); ro.observe(box);
-    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (!reduce && !R3.paused) { const nw = performance.now() / 1000; R3.ft = (R3.ft || 0) + Math.min(0.1, Math.max(0, nw - (R3.lt || nw))) * flowSpd; R3.lt = nw; R3.flowU.time.value = window.__flowT ?? R3.ft; } if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
+    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (!reduce && !R3.paused) { const nw = performance.now() / 1000, raw = Math.min(0.1, Math.max(0, nw - (R3.lt || nw))); R3.lt = nw; R3.sdt = R3.sdt ? R3.sdt + (raw - R3.sdt) * 0.12 : raw; R3.ft = (R3.ft || 0) + R3.sdt * flowSpd; adaptRes(raw); R3.flowU.time.value = window.__flowT ?? R3.ft; } if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
     loop();
   }
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
@@ -2123,7 +2132,7 @@ function show3d(F, lines, keepCam) {
   // สีอุณหภูมิ: ฟ้า = เย็นกว่า, ครีม = อุณหภูมิที่ต้องการ, แดง = ร้อนกว่า (ใช้ช่วงในโซนคนอยู่)
   const lo0 = Math.min(mt.tmin, mt.tocc - 0.5), hi0 = Math.max(mt.tmax, mt.tocc + 0.5);
   const tmid = mt.tset > lo0 && mt.tset < hi0 ? mt.tset : (lo0 + hi0) / 2, lo = Math.min(lo0, tmid - 0.5), hi = Math.max(hi0, tmid + 0.5);
-  R3.vref = vref; R3.tlo = lo; R3.thi = hi; R3.tmid = tmid; R3.valV = v => cmap(v / vref);
+  R3.vref = vref; vShow = vref; R3.tlo = lo; R3.thi = hi; R3.tmid = tmid; R3.valV = v => cmap(v / vref);
   R3.valT = t => hmap((t - lo) / (hi - lo));
   const cf = (l, i) => R3.valV(l[i * STR + 3]);
   // ห้องใหญ่ไม่ให้เส้นหนาตามขนาดห้อง
@@ -2160,28 +2169,24 @@ function show3d(F, lines, keepCam) {
 }
 function stepArrows(init) {
   const A = R3.marr; if (!A) return; const t = R3.flowU.time.value, dt = init || A.last === null ? 0 : Math.max(0, Math.min(0.1, t - A.last)); A.last = t;
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), D = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color();
+  const w = A.w || (A.w = {M: new THREE.Matrix4(), Q: new THREE.Quaternion(), D: new THREE.Vector3(), Y: new THREE.Vector3(0, 1, 0), S: new THREE.Vector3(), P: new THREE.Vector3(), C: new THREE.Color()});
   A.st.forEach((s, n) => {
-    const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
-    s.i += Math.max(0.08 * flowSpd * (dt > 0 ? 1 : 0), l[i * STR + 3] * dt * 0.9 / A.ds);
-    if (!s.lim) { let acc = 0, j = 1; for (; j < cnt; j++) { const o = j * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]); if (acc > A.maxL) break; } s.lim = Math.max(3, j - 1); }
-    if (s.i >= s.lim - 2) s.i = 0; i = Math.floor(s.i);
-    const a = i * STR, b = Math.min(s.lim, i + 3) * STR;
-    D.set(l[b] - l[a], l[b + 1] - l[a + 1], l[b + 2] - l[a + 2]); if (D.lengthSq() < 1e-10) D.set(0, -1, 0); D.normalize();
-    const fadeIn = Math.min(1, s.i / 6, (s.lim - 2 - s.i) / 6); S.setScalar(Math.max(0.05, fadeIn));
-    Q.setFromUnitVectors(Y, D); P.set(l[a] - A.cx, l[a + 1], l[a + 2] - A.cz); M.compose(P, Q, S); A.mesh.setMatrixAt(n, M);
-    const c = A.col(l, i); A.mesh.setColorAt(n, C.setRGB(Math.min(1, c[0] * 1.3), Math.min(1, c[1] * 1.3), Math.min(1, c[2] * 1.3)));
+    const l = s.l, cnt = l.length / STR;
+    if (!s.lim) { let acc = 0, j = 1; for (; j < cnt; j++) { const o = j * STR, p = o - STR; acc += Math.hypot(l[o] - l[p], l[o + 1] - l[p + 1], l[o + 2] - l[p + 2]); if (acc > A.maxL) break; } s.lim = Math.max(2, Math.min(cnt - 1, j - 1)); }
+    const j = rideLine(s, dt * 1.25, s.lim), f = s.f, a = j * STR, b = a + STR, x = l[a] + (l[b] - l[a]) * f, y = l[a + 1] + (l[b + 1] - l[a + 1]) * f, z = l[a + 2] + (l[b + 2] - l[a + 2]) * f;
+    // ทิศจากช่วงหน้า-หลังแบบเฉลี่ย หัวลูกศรจึงหมุนนุ่ม
+    const g = (q, c) => { const u = Math.min(cnt - 1, q) * STR, v = Math.min(cnt - 1, q + 1) * STR; return l[u + c] + (l[v + c] - l[u + c]) * f; }, k0 = Math.max(0, j - 2); w.D.set(g(j + 3, 0) - g(k0, 0), g(j + 3, 1) - g(k0, 1), g(j + 3, 2) - g(k0, 2)); if (w.D.lengthSq() < 1e-10) w.D.set(0, -1, 0); w.D.normalize();
+    const e = s.T[s.lim], q = Math.max(0, Math.min(1, s.t / Math.min(1, e * 0.2), (e - s.t) / Math.min(1, e * 0.2))); w.S.setScalar(Math.max(0.001, q * q * (3 - 2 * q)));
+    w.Q.setFromUnitVectors(w.Y, w.D); w.P.set(x - A.cx, y, z - A.cz); w.M.compose(w.P, w.Q, w.S); A.mesh.setMatrixAt(n, w.M);
+    const c = A.col(l, j); A.mesh.setColorAt(n, w.C.setRGB(Math.min(1, c[0] * 1.3), Math.min(1, c[1] * 1.3), Math.min(1, c[2] * 1.3)));
   });
   A.mesh.instanceMatrix.needsUpdate = true; if (A.mesh.instanceColor) A.mesh.instanceColor.needsUpdate = true;
 }
 let last = performance.now();
 function stepParts(init) {
-  const P = R3.parts, now = performance.now(), dt = init ? 0 : Math.min(0.05, (now - last) / 1000) * flowSpd; last = now;
-  P.st.forEach((s, n) => {
-    const l = s.l, cnt = l.length / STR; let i = Math.floor(s.i);
-    s.i += Math.max(0.2 * flowSpd, l[i * STR + 3] * dt * (R3.pres ? 0.9 : 2.5) / P.ds) * (init ? 0 : 1);
-    if (s.i >= cnt - 1) s.i = 0; i = Math.floor(s.i);
-    P.pp[n * 3] = l[i * STR] - P.cx; P.pp[n * 3 + 1] = l[i * STR + 1]; P.pp[n * 3 + 2] = l[i * STR + 2] - P.cz;
+  const P = R3.parts, dt = init ? 0 : (R3.sdt || 0) * flowSpd * (R3.pres ? 1.25 : 2.5);
+  P.st.forEach((s, n) => { const l = s.l, a = rideLine(s, dt) * STR, b = a + STR, f = s.f;
+    P.pp[n * 3] = l[a] + (l[b] - l[a]) * f - P.cx; P.pp[n * 3 + 1] = l[a + 1] + (l[b + 1] - l[a + 1]) * f; P.pp[n * 3 + 2] = l[a + 2] + (l[b + 2] - l[a + 2]) * f - P.cz;
     P.pc[n * 3] = P.pc[n * 3 + 1] = P.pc[n * 3 + 2] = 1;
   });
   P.pg.attributes.position.needsUpdate = true; P.pg.attributes.color.needsUpdate = true;
