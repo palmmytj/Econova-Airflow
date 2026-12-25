@@ -1785,6 +1785,8 @@ function trace(F, all, dens = 1) {
 }
 
 // ---------- 3D ----------
+let pView = {beam: 1, mep: 1, ppl: 1, tag: 1, open: 0}; try { pView = Object.assign(pView, JSON.parse(localStorage.getItem('af_pv') || '{}')); } catch (e) {}
+const pVis = g => { if (g) for (const k of ['beam', 'mep', 'ppl', 'tag']) { const o = g.getObjectByName('grp-' + k); if (o) o.visible = !!pView[k]; } if (R3) R3.renderer.shadowMap.needsUpdate = true; };
 let ductTheme = 'sys'; try { ductTheme = localStorage.getItem('af_dth') || 'sys'; } catch (e) {}
 let R3 = null, lastF = null, pendingView = 'flow', presMode = false;
 const pmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.12, 0.42, 1.0]], [0.28, [0.08, 0.80, 1.0]], [0.52, [0.25, 0.92, 0.42]], [0.76, [0.98, 0.84, 0.22]], [1, [1.0, 0.45, 0.10]]];
@@ -1832,8 +1834,8 @@ function glowLines(lines0, cf, rad, cx, cz, maxL) {
     vertexShader: 'attribute float tt; varying vec3 vC; varying float vT; void main(){ vC = color; vT = tt; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform float time; uniform float gain; uniform float base; varying vec3 vC; varying float vT; void main(){ float ph = fract(vT * 0.16 - time * 0.2); float p = smoothstep(0.0, 0.22, ph) * (1.0 - smoothstep(0.22, 0.85, ph)); gl_FragColor = vec4(vC * (base + gain * p), 1.0); }'});
   const dim = Math.max(0.5, Math.min(1, Math.sqrt(260 / Math.max(1, lines.length))));   // เส้นแน่นมาก: ลดแสงไม่ให้ขาวกลืนกัน
-  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.35 * dim, 0.24 * dim);
-  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(0.8 * dim, 0.05 * dim);
+  const core = tubes(lines, fade, rad, cx, cz); core.material = flowMat(1.0 * dim, 0.2 * dim);
+  const halo = tubes(lines, (l, i) => fade(l, i).map(v => v * 0.22), rad * 3, cx, cz); halo.material = flowMat(0.5 * dim, 0.04 * dim);
   g.add(halo, core); return g;
 }
 const tmap = t => { t = Math.max(0, Math.min(1, t)); const st = [[0, [0.17, 0.35, 0.78]], [0.25, [0.42, 0.68, 0.93]], [0.5, [0.97, 0.91, 0.78]], [0.75, [0.96, 0.58, 0.36]], [1, [0.78, 0.12, 0.13]]];
@@ -1913,7 +1915,7 @@ function updateSlice() {
 }
 function legend() {
   const F = R3.F, rows = [];
-  if (R3.pres) { $('rLeg').innerHTML = `<div class="lg"><b>อุณหภูมิลม</b><span>${f1(R3.plo, 1)} °C</span><i class="pg"></i><span>${f1(R3.phi, 1)} °C</span></div><p class="note" style="margin:0">โหมดนำเสนอ: สีเส้นลมตามอุณหภูมิ ฟ้า = ลมเย็นจากหัวจ่าย ส้ม = ลมที่อุ่นขึ้น</p>`; return; }
+  if (R3.pres) { $('rLeg').innerHTML = `<div class="lg"><b>อุณหภูมิลม</b><span>${f1(R3.plo, 1)} °C</span><i class="pg"></i><span>${f1(R3.phi, 1)} °C</span></div><p class="note" style="margin:0">โหมดนำเสนอ: สีเส้นลมตามอุณหภูมิ ฟ้า = ลมเย็นจากหัวจ่าย ส้ม = ลมที่อุ่นขึ้น${pView.mep || pView.ppl || pView.beam ? '<br>คานและราวแขวน ท่อน้ำ ท่อดับเพลิง รางไฟ โคม และคน เป็นของประกอบภาพ ไม่ใช่แบบติดตั้ง' : ''}</p>`; return; }
   if (R3.mode === 'none') rows.push('<p class="note">ปิดเส้นลมและอุณหภูมิอยู่ แสดงเฉพาะตัวห้องและอุปกรณ์</p>');
   if (R3.mode === 'flow' || R3.mode === 'both') rows.push(`<div class="lg"><b>ความเร็วลม</b><span>0</span><i></i><span>${f1(R3.vref, 2)} m/s</span></div>`);
   if (R3.mode === 'temp' || R3.mode === 'both') rows.push(`<div class="lg"><b>อุณหภูมิ</b><span>${f1(R3.tlo, 1)} °C</span><i class="tg"></i><span>${f1(R3.thi, 1)} °C</span></div><p class="note" style="margin:0">แผนที่สีบนพื้น = อุณหภูมิที่ความสูง ${f1(+$('rSliceY').value, 2)} ม. · ป้ายในแต่ละห้อง = อุณหภูมิเฉลี่ยโซนคน</p>`);
@@ -2030,21 +2032,19 @@ function show3d(F, lines, keepCam) {
   sc.add(new THREE.HemisphereLight(0xffffff, 0x99a3ad, pres ? 0.35 : 0.85)); const dl = new THREE.DirectionalLight(pres ? 0xfff4e2 : 0xffffff, pres ? 1.5 : 0.55); dl.position.set(pres ? -D * 0.5 : D, D * (pres ? 1.6 : 2), pres ? D * 0.8 : D * 1.5); sc.add(dl);
   if (pres) { const q = Math.hypot(F.W, F.L) / 2 + 3; dl.castShadow = true; Object.assign(dl.shadow.camera, {left: -q, right: q, top: q, bottom: -q, near: 0.5, far: D * 5 + 20}); dl.shadow.mapSize.set(2048, 2048); dl.shadow.normalBias = 0.03; dl.shadow.radius = 3; }
   // พื้นและผนังด้านหลังโปร่งแสง
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), new THREE.MeshLambertMaterial({color: pres ? 0x6d7478 : 0xeef0f2})); floor.receiveShadow = pres; floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(F.W, F.L), pres ? new THREE.MeshStandardMaterial({color: isoTgt(F.r) != null ? 0x4d5f59 : 0x545b60, roughness: 0.38, metalness: 0.05, envMapIntensity: 0.4}) : new THREE.MeshLambertMaterial({color: 0xeef0f2})); floor.receiveShadow = pres; floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; sc.add(floor);
   if (!pres) { const grid = new THREE.GridHelper(Math.max(F.W, F.L) + 4, Math.round(Math.max(F.W, F.L)) + 4, 0xdde2e6, 0xe8ecef); grid.position.y = -0.01; sc.add(grid); }
   // ผนังรอบห้องสีขาวทึบ ด้านที่หันเข้ากล้องจะเตี้ยลงอัตโนมัติ
   R3.ceil = null;
   if (pres) {   // แผ่นพื้น/ฝ้าหนา + ผนังกระจกรอบห้อง
-    const SL = 0.22, slabM = new THREE.MeshLambertMaterial({color: 0x8e979f}), fr = new THREE.LineBasicMaterial({color: 0x5d6873});
+    const SL = 0.22, CL = 0.03, slabM = new THREE.MeshLambertMaterial({color: 0x8e979f});
     const fl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), slabM); fl.position.y = -SL / 2 - 0.004; sc.add(fl);
-    const cl = new THREE.Mesh(new THREE.BoxGeometry(F.W + 0.5, SL, F.L + 0.5), new THREE.MeshLambertMaterial({color: 0x9aa3aa, emissive: 0x39404a, transparent: true, opacity: 1})); cl.position.y = F.H + SL / 2; cl.renderOrder = 10; sc.add(cl); R3.ceil = cl;
+    const cl = new THREE.Mesh(new THREE.BoxGeometry(F.W, CL, F.L), new THREE.MeshLambertMaterial({color: 0xb4bcc1, emissive: 0x39404a, transparent: true, opacity: 1})); cl.position.y = F.H + CL / 2; cl.renderOrder = 10; sc.add(cl); R3.ceil = cl;
     if (F.W * F.L < 900) { const t = [], y = F.H - 0.006; for (let u = 0.6; u < F.W - 0.05; u += 0.6) t.push(new THREE.Vector3(u - F.W / 2, y, -F.L / 2), new THREE.Vector3(u - F.W / 2, y, F.L / 2)); for (let u = 0.6; u < F.L - 0.05; u += 0.6) t.push(new THREE.Vector3(-F.W / 2, y, u - F.L / 2), new THREE.Vector3(F.W / 2, y, u - F.L / 2)); const tb = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(t), new THREE.LineBasicMaterial({color: 0xb9c1c7, transparent: true, opacity: 0.5})); cl.userData.tb = tb; sc.add(tb); }
     const glass = new THREE.MeshLambertMaterial({color: 0x9fc6e0, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false});
     for (const [a, rotY, x, z] of [[F.W, 0, 0, -F.L / 2], [F.W, 0, 0, F.L / 2], [F.L, Math.PI / 2, -F.W / 2, 0], [F.L, Math.PI / 2, F.W / 2, 0]]) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(a, F.H), glass); m.rotation.y = rotY; m.position.set(x, F.H / 2, z); sc.add(m);
-      const pts = []; for (let t = 0; t <= a + 1e-6; t += Math.max(1.2, a / Math.round(a / 1.5))) { const u = t - a / 2; pts.push(new THREE.Vector3(u, 0, 0), new THREE.Vector3(u, F.H, 0)); }
-      pts.push(new THREE.Vector3(-a / 2, 0.05, 0), new THREE.Vector3(a / 2, 0.05, 0), new THREE.Vector3(-a / 2, F.H - 0.02, 0), new THREE.Vector3(a / 2, F.H - 0.02, 0));
-      const mul = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), fr); mul.rotation.y = rotY; mul.position.set(x, 0, z); sc.add(mul); }
+}
   }
   const OW = 0.15, owM = new THREE.MeshLambertMaterial({color: 0xf6f5f1}), owE = new THREE.LineBasicMaterial({color: 0xc9c5bc});
   R3.outer = pres ? [] : [['x0', F.W + 2 * OW, OW, -F.L / 2 - OW / 2, 'z'], ['x1', F.W + 2 * OW, OW, F.L / 2 + OW / 2, 'z'], ['z0', OW, F.L, -F.W / 2 - OW / 2, 'x'], ['z1', OW, F.L, F.W / 2 + OW / 2, 'x']].map(([k, a, b, pos, ax]) => {
@@ -2057,11 +2057,11 @@ function show3d(F, lines, keepCam) {
   // โมเดลเสมือนจริง: โหมดนำเสนอเติมท่อที่ยังไม่ได้ต่อให้ในภาพ (ไม่แก้ผัง ไม่เปลี่ยนผลคำนวณ)
   let real = null; if (window.REAL) try { const rr = {...F.r, items: F.r.items.slice()}; if (pres && autoOn) { autoDuct(rr); }
     if (pres || !window.__noEnv) sc.environment = REAL.envMap(R3.renderer);
-    real = REAL.build({r: rr, H: F.H, cx, cz, pres, theme: ductTheme, wallInfo, onWall, kindOf, TYPES, alongDuct}); sc.add(real); } catch (e) { console.error(e); real = null; }
+    real = REAL.build({r: rr, H: F.H, cx, cz, pres, theme: ductTheme, open: !!pView.open, clean: isoTgt(F.r) != null, wallInfo, onWall, kindOf, TYPES, alongDuct}); sc.add(real); pVis(real); } catch (e) { console.error(e); real = null; }
   R3.real = real;
   for (const it of F.r.items) {
     if (real && ['fan', 'duct', 'ac', 'furn', 'obs'].includes(it.t)) continue;
-    if (real && ['sup', 'ret', 'exh'].includes(it.t) && pres) continue;
+    if (real && ['sup', 'ret', 'exh', 'door'].includes(it.t) && pres) continue;
     if (it.t === 'fan') { const hh = it.fk === 'ahu' ? 1.2 : it.fk === 'fcu' ? 0.3 : 0.45, g = new THREE.BoxGeometry(it.w, hh, it.d), m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0x64748b, transparent: pres, opacity: pres ? 0.6 : 1}));
       m.position.copy(P(it.x, (+it.elev || F.H + 0.1) + hh / 2, it.z)); sc.add(m); const e2 = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({color: 0x1e293b})); e2.position.copy(m.position); sc.add(e2); continue; }
     if (it.t === 'duct') { const D = DK[it.dk] || DK.oth, rd = it.shape === 'round', a = (rd ? +it.dd || 300 : +it.dw || 300) / 1000, b = (rd ? +it.dd || 300 : +it.dh || 250) / 1000, y = (+it.elev || F.H + 0.1) + b / 2;
@@ -2154,7 +2154,7 @@ function show3d(F, lines, keepCam) {
   R3.marr = null;
   if (pres && lines.length) {   // ลูกศรทิศทางลมที่วิ่งตามเส้น
     const pick = lines.filter((l, i) => i % Math.max(1, Math.round(lines.length / 160)) === 0), cone = new THREE.ConeGeometry(rad * 3, rad * 10, 10); cone.translate(0, rad * 4, 0);
-    const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial({transparent: true, opacity: 0.8, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false}), pick.length * 2);
+    const mesh = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial({transparent: true, opacity: 0.6, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false}), pick.length * 2);
     const st2 = []; pick.forEach(l => { const n = l.length / STR; for (let q = 0; q < 2; q++) st2.push({l, i: Math.random() * n * 0.7}); });
     fg.add(mesh); R3.marr = {mesh, st: st2, cx, cz, ds: 0.3 * Math.min(F.hx, F.hy, F.hz), maxL: (F.W + F.L) * 0.7, last: null, col: (l, i) => pmap((l[i * STR + 4] - plo) / (phi - plo))};
     stepArrows(true);
@@ -2642,7 +2642,8 @@ let flowSpd = 0.4, flowThk = 0.8; try { flowSpd = +localStorage.getItem('af_fspd
 $('rFSpd').value = flowSpd; $('rFSpdV').textContent = flowSpd.toFixed(2).replace(/0$/, '') + '×'; $('rFThk').value = String(flowThk);
 $('rFSpd').addEventListener('input', e => { flowSpd = +e.target.value; $('rFSpdV').textContent = flowSpd.toFixed(2).replace(/0$/, '') + '×'; try { localStorage.setItem('af_fspd', flowSpd); } catch (x) {} });
 $('rFThk').addEventListener('change', e => { flowThk = +e.target.value; try { localStorage.setItem('af_fthk', flowThk); } catch (x) {} if (R3 && R3.F) show3d(R3.F, R3.lines, true); });
-$('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });
+$('rPres').addEventListener('click', () => { presMode = !presMode; $('rPres').setAttribute('aria-pressed', presMode); $('rPres').textContent = presMode ? 'กลับโหมดวิเคราะห์' : 'โหมดนำเสนอ'; $('rPvBox').hidden = !presMode; if (R3 && R3.F) show3d(R3.F, R3.lines, false); });
+document.querySelectorAll('[data-pv]').forEach(c => { const k = c.dataset.pv; c.checked = !!pView[k]; c.addEventListener('change', () => { pView[k] = c.checked ? 1 : 0; try { localStorage.setItem('af_pv', JSON.stringify(pView)); } catch (x) {} if (!R3 || !R3.F) return; if (k === 'open') show3d(R3.F, R3.lines, true); else pVis(R3.real); }); });
 $('rDuctTh').value = ductTheme; $('rDuctTh').addEventListener('change', e => { ductTheme = e.target.value; try { localStorage.setItem('af_dth', ductTheme); } catch (x) {} if (R3 && R3.F) show3d(R3.F, R3.lines, true); });
 $('rVSlice').addEventListener('change', updateSlice); $('rVSliceZ').addEventListener('input', updateSlice);
 if (typeof THREE !== 'undefined') { let down = null; const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();

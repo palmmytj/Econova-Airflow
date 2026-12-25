@@ -407,9 +407,10 @@ td.warn{color:var(--red);font-weight:600}
     <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:8px;align-items:center">
       <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:220px;font-size:14px">ความเร็วเส้นลม <input id="rFSpd" type="range" min="0.05" max="1.5" step="0.05" value="0.4" style="flex:1"><b id="rFSpdV" style="min-width:42px">0.4×</b></label>
       <label style="display:flex;align-items:center;gap:8px;font-size:14px">ความหนาเส้นลม <select id="rFThk" style="width:auto"><option value="0.5">บาง</option><option value="0.8" selected>ปกติ</option><option value="1.3">หนา</option></select></label>
-      <label style="display:flex;align-items:center;gap:8px;font-size:14px">สีท่อลม <select id="rDuctTh" style="width:auto"><option value="sys">แยกสีตามระบบ</option><option value="galv">สังกะสีจริง</option></select></label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px">สีท่อลม <select id="rDuctTh" style="width:auto"><option value="sys">แยกสีตามระบบ</option><option value="galv">สังกะสีจริง</option><option value="foil">หุ้มฉนวนฟอยล์</option></select></label>
     </div>
     <button id="rPres" aria-pressed="false" style="width:100%;margin-top:10px">โหมดนำเสนอ</button>
+    <div id="rPvBox" hidden style="margin-top:8px;font-size:14px"><b>แสดงในโหมดนำเสนอ</b><div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px"><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="open" style="width:auto"> เปิดฝาเครื่อง (เห็นไส้กรอง คอยล์ พัดลม)</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="tag" style="width:auto"> ป้ายบนท่อ/เครื่อง</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="beam" style="width:auto"> คานและราวแขวน</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="mep" style="width:auto"> งานระบบประกอบ (ท่อน้ำ ท่อดับเพลิง รางไฟ โคม)</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="ppl" style="width:auto"> คนเทียบขนาด</label></div></div>
     <div class="seg" role="group" aria-label="เลือกสิ่งที่แสดง"><button data-view="flow" aria-pressed="true">ลมอย่างเดียว</button><button data-view="temp" aria-pressed="false">อุณหภูมิอย่างเดียว</button><button data-view="both" aria-pressed="false">ทั้งคู่</button><button data-view="none" aria-pressed="false">ปิดทั้งคู่</button></div>
     <div id="rAch" class="achbar" hidden></div>
     <div class="row" id="rDustRow" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><button id="rDust" aria-pressed="false">จุดวัดฝุ่น: ปิด</button><label style="display:flex;gap:6px;align-items:center;font-size:14px">ขนาดฝุ่น <select id="rDustSz" style="width:auto"><option value="0.5">0.5 µm</option><option value="1.0">1.0 µm</option><option value="5.0">5.0 µm</option></select></label><select id="rDustCut" hidden style="width:auto" aria-label="สมมติแหล่งฝุ่นลดลง"><option value="0">ประมาณ: เพิ่มลมอย่างเดียว</option><option value="0.5">ประมาณ: แหล่งฝุ่นลด 50%</option><option value="0.8">ประมาณ: แหล่งฝุ่นลด 80%</option><option value="0.9">ประมาณ: แหล่งฝุ่นลด 90%</option></select><button id="rDustAuto">วางจุดอัตโนมัติ</button><span id="rDustNote" class="note" style="font-size:13px;flex:1;min-width:200px"></span></div>
@@ -852,8 +853,8 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="models.js?v=202612251900"></script>
-<script src="real.js?v=202612251900"></script>
-<script src="room.js?v=202612252245"></script>
+<script src="models.js?v=202612252330"></script>
+<script src="real.js?v=202612252330"></script>
+<script src="room.js?v=202612252330"></script>
 </body>
 </html>
