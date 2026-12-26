@@ -2013,15 +2013,41 @@ function frameUpdate() {
 }
 // เครื่องวาดไม่ทัน: ลดความละเอียดภาพทีละขั้นให้การเคลื่อนไหวลื่น
 function adaptRes(dt) { if (!(dt > 0) || dt >= 0.1 || !R3) return; const A = R3.ad || (R3.ad = {e: 1 / 60, n: 0}); A.e += (dt - A.e) * 0.05; if (++A.n < 70) return; const pr = R3.renderer.getPixelRatio(); if (A.e > 1 / 38 && pr > 1) { R3.renderer.setPixelRatio(Math.max(1, pr - 0.25)); A.n = 0; } }
+// ---------- ซูม 3D ตามตำแหน่งเมาส์/นิ้ว: ย่อขยายรอบจุดที่ชี้ จุดนั้นจึงอยู่ใต้เมาส์ตลอด ----------
+function zoomPoint(cx, cy) {
+  const b = R3.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(), cam = R3.cam, F = R3.F; cam.updateMatrixWorld();
+  ray.setFromCamera(new THREE.Vector2((cx - b.left) / b.width * 2 - 1, -(cy - b.top) / b.height * 2 + 1), cam);
+  const T = []; R3.scene.traverseVisible(o => { const m = o.material; if (o.isMesh && !o.isInstancedMesh && m && !Array.isArray(m) && !m.transparent && !m.isShaderMaterial && o !== R3.mark) T.push(o); });
+  const h = ray.intersectObjects(T)[0]; if (h) return h.point.clone();
+  const far = 3 * Math.max(F.W, F.L, F.H) + cam.position.distanceTo(R3.ctl.target), p = new THREE.Vector3(); // ชี้ที่ว่าง: ใช้ระดับพื้น ถ้าไกลเกินใช้ระนาบกลางภาพ
+  if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) && p.distanceTo(cam.position) < far) return p;
+  const n = cam.getWorldDirection(new THREE.Vector3()); return ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, R3.ctl.target), p) ? p : R3.ctl.target.clone();
+}
+function zoomBy(k, P) {   // k < 1 = เข้าใกล้
+  const c = R3.cam.position, t = R3.ctl.target, D = Math.max(R3.F.W, R3.F.L, R3.F.H), dt = c.distanceTo(t), dp = c.distanceTo(P);
+  k = k < 1 ? Math.max(k, Math.min(1, 0.25 / dt), Math.min(1, 0.35 / dp)) : Math.min(k, Math.max(1, 8 * D / dt)); if (Math.abs(k - 1) < 1e-6) return;
+  c.sub(P).multiplyScalar(k).add(P); t.sub(P).multiplyScalar(k).add(P);
+}
+function zoomStep() { const z = R3.zm; if (!z || !z.q) return; const n = performance.now(), d = Math.min(0.1, (n - z.t) / 1000); z.t = n; const s = reduce || Math.abs(z.q) < 0.002 ? z.q : z.q * (1 - Math.exp(-d * 16)); z.q -= s; zoomBy(Math.exp(s), z.P); }
+function bindZoom(el, ctl) {
+  el.addEventListener('wheel', e => { if (!R3 || !R3.scene || !R3.F) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.buttons) return;
+    const n = performance.now(); let z = R3.zm; if (!z || n - z.last > 350 || Math.hypot(e.clientX - z.x, e.clientY - z.y) > 3) z = R3.zm = {P: zoomPoint(e.clientX, e.clientY), x: e.clientX, y: e.clientY, q: 0, t: n};
+    if (!z.q) z.t = n; z.last = n; const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1); z.q = Math.max(-1.6, Math.min(1.6, z.q + Math.max(-0.35, Math.min(0.35, dy * (e.ctrlKey ? 0.01 : 0.0016)))));
+  }, {passive: false, capture: true});
+  let pd = 0, P = null; const two = e => { const [a, b] = e.touches; return [Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2]; };
+  el.addEventListener('touchstart', e => { ctl.enableZoom = false; if (e.touches.length === 2 && R3 && R3.F) { const [d, x, y] = two(e); pd = d; P = zoomPoint(x, y); if (R3.zm) R3.zm.q = 0; } else P = null; }, {passive: true, capture: true});
+  el.addEventListener('touchmove', e => { if (e.touches.length !== 2 || !P) return; const d = two(e)[0]; zoomBy(pd / d, P); pd = d; }, {passive: true, capture: true});
+  for (const k of ['touchend', 'touchcancel']) el.addEventListener(k, e => { if (e.touches.length < 2) P = null; if (!e.touches.length) ctl.enableZoom = true; }, {passive: true, capture: true});
+}
 function show3d(F, lines, keepCam) {
   if (typeof THREE === 'undefined') { $('rMsg').textContent = 'โหลดตัวแสดงผล 3D ไม่ได้ ตรวจอินเทอร์เน็ต'; return; }
   const box = $('v3'), Wd = box.clientWidth, Ht = Math.round(Math.min(620, Math.max(340, Wd * 0.8)));
   if (!R3) {
     const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0xf7f8fa); box.appendChild(renderer.domElement); box.style.position = 'relative'; const lbl = document.createElement('div'); lbl.className = 'lbls'; box.appendChild(lbl);
-    const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500), ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
+    const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 500), zc = {}, ctl = (bindZoom(renderer.domElement, zc), new THREE.OrbitControls(cam, renderer.domElement)); ctl.enableDamping = true; Object.defineProperty(zc, 'enableZoom', {set: v => { ctl.enableZoom = v; }});
     R3 = {renderer, cam, ctl, scene: null, parts: null, mode: pendingView, lbl, flowU: {time: {value: 0}}};
     const ro = new ResizeObserver(() => { const w = box.clientWidth, h = Math.round(Math.min(620, Math.max(340, w * 0.8))); renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }); ro.observe(box);
-    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; R3.ctl.update(); if (!reduce && !R3.paused) { const nw = performance.now() / 1000, raw = Math.min(0.1, Math.max(0, nw - (R3.lt || nw))); R3.lt = nw; R3.sdt = R3.sdt ? R3.sdt + (raw - R3.sdt) * 0.12 : raw; R3.ft = (R3.ft || 0) + R3.sdt * flowSpd; adaptRes(raw); R3.flowU.time.value = window.__flowT ?? R3.ft; } if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
+    const loop = () => { requestAnimationFrame(loop); if (!R3.scene) return; zoomStep(); R3.ctl.update(); if (!reduce && !R3.paused) { const nw = performance.now() / 1000, raw = Math.min(0.1, Math.max(0, nw - (R3.lt || nw))); R3.lt = nw; R3.sdt = R3.sdt ? R3.sdt + (raw - R3.sdt) * 0.12 : raw; R3.ft = (R3.ft || 0) + R3.sdt * flowSpd; adaptRes(raw); R3.flowU.time.value = window.__flowT ?? R3.ft; } if (R3.parts && !reduce && !R3.paused) stepParts(); if (R3.marr && !reduce && !R3.paused) stepArrows(); frameUpdate(); R3.renderer.render(R3.scene, R3.cam); };
     loop();
   }
   R3.renderer.setSize(Wd, Ht); R3.cam.aspect = Wd / Ht; R3.cam.updateProjectionMatrix();
