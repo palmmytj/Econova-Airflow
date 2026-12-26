@@ -747,7 +747,7 @@ function dustUI() { achUI(); const b = $('rDust'); if (!b) return; const r = roo
   if (R3 && R3.sc3 && R3.F) buildDust3(R3.F, R3.sc3, R3.P3); }
 // ---------- ล็อกผัง: ซูม เลื่อน แตะดูคุณสมบัติ และจำลองได้ แต่แก้ไขอะไรไม่ได้ (เก็บสถานะไว้ในโปรเจกต์) ----------
 const isLocked = () => !!(AF.S.room && AF.S.room.locked);
-const LOCK_OK = new Set(['agFixA', 'agNo', 'agSee', 'rAdj', 'adjX', 'rAgent', 'agQB', 'agAll', 'agX', 'agRe', 'rCmp', 'rCmpPdf', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rDens', 'rQ', 'rAll']);
+const LOCK_OK = new Set(['agFixA', 'agNo', 'agSee', 'rAdj', 'adjX', 'rAgent', 'agQB', 'agAll', 'agX', 'agRe', 'rCmp', 'rCmpPdf', 'rCmpSel', 'rCmpX', 'rDust', 'rDustSz', 'rFull', 'rLock', 'rZo', 'rZi', 'rFit', 'rRunQ', 'rRun', 'rReport', 'rExp', 'rExp3', 'rDens', 'rQ', 'rAll']);
 function lockUI() { const L = isLocked(), b = $('rLock'); if (b) { b.setAttribute('aria-pressed', L); b.querySelector('span').textContent = L ? 'ปลดล็อก' : 'ล็อก'; const sh = $('rLockSh'); if (sh) sh.setAttribute('d', L ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'); }
   const w = document.querySelector('.cad'); if (w) w.classList.toggle('locked-ui', L);
   if (L) { $('rProps').querySelectorAll('input,select,textarea,button').forEach(el => el.disabled = true); } }
@@ -3066,6 +3066,18 @@ function buildReport() {
 }
 $('rReport').addEventListener('click', () => { const el = buildReport(); if (!el) return; const imgs = [...el.querySelectorAll('img')];
   Promise.all(imgs.map(i => i.complete ? 0 : new Promise(ok => { i.onload = i.onerror = ok; }))).then(() => { try { window.print(); } catch (e) { $('rMsg2').textContent = 'เบราว์เซอร์นี้สั่งพิมพ์ไม่ได้'; } }); });
+// ---------- ส่งออกไฟล์ 2D / 3D ----------
+// รูป 3D ความละเอียดสูงจากมุมกล้องปัจจุบัน (ไม่เกิน 3840 พิกเซล)
+async function shotHi(o) { const {renderer: g, cam, scene: sc} = R3, el = g.domElement, p0 = g.getPixelRatio(), v0 = g.getSize(new THREE.Vector2()), bg = sc.background, fog = sc.fog, a0 = g.getClearAlpha(), k = Math.min(3840, g.capabilities.maxTextureSize) / Math.max(v0.x, v0.y), W = Math.round(v0.x * k), H = Math.round(v0.y * k), c = document.createElement('canvas'); let b;
+  try { if (o.bg !== 'cur') { sc.background = null; sc.fog = null; g.setClearAlpha(0); } g.setPixelRatio(1); g.setSize(W, H, false); g.render(sc, cam); c.width = W; c.height = H; const x = c.getContext('2d'); if (o.bg !== 'none') { x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); } x.drawImage(el, 0, 0); }
+  finally { sc.background = bg; sc.fog = fog; g.setClearAlpha(a0); g.setPixelRatio(p0); g.setSize(v0.x, v0.y, false); g.render(sc, cam); }
+  b = await new Promise(ok => c.toBlob(ok, 'image/png')); c.width = c.height = 1; if (!b) throw new Error('หน่วยความจำไม่พอสำหรับรูปขนาดนี้'); return b; }
+const expCtx = () => { const r = room(), ok = lastF && R3 && R3.scene && R3.F === lastF, col = v => { const q = Math.min(5, Math.floor(Math.max(0, v / (R3.vref || .5)) * 6)); return [0x2f5fd0, 0x2aa5dc, 0x3cc48a, 0xb8d23a, 0xf0a030, 0xe03a24][q]; };
+  return {r, name: AF.S.name || 'โปรเจกต์', theme: ductTheme, clean: isoTgt(r) != null, wallInfo, onWall, kindOf, TYPES, alongDuct, rectOf, ductLabel,
+    cfmOf: i => { if (i.t === 'sup') return supCfm(i); if (i.t === 'ac') return acCfm(i); if (i.t === 'ret' && ok && lastF.met) { const o = (lastF.met.rets || []).find(o => o.id === i.id); if (o) return o.q; } return +i.cfm || 0; }, fanOf: f => { try { const q = fanNet(f, r); return q && !q.err ? [q.Q / CFM, q.P] : null; } catch (e) { return null; } },
+    total: r.items.filter(i => i.t === 'sup').reduce((a, i) => a + (supCfm(i) || 0), 0), lines: ok && R3.lines && R3.lines.length ? {L: R3.lines, STR, val: col, off: r.zone && r.zone.on && Math.abs(lastF.W - r.W) > .01 ? [-r.zone.x0, -r.zone.z0] : [0, 0]} : null, shot: ok ? shotHi : null, iso: isoTgt(r),
+    sendBuild: async S => { const sb = AF.sb; let who = null; try { who = AF.ME; } catch (e) {} if (!sb || !who) throw new Error('ต้องเข้าสู่ระบบก่อน'); const {data, error} = await sb.from('build_projects').insert({name: S.name, kind: S.kind, data: S, owner_name: who.name}).select('id').single(); if (error) throw new Error(/row-level|42501|permission/i.test(error.message + error.code) ? 'บัญชีนี้ยังไม่ได้รับสิทธิ์ใช้ Build ให้ผู้ดูแลเปิดสิทธิ์ก่อน' : error.message); return data.id; }}; };
+$('rExp').addEventListener('click', () => AFX.open(expCtx)); $('rExp3').addEventListener('click', () => AFX.open(expCtx, 'd3'));
 // แจ้งเมื่อมีเวอร์ชันใหม่บนเว็บ
 const checkUpdate = async () => { try { const t = await (await fetch('index.html?t=' + Date.now(), {cache: 'no-store'})).text();
   if (!t.includes('room.js?v=' + VER) && !document.getElementById('updBar')) { const d = document.createElement('div'); d.id = 'updBar';

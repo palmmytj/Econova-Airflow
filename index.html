@@ -111,6 +111,7 @@ header p{margin:6px 0 0;color:var(--mut);max-width:70ch}
 #who{font-size:14px;color:var(--mut);flex:1 1 auto}
 .mod{position:fixed;inset:0;background:rgb(0 0 0/.45);display:grid;place-items:center;padding:16px;z-index:50}
 .mod[hidden]{display:none}
+.exg{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}.exg button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;min-height:64px;border:1px solid var(--line,#c5ccd2)}.exg button b{font-size:16px}.exg button span{font-size:13px;font-weight:400;line-height:1.35;color:var(--mut)}.exg button[aria-checked=true]{outline:2px solid #1f5fbf;outline-offset:-1px;background:var(--soft)}.exh{font-weight:600;font-size:14px;margin:14px 0 2px}.exw{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:0 8px}.exgo{position:sticky;bottom:-18px;background:var(--pn);margin:10px -18px 0;padding:10px 18px 14px;border-top:1px solid var(--line,#d5dade)}.exo{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;color:var(--ink);margin:0}.exo input{width:20px;min-height:20px;flex:none}.exl{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:10px;color:var(--ink)}.exl select{flex:1}.exa{display:block;text-align:center;margin-top:10px;padding:12px;border-radius:8px;background:#0f6b4f;color:#fff;font-weight:600;font-size:16px;text-decoration:none}
 .box{background:var(--pn);border-radius:12px;padding:18px;width:min(460px,100%);max-height:85vh;overflow:auto}
 .box h3{font-size:20px;margin-bottom:12px}
 .pl{display:grid;gap:8px}
@@ -383,7 +384,7 @@ td.warn{color:var(--red);font-weight:600}
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rUseNet" checked style="width:22px;min-height:22px"> ใช้ลมของแต่ละหัวจากการคำนวณท่อ (พัดลม + แดมเปอร์) แทนลมตามแบบ</label>
         <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rAll" style="width:22px;min-height:22px"> แสดงลมหมุนวนทั่วห้อง (เพิ่มเส้นจากจุดสุ่ม)</label>
         <label id="rZoneW" hidden style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);min-height:44px"><input type="checkbox" id="rZoneOn" checked style="width:22px;min-height:22px"> จำลองเฉพาะโซนที่เลือก (ละเอียดกว่า) <button id="rZoneDel" style="min-height:34px;padding:2px 10px;font-size:13px">ลบโซน</button></label>
-        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rAdj">รายละเอียดการปรับตั้งค่า</button><button id="rAgent" class="pri">Agent สั่งแก้และตรวจแบบ</button><button id="rCmp">เปรียบเทียบโปรเจกต์</button><button id="rReport">รายงาน PDF</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
+        <div class="row"><button class="pri" id="rRun">จำลอง 3D</button><button class="pri" id="rFix">แก้ให้ผ่านเกณฑ์</button><button id="rAuto">ปรับแก้อัตโนมัติ</button><button id="rAdj">รายละเอียดการปรับตั้งค่า</button><button id="rAgent" class="pri">Agent สั่งแก้และตรวจแบบ</button><button id="rCmp">เปรียบเทียบโปรเจกต์</button><button id="rReport">รายงาน PDF</button><button id="rExp">ส่งออกไฟล์ 2D / 3D</button><button id="rClear">ลบทั้งหมด…</button><button id="rReset">กลับไปใช้ห้องตัวอย่าง</button></div>
         </div>
       </div>
     </div>
@@ -409,7 +410,7 @@ td.warn{color:var(--red);font-weight:600}
       <label style="display:flex;align-items:center;gap:8px;font-size:14px">ความหนาเส้นลม <select id="rFThk" style="width:auto"><option value="0.5">บาง</option><option value="0.8" selected>ปกติ</option><option value="1.3">หนา</option></select></label>
       <label style="display:flex;align-items:center;gap:8px;font-size:14px">สีท่อลม <select id="rDuctTh" style="width:auto"><option value="sys">แยกสีตามระบบ</option><option value="galv">สังกะสีจริง</option><option value="foil">หุ้มฉนวนฟอยล์</option></select></label>
     </div>
-    <button id="rPres" aria-pressed="false" style="width:100%;margin-top:10px">โหมดนำเสนอ</button>
+    <div class="row" style="margin-top:10px;gap:8px"><button id="rPres" aria-pressed="false" style="flex:2 1 180px">โหมดนำเสนอ</button><button id="rExp3" style="flex:1 1 140px">ส่งออก 3D</button></div>
     <div id="rPvBox" hidden style="margin-top:8px;font-size:14px"><b>แสดงในโหมดนำเสนอ</b><div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px"><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="open" style="width:auto"> เปิดฝาเครื่อง (เห็นไส้กรอง คอยล์ พัดลม)</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="tag" style="width:auto"> ป้ายบนท่อ/เครื่อง</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="beam" style="width:auto"> คานและราวแขวน</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="mep" style="width:auto"> งานระบบประกอบ (ท่อน้ำ ท่อดับเพลิง รางไฟ โคม)</label><label style="display:inline-flex;align-items:center;gap:6px;min-height:32px"><input type="checkbox" data-pv="ppl" style="width:auto"> คนเทียบขนาด</label></div></div>
     <div class="seg" role="group" aria-label="เลือกสิ่งที่แสดง"><button data-view="flow" aria-pressed="true">ลมอย่างเดียว</button><button data-view="temp" aria-pressed="false">อุณหภูมิอย่างเดียว</button><button data-view="both" aria-pressed="false">ทั้งคู่</button><button data-view="none" aria-pressed="false">ปิดทั้งคู่</button></div>
     <div id="rAch" class="achbar" hidden></div>
@@ -854,8 +855,9 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 </style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="models.js?v=202612260130"></script>
-<script src="real.js?v=202612260130"></script>
-<script src="room.js?v=202612260130"></script>
+<script src="models.js?v=202612261200"></script>
+<script src="real.js?v=202612261200"></script>
+<script src="export.js?v=202612261200"></script>
+<script src="room.js?v=202612261200"></script>
 </body>
 </html>
